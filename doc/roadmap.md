@@ -220,13 +220,13 @@ The ledger track, in order (each builds on the one before):
    matches the replayed synced hash, and otherwise records an `:external` gap. Build order:
    (1) extract the pure `Geex.History` (no behavior change) — **built 2026-10-15**; (2) the ledger codec, write path and
    restore — **built 2026-10-15**; (2b) the hash-only spool that credits agent edits made while a file isn't open — **built 2026-10-15**
-   (single writes and same-session runs); (3) per-agent revert (`Alt+U` / `revert`,
-   `revert-call`; refused when your later edits overlap) — **built 2026-10-15**; (4) `mix geex.ledger compact` /
+   (single writes and same-session runs); (3) per-agent revert (`revert` on `Alt+R` since ADR-0049, first `Alt+U`;
+   `revert-call` on `Alt+Shift+R` since ADR-0051; refused when your later edits overlap) — **built 2026-10-15**; (4) `mix geex.ledger compact` /
    `forget` / `list` — **built 2026-10-15**. All of ADR-0033 is built.
 7. **Panes, the file tree, the edits pane, and holding open buffers**
    ([adr/0034](adr/0034-panes-tree-edits-hold.md), accepted 2026-10-15). An open buffer no
    longer changes when its file does. It is marked "behind disk" and fast-forwards on demand
-   (`Alt+L`, `Alt+J` since ADR-0037; `fast-forward`; or Enter on its "disk is newer" row). Agent writes it holds are
+   (`Alt+D` since ADR-0049; first `Alt+L`, then `Alt+J` by ADR-0037; `fast-forward`; or Enter on its "disk is newer" row). Agent writes it holds are
    credited at the fast-forward by the spool's chain rule. A dirty buffer, and a save of a buffer
    that is behind, merge with `git merge-file`: conflicts become markers in the buffer, and a
    conflicting merge doesn't write. Panes are a tree (git's file list, rooted at the path's git
@@ -489,8 +489,9 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
      fallback.)* *(2026-11-18: drafted as [ADR-0032](adr/0032-listener-first-agent-integration.md)'s
      amendment, accepted and **built 2026-11-19** on `bash-credit`: hash-proved over the call's
      window, so it too says "while", never "by"; reviewed by mod. Every revert now shows what it
-     takes back first, ADR-0033's amendment. Waits on the maintainer's PreToolUse registration
-     for a live Claude Code run.)* Proposed: a hook before each Bash call and the existing one after it bracket the
+     takes back first, ADR-0033's amendment. Registered on `pre-tool-use` the
+     same day, at the maintainer's word, and live with a real Claude Code session through
+     captAInHook, testing.md 2026-11-19.)* Proposed: a hook before each Bash call and the existing one after it bracket the
      call in time, and changes to open files in between are labelled "changed **while** session X
      ran `cmd`", never "by", so attribution by timing never claims authorship (ADR-0032's rule).
      Needs a `pre-tool-use` registration in `~/.captainHook/handlers.json`, a new message to geex,
@@ -552,7 +553,8 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
    diff view); **idle housekeeping** (`Ledger.compact`, highlighting buffers that aren't shown).
 
 10. **Panes and files** — the maintainer's 2026-10-17 list, relayed by the coordinator session and
-   built in three steps:
+   built in three steps (the keys below are that day's: ADR-0049 and ADR-0051 moved most of them,
+   and `lib/geex/loop/bindings.ex` holds the current table):
    1. **The pane and file keys** ([adr/0037](adr/0037-pane-and-file-keys.md)) — **built
       2026-10-17**: `Alt+P` next pane, `Alt+I` palette, `Alt+O` open, `Alt+K` close, `Alt+T` tree,
       `Alt+L` edits pane, `Alt+J` fast-forward; the pane chords work from the panes, and
@@ -899,13 +901,14 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
       trailing spaces and tabs, but Markdown, diffs and patches keep theirs; one step with the
       final newline. **Built 2026-11-12** on `save-undo`.
 21. **Asks from 2026-11-13, filed as issues** (the maintainer, while setting up the
-   [stack](stack.md)); none started, each needs its ADR or amendment first:
+   [stack](stack.md)); none was started then, and each needed its ADR or amendment first. Where
+   each stands:
    - **Attest an agent's Bash changes** ([geex#3](https://github.com/LoganBresnahan/geex/issues/3);
      ADR-0032's amendment, **built 2026-11-19** on `bash-credit`, before ADR-0055's build:
      agents now change files through Bash more often than through Edit/Write):
      a git snapshot before the call and a compare after, sent as the existing attestation, so
-     `sed -i`, formatters and scripts get credited like Edit and Write. Needs a PreToolUse
-     registration the maintainer makes.
+     `sed -i`, formatters and scripts get credited like Edit and Write. Registered on
+     `pre-tool-use` the same day and live with a real Claude Code session; geex#3 is closed.
    - **`replace` / `replace-all`** ([geex#4](https://github.com/LoganBresnahan/geex/issues/4)): over
      the current search's matches; the changed files left unsaved. **Built 2026-11-13** on
      `replace-all` with `save-all` ([ADR-0053](adr/0053-search.md)'s amendment): the maintainer
@@ -915,9 +918,11 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
      and tree rows beside `[+]`, a read-only diff tab beside the file (like the markdown preview),
      Alt+N through the changed sections, and `diff-all` in the output pane for reviewing an agent's
      turn.
-   - **The pharos-dependent work** ([geex#1](https://github.com/LoganBresnahan/geex/issues/1),
-     [geex#2](https://github.com/LoganBresnahan/geex/issues/2)) is parked until the pharos trial's
-     verdict ([stack.md](stack.md#the-pharos-trial)).
+   - **The pharos-dependent work:** [geex#1](https://github.com/LoganBresnahan/geex/issues/1)
+     (crediting pharos's multi-file writes) is parked until the pharos trial's verdict
+     ([stack.md](stack.md#the-pharos-trial)); [geex#2](https://github.com/LoganBresnahan/geex/issues/2)
+     (geex as an MCP client of pharos) was closed as not planned on 2026-11-23, when geex's pharos
+     integration was parked, and reopens if it is unparked.
 22. **Autocomplete** — a future item (the maintainer, 2026-11-18); not started, needs its ADR
    first. Two sources, the first on its own or both:
    - **Words already in the file:** candidates from the buffer's own text (later perhaps the
