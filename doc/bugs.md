@@ -7,6 +7,25 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
+## BUG-29 — At 100 columns, four of `Alt+Y` General's descriptions are cut short
+
+- **Status:** open. Found 2026-12-07 by ts-verifier's check of ADR-0056 (the TypeScript row's
+  description was cut in the live check; shortened there, it fits). Predates that branch.
+- **Symptom:** in a 100-column terminal, the descriptions of "Tab size" (76 columns), "Indent
+  with" (65), "Trim whitespace" (73) and "Alt+Shift+Q" (78) end mid-word; the rest fit.
+- **Cause (verified in `Geex.Loop.Settings.draw/5` and `column_widths/2`):** each column is as
+  wide as its widest cell, so the label column is 17 ("Compiled grammars") and the value column
+  15 ("follow the file"); with the row's one-column inset and the two-space separators, every
+  description starts at column 37. The line is clipped at `w - 1`, which leaves a description 63
+  columns at 100: the four above are longer.
+- **Recommended fix:** shorten those four descriptions to 63 columns or fewer (cheapest), or
+  wrap or cut the description column with "…" where it doesn't fit. Not on
+  `typescript-backgrounds`.
+- **Ruled out:** the scratch paths of a dogfood run: the path rows are cut to fit (`left_cut`) and
+  don't widen the value column.
+
+---
+
 ## BUG-28 — Keys typed while the screen was stalled arrive together, and Esc then a letter reads as Alt+letter
 
 - **Status:** open. Seen 2026-11-23 by geex-verifier, on a disk made to stall (a FUSE stub) with

@@ -7817,8 +7817,10 @@ first).
   pattern by an exact-runs test: 53/53 line-deletion mutants killed (ts-verifier's loop and mine).
   ts-verifier also probed 22 lines of plain JavaScript in a .ts file and JS names `type`,
   `readonly`, `declare`, `abstract`, `public`, `private`, `override` used as identifiers: no marks
-  but the upstream misparses ADR-0056's Consequences names. Pass cost with the query within
-  noise (lib.dom.d.ts 2.3 MB: 240 vs 231 ms; ts-verifier).
+  but the upstream misparses ADR-0056's Consequences names. The query's own cost is within noise:
+  on lib.dom.d.ts (2.3 MB) a pass took 227 ms with it and 228 ms with highlights.scm alone, with
+  23% more captures (ts-verifier's 608d833 check); overlay/3's split and merge add about 4% over
+  the NIF call alone, 240 vs 231 ms on the same file (its 3f0c970 check).
 - **The ranges** (`Geex.Highlight.Ranges`): properties for merge, shift and window, a 10,000-run
   deep pass of ranges_test green; the reactor indexes them apart from the SpanIndex (a 200-field
   interface doesn't widen the spans' longest).
@@ -7857,15 +7859,18 @@ cell by cell (background 54;54;66 = `#363642`):
   marked rows back, settings.json true.
 - Resized to 34×22 and scrolled sideways to line 15's end: `ly` of `readonly`, `: string`,
   `erable<T>`, `ber` marked at their scrolled columns; ` label` and ` {` not.
-- The built-in terminal theme under tmux: no OSC 11 answer, so no background drawn (§5).
+- The built-in terminal theme under tmux: no OSC 11 answer, so no background drawn (§5). With an
+  answer (ts-verifier's live check at 8565dac): tmux 3.4 with `window-style bg=#203040` answered
+  `rgb:2020/3030/4040`, and geex drew the marks in 35;61;88, `typescript_bg/1`'s colour for
+  `#203040`; the editor's cells stayed on the terminal's own background, and on the cursor's line
+  the tint (48;62;77) took everything but the range.
 - The scratch geex.log: no error, warning or crash line.
 
 1938 tests + 68 properties + 230 doctests green, `mix compile --warnings-as-errors` clean.
 
 Not tested: a `.tsx` file live (no tsx fixture; the catalog tsx package was checked by
 `check_typescript_query!` and by hand with geex-98's harness, sample.tsx marked as expected); the
-terminal theme's background with a terminal that answers OSC 11 (unit-tested only); the fallback
-warning live (unit-tested); a mouse click or selection drag over a range live (selection over a
+fallback warning live (unit-tested); a mouse click or selection drag over a range live (selection over a
 range is unit-tested); the installed program (not deployed, at the maintainer's word); the
 catalog's other themes on screen (ts-verifier computed their fallback colours: Kanagawa's
 selection is ΔE 1.9 from it, Tokyo Night's 5.0, noted in ADR-0056).
