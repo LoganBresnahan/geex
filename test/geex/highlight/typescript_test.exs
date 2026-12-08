@@ -1,8 +1,9 @@
 defmodule Geex.Highlight.TypeScriptTest do
   # geex's TypeScript query (ADR-0056 §1, §2): compiled after the typescript package's
   # highlights.scm into the one handle, its captures named `typescript`, and left out of the
-  # syntax spans. Against the fixture typescript package, the catalog's own.
-  use ExUnit.Case, async: true
+  # syntax spans. Against the fixture typescript package, the catalog's own. One test rewrites
+  # the installed package's highlights.scm in the test data directory, so not async.
+  use ExUnit.Case, async: false
 
   import ExUnit.CaptureLog
 
@@ -151,6 +152,18 @@ defmodule Geex.Highlight.TypeScriptTest do
     assert Enum.sort(for(s <- spans, do: {s.start_byte, s.end_byte, s.capture})) == Enum.sort(raw)
   end
 
+  test "overlay/3 gives the spans and the captures merged into ranges" do
+    text = "const n = x as number;\nfunction f(a?: string) {}\n"
+    {:ok, %{spans: spans, ranges: ranges}} = Highlight.overlay(text, "typescript")
+    assert {:ok, spans} == Highlight.spans(text, "typescript")
+
+    # `as` and `number` are captured apart, and joined across the space; `?` and `: string`
+    # touch, so they are one.
+    assert for({s, e} <- ranges, do: binary_part(text, s, e - s)) == ["as number", "?: string"]
+
+    assert {:ok, %{ranges: []}} = Highlight.overlay("x = 1\n", "elixir")
+  end
+
   test "a grammar that rejects the query is highlighted without it, with a warning" do
     log =
       capture_log(fn ->
@@ -166,6 +179,20 @@ defmodule Geex.Highlight.TypeScriptTest do
     assert marked(@sample, handle) == []
     {:ok, raw} = TreeSitterWasm.highlight(handle, @sample)
     assert raw != []
+  end
+
+  test "a package whose own query doesn't load is its own error: nothing said about geex's" do
+    path = Path.join(Geex.Installed.dir(:grammar, "typescript"), "highlights.scm")
+    good = File.read!(path)
+    on_exit(fn -> File.write!(path, good) end)
+    File.write!(path, "(no_such_node) @keyword\n")
+
+    log =
+      capture_log(fn ->
+        assert {:error, {:engine, _}} = Grammars.compile_highlights("typescript")
+      end)
+
+    refute log =~ "TypeScript query"
   end
 
   test "a grammar geex keeps no query for compiles as before" do

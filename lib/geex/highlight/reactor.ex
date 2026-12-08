@@ -5,10 +5,12 @@ defmodule Geex.Highlight.Reactor do
 
   It subscribes to the buffer's change stream (the post-dispatch emit, ADR-0022)
   and turns each change into an **async, coalesced, latest-wins** highlight pass:
-  the actual `Geex.Highlight.spans/3` call runs in a throwaway task, so the buffer
+  the actual `Geex.Highlight.overlay/3` call runs in a throwaway task, so the buffer
   and the command path **never wait** on highlighting, and at most one pass is in
   flight (a burst of keystrokes collapses to one re-highlight of the newest text).
-  The resulting spans are a **view-local overlay** kept in this process — read via
+  The resulting spans are a **view-local overlay** kept in this process, with the byte ranges
+  a background is drawn under (geex's TypeScript query's, ADR-0056 §3), split off and merged in
+  the same task — read via
   `highlights/1`, never written back through `Dispatch`, never in undo history
   (highlighting has no correctness contract; staleness is free).
 
@@ -26,7 +28,7 @@ defmodule Geex.Highlight.Reactor do
   require Logger
 
   alias Geex.Highlight
-  alias Geex.Highlight.Span
+  alias Geex.Highlight.{Ranges, Span, SpanIndex}
 
   @default_timeout_ms 5_000
 
@@ -51,11 +53,20 @@ defmodule Geex.Highlight.Reactor do
     end
   end
 
-  @doc """
-  The latest highlight overlay: `%{version: v, spans: [Span.t()]}` (the buffer
-  version the spans were computed for), or `nil` before the first pass completes.
+  @typedoc """
+  An overlay: the buffer version it was computed for, the syntax spans, and the background
+  ranges (sorted, none overlapping; `[]` for a language with none, ADR-0056 §3).
   """
-  @spec highlights(GenServer.server()) :: %{version: non_neg_integer(), spans: [map()]} | nil
+  @type overlay :: %{
+          version: non_neg_integer(),
+          spans: [Span.t()],
+          ranges: [Ranges.range()]
+        }
+
+  @doc """
+  The latest highlight overlay (`t:overlay/0`), or `nil` before the first pass completes.
+  """
+  @spec highlights(GenServer.server()) :: overlay() | nil
   def highlights(reactor), do: GenServer.call(reactor, :highlights)
 
   @doc """
@@ -66,16 +77,17 @@ defmodule Geex.Highlight.Reactor do
   shifted overlay stays the freshest one and there is no special undo case. Use this from the
   render loop; use `highlights/1`/`await/3` when the *exact* overlay is wanted.
   """
-  @spec render(GenServer.server()) :: %{version: non_neg_integer(), spans: [map()]} | nil
+  @spec render(GenServer.server()) :: overlay() | nil
   def render(reactor), do: GenServer.call(reactor, :render)
 
   @doc """
-  `render/1`'s overlay with only the spans that overlap bytes `[from, to)`: what a frame
-  paints. The reactor indexes each overlay once (`Geex.Highlight.SpanIndex`), so a frame gets
-  the window's spans by binary search, in this process, and copies only those (ADR-0035).
+  `render/1`'s overlay with only the spans and the ranges that overlap bytes `[from, to)`: what
+  a frame paints. The reactor indexes each overlay once (`Geex.Highlight.SpanIndex` for the
+  spans, `Geex.Highlight.Ranges.index/1` for the ranges, apart, so a long range never widens
+  the spans' look-up, ADR-0056 §3), so a frame gets the window by binary search, in this
+  process, and copies only that (ADR-0035).
   """
-  @spec render(GenServer.server(), non_neg_integer(), non_neg_integer()) ::
-          %{version: non_neg_integer(), spans: [map()]} | nil
+  @spec render(GenServer.server(), non_neg_integer(), non_neg_integer()) :: overlay() | nil
   def render(reactor, from, to), do: GenServer.call(reactor, {:render, from, to})
 
   @doc """
@@ -89,8 +101,7 @@ defmodule Geex.Highlight.Reactor do
   can paint immediately and then receive updates. The subscriber is monitored and
   dropped on exit.
   """
-  @spec subscribe(GenServer.server(), pid()) ::
-          %{version: non_neg_integer(), spans: [map()]} | nil
+  @spec subscribe(GenServer.server(), pid()) :: overlay() | nil
   def subscribe(reactor, pid \\ self()), do: GenServer.call(reactor, {:subscribe, pid})
 
   @doc """
@@ -207,8 +218,8 @@ defmodule Geex.Highlight.Reactor do
       # An initial pass over already-loaded content, before any edit.
       pending: true,
       pass_counter: 0,
-      # The overlay `render/3` last indexed: `{which, version, SpanIndex}`, `which` being
-      # `:optimistic` or `:result` (each overlay is one per version of its kind).
+      # The overlay `render/3` last indexed: `{which, version, {SpanIndex, Ranges index}}`,
+      # `which` being `:optimistic` or `:result` (each overlay is one per version of its kind).
       index: nil
     }
 
@@ -231,15 +242,22 @@ defmodule Geex.Highlight.Reactor do
       nil ->
         {:reply, nil, state}
 
-      %{version: version, spans: spans} ->
+      %{version: version, spans: spans, ranges: ranges} ->
         index =
           case state.index do
             {^which, ^version, index} -> index
-            _ -> Geex.Highlight.SpanIndex.build(spans)
+            _ -> {SpanIndex.build(spans), Ranges.index(ranges)}
           end
 
-        window = Geex.Highlight.SpanIndex.window(index, from, to)
-        {:reply, %{overlay | spans: window}, %{state | index: {which, version, index}}}
+        {spans_index, ranges_index} = index
+
+        window = %{
+          overlay
+          | spans: SpanIndex.window(spans_index, from, to),
+            ranges: Ranges.window(ranges_index, from, to)
+        }
+
+        {:reply, window, %{state | index: {which, version, index}}}
     end
   end
 
@@ -271,11 +289,11 @@ defmodule Geex.Highlight.Reactor do
 
     state =
       case result do
-        {:ok, spans} ->
+        {:ok, %{spans: spans, ranges: ranges}} ->
           fresh = %{
             state
             | in_flight: nil,
-              result: %{version: version, spans: spans},
+              result: %{version: version, spans: spans, ranges: ranges},
               optimistic: keep_optimistic(state.optimistic, version)
           }
 
@@ -301,7 +319,7 @@ defmodule Geex.Highlight.Reactor do
     {:stop, :normal, state}
   end
 
-  # The highlight task died without a result (shouldn't happen — spans/3 returns
+  # The highlight task died without a result (shouldn't happen — overlay/3 returns
   # tuples, never raises) — drop the pass and re-check.
   def handle_info({:DOWN, ref, :process, _pid, _reason}, %{in_flight: %{ref: ref}} = state) do
     {:noreply, maybe_start(%{state | in_flight: nil})}
@@ -343,8 +361,15 @@ defmodule Geex.Highlight.Reactor do
 
   defp shift_overlay(state, version, footprint) do
     case state.optimistic || state.result do
-      %{spans: spans} -> %{version: version, spans: Span.shift_all(spans, footprint)}
-      nil -> nil
+      %{spans: spans, ranges: ranges} ->
+        %{
+          version: version,
+          spans: Span.shift_all(spans, footprint),
+          ranges: Ranges.shift(ranges, footprint)
+        }
+
+      nil ->
+        nil
     end
   end
 
@@ -386,7 +411,8 @@ defmodule Geex.Highlight.Reactor do
 
         pid =
           spawn(fn ->
-            send(parent, {:pass_result, id, version, Highlight.spans(text, lang, timeout)})
+            # The ranges are split off and merged here, off the reactor and the loop.
+            send(parent, {:pass_result, id, version, Highlight.overlay(text, lang, timeout)})
           end)
 
         ref = Process.monitor(pid)

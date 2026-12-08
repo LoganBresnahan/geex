@@ -297,4 +297,63 @@ defmodule Geex.Highlight.ReactorTest do
     refute Process.alive?(r1)
     assert Reactor.for_buffer(buf) == :error
   end
+
+  describe "a TypeScript buffer (ADR-0056 §3)" do
+    # A long interface (a range longer than any syntax span), then plain code far past it.
+    @fields Enum.map_join(1..200, "", &"  field#{&1}: number;\n")
+    @ts "interface Big {\n" <> @fields <> "}\nconst late = 1 as number;\nconst x = 2;\n"
+
+    setup do
+      buf = start_supervised!({Buffer, text: @ts}, id: :ts_buffer)
+      reactor = start_supervised!({Reactor, buffer: buf, language: "typescript"}, id: :ts_reactor)
+      {:ok, overlay} = Reactor.await(reactor, 0)
+      %{ts_buf: buf, ts: reactor, overlay: overlay}
+    end
+
+    defp slices(ranges, text), do: for({s, e} <- ranges, do: binary_part(text, s, e - s))
+
+    test "the pass splits the ranges off the spans and merges them", %{overlay: overlay} do
+      assert slices(overlay.ranges, @ts) == [
+               "interface Big {\n" <> @fields <> "}",
+               "as number"
+             ]
+
+      refute Enum.any?(overlay.spans, &(&1.capture == "typescript"))
+      assert "keyword" in captures(overlay)
+    end
+
+    test "the ranges are indexed apart: the long declaration doesn't widen the spans' look-up",
+         %{ts: reactor, overlay: overlay} do
+      [{s, e} | _] = overlay.ranges
+      tail = :binary.match(@ts, "const x") |> elem(0)
+
+      window = Reactor.render(reactor, tail, tail + 5)
+      assert window.ranges == []
+      assert window.spans != []
+
+      %{index: {:result, 0, {{_spans, longest}, _ranges}}} = :sys.get_state(reactor)
+      assert longest < e - s
+
+      # A window inside the declaration gets the range; one over both gets both.
+      assert Reactor.render(reactor, 100, 110).ranges == [{s, e}]
+      assert length(Reactor.render(reactor, 0, byte_size(@ts)).ranges) == 2
+    end
+
+    test "an edit shifts the ranges with the spans until the next pass lands",
+         %{ts_buf: buf, ts: reactor, overlay: exact} do
+      fp = %{at: 0, removed: 0, added: 3}
+      send(reactor, {:geex_buffer_change, buf, 1, fp})
+
+      render = Reactor.render(reactor)
+      assert render.version == 1
+      assert render.ranges == Geex.Highlight.Ranges.shift(exact.ranges, fp)
+      assert render.spans == Geex.Highlight.Span.shift_all(exact.spans, fp)
+      assert Reactor.render(reactor, 0, 10).ranges == [hd(render.ranges)]
+    end
+  end
+
+  test "a language geex keeps no TypeScript query for has no ranges", %{reactor: reactor} do
+    assert {:ok, %{ranges: []}} = Reactor.await(reactor, 0)
+  end
+
 end

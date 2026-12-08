@@ -99,12 +99,16 @@ defmodule Geex.Highlight.Grammars do
 
         case compile(language, with_extra) do
           {:error, {:engine, message}} ->
-            Logger.warning(
-              "geex highlight: #{language} doesn't load geex's TypeScript query, " <>
-                "highlighting without it: #{message}"
-            )
+            # Only the package's query alone tells whose fault it was: a package that doesn't
+            # load by itself is its own error, with nothing said about geex's query.
+            with {:ok, grammar} <- compile(language) do
+              Logger.warning(
+                "geex highlight: #{language} doesn't load geex's TypeScript query, " <>
+                  "highlighting without it: #{message}"
+              )
 
-            compile(language)
+              {:ok, grammar}
+            end
 
           result ->
             result

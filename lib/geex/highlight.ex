@@ -19,7 +19,7 @@ defmodule Geex.Highlight do
   this is the function the reactor will call.
   """
 
-  alias Geex.Highlight.{Grammars, Span, TypeScript}
+  alias Geex.Highlight.{Grammars, Ranges, Span, TypeScript}
 
   # Generous default parse deadline; only guards against pathological input.
   @default_timeout_ms 5_000
@@ -43,16 +43,28 @@ defmodule Geex.Highlight do
           {:ok, [Span.t()]} | {:error, term()}
   def spans(text, language, timeout_ms \\ @default_timeout_ms)
       when is_binary(text) and is_binary(language) and is_integer(timeout_ms) and timeout_ms >= 0 do
+    with {:ok, %{spans: spans}} <- overlay(text, language, timeout_ms), do: {:ok, spans}
+  end
+
+  @doc """
+  What the highlight pass keeps for `text` in `language`: the syntax spans (`spans/3`'s) and the
+  ranges under geex's TypeScript query's captures (ADR-0056 §3), merged by
+  `Geex.Highlight.Ranges.merge/2` (sorted, none overlapping, a same-line gap of spaces or tabs
+  joined). `ranges` is `[]` for a grammar geex keeps no such query for. Errors as `spans/3`'s.
+  """
+  @spec overlay(String.t(), String.t(), non_neg_integer()) ::
+          {:ok, %{spans: [Span.t()], ranges: [Ranges.range()]}} | {:error, term()}
+  def overlay(text, language, timeout_ms \\ @default_timeout_ms)
+      when is_binary(text) and is_binary(language) and is_integer(timeout_ms) and timeout_ms >= 0 do
     with {:ok, grammar} <- Grammars.handle(language),
          {:ok, raw} <- engine_highlight(grammar, text, timeout_ms) do
       ts = TypeScript.capture()
 
-      spans =
-        for {s, e, capture} <- raw,
-            capture != ts,
-            do: %Span{start_byte: s, end_byte: e, capture: capture}
+      {marked, syntax} = Enum.split_with(raw, fn {_s, _e, capture} -> capture == ts end)
+      spans = for {s, e, c} <- syntax, do: %Span{start_byte: s, end_byte: e, capture: c}
+      ranges = Ranges.merge(for({s, e, _} <- marked, do: {s, e}), text)
 
-      {:ok, spans}
+      {:ok, %{spans: spans, ranges: ranges}}
     end
   end
 
