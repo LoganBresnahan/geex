@@ -60,6 +60,24 @@ defmodule Geex.Theme.LoadTest do
       assert {:error, _} = Theme.from_json(bad)
     end
 
+    test "the TypeScript background (ADR-0056 §5): the theme's, else its blue mixed into the bg" do
+      data = put_in(@ok, ["palette", "typescript"], "#123456")
+      assert {:ok, %{palette: %{typescript: {:rgb, 0x12, 0x34, 0x56}}}} = Theme.from_json(data)
+
+      # Unset: #3178C6 mixed 18% into the background (@ok's is black).
+      assert {:ok, %{palette: %{typescript: {:rgb, 9, 22, 36}}}} = Theme.from_json(@ok)
+
+      bad = put_in(@ok, ["palette", "typescript"], "blue")
+      assert {:error, {:bad_color, "typescript", "blue"}} = Theme.from_json(bad)
+    end
+
+    test "Birds of Paradise gets #363642, the maintainer's colour, from the rule alone" do
+      # Its file sets no "typescript" (the fixture keeps the catalog's file), so this is the
+      # fallback: #372725 with 18% of #3178C6 (ADR-0056 §5).
+      refute Map.has_key?(JSON.decode!(File.read!(Geex.Fixtures.birds_path()))["palette"], "typescript")
+      assert Geex.Fixtures.birds().palette.typescript == {:rgb, 0x36, 0x36, 0x42}
+    end
+
     test "missing name / palette / palette.bg are tagged errors" do
       assert {:error, {:missing, "name"}} = Theme.from_json(Map.delete(@ok, "name"))
       assert {:error, {:missing, "palette"}} = Theme.from_json(Map.delete(@ok, "palette"))

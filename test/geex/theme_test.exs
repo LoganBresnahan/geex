@@ -35,6 +35,16 @@ defmodule Geex.ThemeTest do
       assert Theme.Terminal.theme({:rgb, 30, 30, 46}).palette.selection == {:rgb, 80, 80, 92}
     end
 
+    test "the TypeScript background: the blue mixed into the terminal's, none without it" do
+      assert Theme.Terminal.theme(nil).palette.typescript == nil
+
+      assert Theme.Terminal.theme({:rgb, 0x37, 0x27, 0x25}).palette.typescript ==
+               {:rgb, 0x36, 0x36, 0x42}
+
+      assert Theme.Terminal.theme({:rgb, 255, 255, 255}).palette.typescript ==
+               Theme.typescript_bg({:rgb, 255, 255, 255})
+    end
+
     test "the accent: bright cyan, the terminal's light blue; blue on a light background" do
       assert Theme.Terminal.theme(nil).palette.accent == {:ansi, 14}
       assert Theme.Terminal.theme({:rgb, 30, 30, 46}).palette.accent == {:ansi, 14}

@@ -16,6 +16,11 @@ defmodule Geex.Theme.Palette do
   its background and its selection. `nil` (the terminal palette without the terminal's
   background, where the selection is reverse video) draws them underlined instead.
 
+  `typescript` is the background under TypeScript-only syntax ([ADR-0056](../../../doc/adr/0056-a-background-under-typescript-only-syntax.md)
+  §5): a theme sets it as `"typescript"`; one that doesn't gets TypeScript's blue (`#3178C6`)
+  mixed 18% into its background (`Geex.Theme.typescript_bg/1`). `nil` (the terminal palette
+  without the terminal's background) draws none.
+
   `accent` is a light blue for what is yours or in hand: what is installed in the `Alt+Y` view
   (a grammar, a theme, the theme in use), the files open in a tab in the tree, and the edits
   pane's highlighted entry while it has focus (ADR-0040 §7). A theme file sets it as
@@ -32,6 +37,7 @@ defmodule Geex.Theme.Palette do
     :cursor,
     :selection,
     search: nil,
+    typescript: nil,
     accent: {:ansi, 14},
     mark: []
   ]
@@ -45,6 +51,7 @@ defmodule Geex.Theme.Palette do
           cursor: Geex.Cell.colour(),
           selection: Geex.Cell.colour(),
           search: Geex.Cell.colour() | nil,
+          typescript: Geex.Cell.colour() | nil,
           accent: Geex.Cell.colour(),
           mark: [Geex.Cell.attr()]
         }

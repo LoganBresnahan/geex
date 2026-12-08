@@ -224,6 +224,7 @@ defmodule Geex.Theme do
          {:ok, cursor} <- opt_color(pal, "cursor", bg, fg),
          {:ok, selection} <- opt_color(pal, "selection", bg, fg),
          {:ok, search} <- opt_color(pal, "search", bg, halfway(bg, selection)),
+         {:ok, typescript} <- opt_color(pal, "typescript", bg, typescript_bg(bg)),
          {:ok, accent} <- opt_color(pal, "accent", bg, accent_default(appearance)) do
       {:ok,
        %Palette{
@@ -235,6 +236,7 @@ defmodule Geex.Theme do
          cursor: cursor,
          selection: selection,
          search: search,
+         typescript: typescript,
          accent: accent
        }}
     end
@@ -248,6 +250,29 @@ defmodule Geex.Theme do
     do: {:rgb, div(r + r2, 2), div(g + g2, 2), div(b + b2, 2)}
 
   defp halfway(_bg, _selection), do: nil
+
+  @typescript_blue {0x31, 0x78, 0xC6}
+
+  @doc """
+  The background under TypeScript-only syntax for a theme that doesn't set its palette's
+  `"typescript"` (ADR-0056 §5): TypeScript's blue, `#3178C6`, mixed 18% into the background
+  `bg`, each channel rounded half up. `nil` for a background that isn't a colour (the terminal's
+  own, unknown).
+
+      iex> Geex.Theme.typescript_bg({:rgb, 0x37, 0x27, 0x25})
+      {:rgb, 0x36, 0x36, 0x42}
+      iex> Geex.Theme.typescript_bg(:default)
+      nil
+  """
+  @spec typescript_bg(Geex.Cell.colour()) :: Geex.Cell.colour() | nil
+  def typescript_bg({:rgb, r, g, b}) do
+    {blue_r, blue_g, blue_b} = @typescript_blue
+    {:rgb, mix18(r, blue_r), mix18(g, blue_g), mix18(b, blue_b)}
+  end
+
+  def typescript_bg(_bg), do: nil
+
+  defp mix18(from, blue), do: div(from * 82 + blue * 18 + 50, 100)
 
   # A theme that doesn't say: the terminal's light blue on a dark theme (bright cyan, which
   # Windows Terminal's Campbell draws #61D6D6), its blue on a light one, where cyan washes out.

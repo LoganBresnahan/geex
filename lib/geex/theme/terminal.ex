@@ -10,9 +10,10 @@ defmodule Geex.Theme.Terminal do
 
   To shade the active line and the selection, it needs the terminal's background, which
   `Geex.TerminalIO` asks for (OSC 11). Given one, `theme/1` blends a subtle tint from it,
-  lighter on a dark background and darker on a light one. Without one, there is no active-line
-  shade and the palette's `mark` is `[:reverse]`: the selection and picked rows are drawn in
-  reverse video.
+  lighter on a dark background and darker on a light one, and the background under
+  TypeScript-only syntax (`Geex.Theme.typescript_bg/1`, ADR-0056 §5). Without one, there is no
+  active-line shade, no TypeScript background, and the palette's `mark` is `[:reverse]`: the
+  selection and picked rows are drawn in reverse video.
   """
 
   alias Geex.Theme
@@ -127,6 +128,9 @@ defmodule Geex.Theme.Terminal do
         selection: mix(bg, toward, @selection),
         # A search's other matches: half the selection's shade (ADR-0053).
         search: mix(bg, toward, @selection / 2),
+        # TypeScript-only syntax: TypeScript's blue into the background, as a file theme without
+        # one gets it (ADR-0056 §5). Without the background, none (the `palette(nil)` default).
+        typescript: Theme.typescript_bg(bg),
         # On a light background cyan washes out: blue.
         accent: if(dark?, do: {:ansi, 14}, else: {:ansi, 4}),
         mark: []
