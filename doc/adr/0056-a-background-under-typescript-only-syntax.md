@@ -36,17 +36,22 @@ which they find hard to see.
 declarations JavaScript has no form for. A query picks them out, by kind:
 
 - **Annotations:** `: T` after a parameter, a variable, a field or a return, the colon included;
-  `asserts x` and `x is T` as a return type; an optional parameter's `?`; the `!` of `let x!: T`;
-  a `this` parameter, whole.
+  `asserts x` and `x is T` as a return type; the `?` of an optional parameter, field or method;
+  the `!` of `let x!: T` and of a definite field (`x!: T`); a `this` parameter, whole.
 - **Generics:** type parameters (`<T extends U>`) and type arguments (`f<string>()`,
-  `new Map<K, V>()`).
+  `new Map<K, V>()`, the `<T>` of a `<T>x` cast).
 - **Declarations, whole:** `interface`, `type`, `enum`, `declare …`, `namespace` and `module`,
-  overload signatures, abstract members, index signatures.
+  overload signatures (a function's and a class method's), abstract members (methods and
+  fields), `declare` fields, index signatures.
 - **Modifiers and clauses:** `public`, `private`, `protected`, `override`, `readonly` (on a field
-  or a parameter property), `abstract` on a class, `implements …`.
+  or a parameter property, optional or not), `abstract` on a class, `implements …`.
 - **Expressions:** `as T`, `as const`, `satisfies T`, the non-null `!`.
-- **Imports and exports:** `import type`, `import { type X }`, `export type`;
-  `import x = require(…)` and `export = x`, whole.
+- **Imports and exports, whole:** `import type … from …` and `export type { … }`, the whole
+  statement; a type-only specifier (`type X` inside `import { … }` or `export { … }`);
+  `export` with a declaration JavaScript has no form for (an interface, a type, an enum, a
+  `declare`, a namespace or module, an overload signature, an `import A = B.C`), the whole
+  statement, while `export` before a class, abstract or not, stays unmarked since the class does;
+  `import x = require(…)`, `import A = B.C`, `export = x` and `export as namespace X`.
 
 JSX belongs to JavaScript and isn't marked; nor are decorators. Checked on samples against the
 catalog's two grammars, `typescript` and `tsx`: a plain JavaScript function in a `.ts` file gets
@@ -132,6 +137,9 @@ On the branch `typescript-backgrounds`, each step with its tests:
 - The repo gains the TypeScript test grammar, 1.4 MB, about the size of the Elixir one.
 - In a theme whose selection is blue, the selection may look close to a range. The selection
   draws over a range, so a selected range shows the selection.
+- Known limits of tree-sitter-typescript v0.23.2, not worked around: it misparses the valid
+  `let as = 1, …` into an error and an `as` expression, so `as` and `1` are marked; and it
+  doesn't parse `export import X = require(…)`, so that statement's mark stops at `require`.
 
 ## See
 

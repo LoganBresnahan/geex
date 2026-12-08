@@ -80,53 +80,93 @@ defmodule Geex.Highlight.TypeScriptTest do
     assert fixture["abi"] == Geex.Catalog.grammar("typescript")["abi"]
   end
 
-  test "the handle marks what you would delete to make the file JavaScript" do
+  # One line per kind ADR-0056 §1 names, each with the runs it gets, exactly. Every pattern of
+  # the query has a line whose runs change if the pattern is deleted (ts-verifier's mutants on
+  # 608d833): a pattern's marks never only repeat another's.
+  @kinds [
+    # Annotations.
+    {"function a1(x: number) {}", [": number"]},
+    {"function a2(x: unknown): asserts x {}", [": unknown", ": asserts x"]},
+    {"function a3(x: unknown): x is string {}", [": unknown", ": x is string"]},
+    {"function f2(o?) {}", ["?"]},
+    {"let v1!: number;", ["!: number"]},
+    {"function t1(this: Window) {}", ["this: Window"]},
+    # Generics.
+    {"class G1<T> {}", ["<T>"]},
+    {"g1<string>();", ["<string>"]},
+    # Declarations, whole.
+    {"interface I1 {}", ["interface I1 {}"]},
+    {"type T1 = number;", ["type T1 = number;"]},
+    {"enum E1 { A }", ["enum E1 { A }"]},
+    {"declare const D1: number;", ["declare const D1: number;"]},
+    {"namespace N1 {}", ["namespace N1 {}"]},
+    {"module M1 {}", ["module M1 {}"]},
+    {"function o1(x: string): void;", ["function o1(x: string): void;"]},
+    {"class C1 { m(x: string): void; m(x) {} }", ["m(x: string): void"]},
+    {"abstract class C2 { abstract m(): void; abstract f: number; }",
+     ["abstract", "abstract m(): void", "abstract f: number"]},
+    {"class F4 { declare d: number; }", ["declare d: number"]},
+    {"class C3 { [k: string]: number; }", ["[k: string]: number"]},
+    # Modifiers and clauses.
+    {"class C4 { private a = 1; }", ["private"]},
+    {"class C5 extends B { override m() {} }", ["override"]},
+    {"class C6 implements I1 {}", ["implements I1"]},
+    {"class C7 { readonly r = 1; }", ["readonly"]},
+    {"class C8 { constructor(readonly p, readonly q?) {} }", ["readonly", "readonly", "?"]},
+    {"class F1 { o?: number; }", ["?: number"]},
+    {"class F2 { d!: number; }", ["!: number"]},
+    {"class F3 { m?() {} }", ["?"]},
+    # Expressions.
+    {"x1 as number;", ["as number"]},
+    {"x2 as const;", ["as const"]},
+    {"x3 satisfies number;", ["satisfies number"]},
+    {"x4!;", ["!"]},
+    # Imports and exports.
+    {~s|import type { A } from "a";|, [~s|import type { A } from "a";|]},
+    {~s|import { type B } from "b";|, ["type B"]},
+    {~s|export type { C } from "c";|, [~s|export type { C } from "c";|]},
+    {~s|export { type T2 } from "t";|, ["type T2"]},
+    {~s|import r1 = require("r");|, [~s|import r1 = require("r");|]},
+    {"export = r1;", ["export = r1;"]},
+    {"import A2 = N1.X;", ["import A2 = N1.X;"]},
+    {"export as namespace U;", ["export as namespace U;"]},
+    # `export` with a TypeScript-only declaration goes with it; with a class it stays.
+    {"export interface I2 {}", ["export interface I2 {}"]},
+    {"export type T3 = number;", ["export type T3 = number;"]},
+    {"export enum E2 { A }", ["export enum E2 { A }"]},
+    {"export declare const D2: number;", ["export declare const D2: number;"]},
+    {"export namespace N2 {}", ["export namespace N2 {}"]},
+    {"export module M2 {}", ["export module M2 {}"]},
+    {"export function o2(x: string): void;", ["export function o2(x: string): void;"]},
+    {"export import A3 = N1.X;", ["export import A3 = N1.X;"]},
+    {"export abstract class C9 {}", ["abstract"]}
+  ]
+
+  test "each kind gets exactly its runs: what you would delete to make the file JavaScript" do
+    text = Enum.map_join(@kinds, "\n", &elem(&1, 0)) <> "\n"
+    {:ok, %{ranges: ranges}} = Highlight.overlay(text, "typescript")
+    runs = for {s, e} <- ranges, do: binary_part(text, s, e - s)
+    assert runs == Enum.flat_map(@kinds, &elem(&1, 1))
+  end
+
+  test "the larger sample: JavaScript inside a TypeScript construct isn't marked on its own" do
     marks = marked(@sample)
 
     for expected <- [
-          # Imports and exports.
-          "type",
-          "import fs = require(\"fs\");",
-          "export = fs;",
-          # Declarations, whole.
-          "interface User {\n  id: number;\n}",
-          "type Id = string | number;",
-          "enum Color { Red, Green }",
-          "declare const VERSION: string;",
+          ~s|import type { Config } from "./config";|,
+          "type Stats",
+          "export interface User {\n  id: number;\n}",
           "protected abstract size(): number",
-          # Modifiers and clauses.
-          "abstract",
-          "private",
-          "public",
-          "readonly",
-          "implements Iterable<T>",
-          "<T>",
-          # Annotations.
-          ": number",
-          ": User",
-          "?",
-          ": string",
-          ": unknown",
-          ": x is string",
-          "!",
-          "this: HTMLElement",
-          # Expressions and generics.
-          "as",
-          "number",
-          "const",
-          "satisfies",
           "Partial<Config>",
           "<string, number>"
         ] do
       assert expected in marks, "#{inspect(expected)} not marked in #{inspect(marks)}"
     end
 
-    # JavaScript inside a TypeScript declaration isn't marked on its own: `export` before an
-    # interface, a field's name, a function's name.
-    refute "export" in marks
-    refute Enum.any?(marks, &String.starts_with?(&1, "export interface"))
+    # A field's name, a function's name, a class's `export` stay unmarked.
     refute "items" in marks
     refute Enum.any?(marks, &String.contains?(&1, "greet"))
+    refute Enum.any?(marks, &String.contains?(&1, "class Base"))
   end
 
   test "a plain JavaScript function in a .ts file gets no mark" do

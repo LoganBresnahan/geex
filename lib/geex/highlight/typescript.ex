@@ -36,7 +36,11 @@ defmodule Geex.Highlight.TypeScript do
   (internal_module) @typescript
   (module) @typescript
   (function_signature) @typescript
+  ; An overload in a class body (elsewhere it is inside an interface or a type, marked whole).
+  (method_signature) @typescript
   (abstract_method_signature) @typescript
+  (public_field_definition "abstract") @typescript
+  (public_field_definition "declare") @typescript
   (index_signature) @typescript
 
   ; Modifiers and clauses.
@@ -46,7 +50,13 @@ defmodule Geex.Highlight.TypeScript do
   (abstract_class_declaration "abstract" @typescript)
   (public_field_definition "readonly" @typescript)
   (required_parameter "readonly" @typescript)
+  (optional_parameter "readonly" @typescript)
   (optional_parameter "?" @typescript)
+
+  ; An optional field's or method's `?`, a definite field's `!`.
+  (public_field_definition "?" @typescript)
+  (method_definition "?" @typescript)
+  (public_field_definition "!" @typescript)
 
   ; Expressions: `x as T`, `x as const`, `x satisfies T`, `x!`.
   (as_expression "as" @typescript (_) @typescript .)
@@ -54,17 +64,35 @@ defmodule Geex.Highlight.TypeScript do
   (satisfies_expression "satisfies" @typescript (_) @typescript .)
   (non_null_expression "!" @typescript)
 
-  ; Type-only imports and exports.
-  (import_statement "type" @typescript)
-  (import_specifier "type" @typescript)
-  (export_statement "type" @typescript)
+  ; Type-only imports and exports, whole: in JavaScript they are gone.
+  (import_statement "type") @typescript
+  (import_specifier "type") @typescript
+  (export_statement "type") @typescript
+  (export_specifier "type") @typescript
+
+  ; `export` with a declaration JavaScript has no form for: the whole statement goes. (With a
+  ; class, abstract or not, the class stays, and so does its `export`.)
+  (export_statement
+    declaration: [
+      (interface_declaration)
+      (type_alias_declaration)
+      (enum_declaration)
+      (ambient_declaration)
+      (internal_module)
+      (module)
+      (function_signature)
+      (import_alias)
+    ]) @typescript
 
   ; Definite assignment: `let x!: number`.
   (variable_declarator "!" @typescript)
 
-  ; The CommonJS forms TypeScript adds, whole: `import x = require(…)`, `export = x`.
+  ; The module forms TypeScript adds, whole: `import x = require(…)`, `export = x`,
+  ; `import A = B.C`, `export as namespace X`.
   (import_statement (import_require_clause)) @typescript
   (export_statement "=") @typescript
+  (import_alias) @typescript
+  (export_statement "as" "namespace") @typescript
 
   ; A `this` parameter: a JavaScript function can't declare one.
   (required_parameter pattern: (this)) @typescript
