@@ -7,6 +7,44 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
+## BUG-30 — `inotifywait`'s errors are written to the terminal, under the renderer, and scramble the screen
+
+- **Status:** open. Seen 2026-12-08 by the maintainer, opening a file whose folder doesn't exist
+  (`Geex.run("some/file.ts")` from `~/geex`, so `/home/oof/geex/some/file.ts`). Predates
+  `typescript-backgrounds`: reproduced the same day with the installed 0.8.0
+  (`geex <scratch>/nodir/file.ts`, scratch XDG dirs, tmux): both messages below landed on the
+  screen.
+- **Symptom:** "No files specified to watch!" and "Couldn't watch <dir>: No such file or
+  directory" appear in the frame, and the bottom of the screen is scrambled from then on: rows
+  shifted, stale fragments of the edits pane and the status line left behind. Geex's cell diff
+  believes the cells hold what it drew, so it doesn't repaint them. The terminal no longer
+  belongs to the renderer (CLAUDE.md invariant 4).
+- **Cause (verified):** two parts.
+  1. `file_system` 1.1.1's inotify backend starts `inotifywait` through
+     `Port.open({:spawn_executable, ~c"/bin/sh"}, …)` with no stderr option
+     (`deps/file_system/lib/file_system/backends/fs_inotify.ex`, `init/1`). The child inherits
+     the VM's stderr, which in the TUI is the terminal. No other child geex starts does this:
+     every `System.cmd`/`Port.open` in `lib/` sends stderr to stdout, a file or `/dev/null`.
+  2. Geex starts watches on a folder that isn't there. `Geex.Tree.Watcher`'s `watch_dirs/2` drops
+     the missing root in its `Geex.Disk.dir?/1` filter and returns `{:ok, []}`, so `restart/2`
+     starts `inotifywait` with no folder ("No files specified to watch!"). `Geex.Reconcile`'s
+     `start_watcher/2` watches the open file's folder (`dirs: [dir]`) without checking that it
+     exists ("Couldn't watch …").
+- **Other triggers (not reproduced):** any message `inotifywait` writes does the same, e.g.
+  "upper limit on inotify watches reached" on a large tree, or a watched folder removed before
+  the watch starts (Tree.Watcher's `:stop` handler already expects that case and retries).
+- **Recommended fix:** both parts. (a) Keep `inotifywait`'s stderr off the terminal: point
+  `config :file_system, :fs_inotify, executable_file:` at a small geex wrapper that runs
+  `inotifywait "$@"` with stderr to geex's log, set at run time so a release finds its own copy.
+  That keeps any future message from reaching the screen. (b) Don't start a watch on a missing
+  folder: Tree.Watcher starts no worker for `[]`, and Reconcile skips a folder that isn't there
+  (one debug line). Add a test that starts each watcher on a missing folder and checks that no
+  worker starts.
+- **Ruled out:** the TypeScript background branch (the same on 0.8.0, and the branch touches
+  no watcher); the renderer (it draws what it intends; the outside bytes are what it can't see).
+
+---
+
 ## BUG-29 — At 100 columns, four of `Alt+Y` General's descriptions are cut short
 
 - **Status:** open. Found 2026-12-07 by ts-verifier's check of ADR-0056 (the TypeScript row's
