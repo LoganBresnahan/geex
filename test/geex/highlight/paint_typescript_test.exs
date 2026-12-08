@@ -64,6 +64,13 @@ defmodule Geex.Highlight.PaintTypeScriptTest do
     assert bgs(screen, 0, 0..3) == [bg(), @ts, @ts, bg()]
   end
 
+  test "a range ending inside a grapheme marks it whole (ts-verifier's P4c)" do
+    # The range [0, 5) ends inside the ZWJ family's bytes [1, 19): `a` and the whole cluster are
+    # tinted, `b` is not.
+    screen = Paint.to_screen("a👨‍👩‍👧b", %{spans: [], ranges: [{0, 5}]}, theme(), 10, 1)
+    assert bgs(screen, 0, 0..3) == [@ts, @ts, @ts, bg()]
+  end
+
   test "scrolled sideways, the indentation still on screen stays unmarked (N2 on fc24f1b)" do
     hl = %{spans: [], ranges: [{0, 15}]}
     screen = Paint.to_screen("    abc: number", hl, theme(), 12, 1, 0, 0, 2, nil, 2)
