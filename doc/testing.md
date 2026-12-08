@@ -7921,3 +7921,32 @@ Before the tag: 1939 tests + 68 properties + 230 doctests, 0 failures, twice (se
 956558); `mix compile --warnings-as-errors --force` clean. Not yet: catalog-v4 published (the
 smoke installs `json` from it), the local prod build and `rel/smoke.sh` (`mix geex.deploy`), the
 v0.9.0 tag's release run and post-release smoke.
+
+### 2026-12-08 — 0.9.0 published, smoke green; deployed and installed (ADR-0041)
+
+- **catalog-v4** published before the tag (the smoke installs `json` from it): the 32 zips of
+  `_build/catalog/dist`, first checked against the committed `catalog.json` (every asset present,
+  sha256 and size equal, no extras), as a pre-release, not latest, targeting 04d6b5e (the commit
+  whose catalog.json names it). Checked from the public URLs: birds-of-paradise, kanagawa,
+  tokyo-night, json and typescript downloaded with their pinned sha256.
+- **Before the tag**, `mix geex.deploy` built and installed `0.9.0+04d6b5e4.89a87236` (0.8.0 kept
+  as previous), and `rel/smoke.sh --version 0.9.0+04d6b5e4.89a87236` on its package
+  (`GEEX_DOWNLOAD_URL=file://…/_build/package`) passed: version, payload link, exit 2,
+  `geex install json` from catalog-v4, highlight, the `!` pane, tmux open and quit, no watcher
+  left after SIGKILL, prune, uninstall. Live, with scratch state in a private tmux:
+  `--version`, `--frob` (2), `highlight` of JSON in colour, the maintainer's 07-unions.ts with the
+  tree, the blue TypeScript background (`as const`, the whole `type Channel = …`), a selection
+  drawn purple (`#603F7C`, from their installed theme), the discovery file there while running
+  and gone after, Ctrl-X exit 0, the log's "loading code in embedded mode" and no `terminating`,
+  `IO.puts("x")` in notes.txt not evaluated.
+- **v0.9.0** tagged ("geex 0.9.0") on 04d6b5e and pushed: release run 48099367618 green (four
+  builds, publish, six post-release smokes from the public URL), CI on 04d6b5e green
+  (48099016462). Latest is v0.9.0: four tarballs, install.sh, SHA256SUMS.
+- **Installed** with `geex self update`: `geex 0.9.0`; the deploy's build kept as previous, 0.8.0
+  removed (no geex was running). Live: the TypeScript background on 07-unions.ts, the discovery
+  file, exit 0, the log in embedded mode.
+
+**Not checked:** the macOS and arm64 builds beyond CI's smokes; a theme updated from `Alt+Y`'s
+Themes tab against catalog-v4 (the maintainer's Birds of Paradise was edited by hand, and its
+installed.json still names the catalog-v3 package, so it shows "update available", which brings
+the same purple).
