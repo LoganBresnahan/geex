@@ -442,10 +442,12 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
    typed `undo`/`redo` verbs are **built** (item 2's verb surface); insert coalescing is
    deferred polish.
 6. **Discharge the parity backlog** ([adr/0028](adr/0028-editor-shell-and-minibuffer.md)
-   amendment §2) — **largely done** (rode item 2): `quit`/`exit` typed verbs, `save` on
-   `Ctrl-O` ([adr/0026](adr/0026-terminal-input-model.md)) *and* as a typed verb, the clipboard
-   + selection + undo/redo verb twins. Remaining: typed twins for the other operation tools
-   (`open`/`new`/`close`) — they want the file-path completion of the finder (item 4).
+   amendment §2) — **done**: `quit`/`exit` typed verbs, `save` on `Ctrl-O`
+   ([adr/0026](adr/0026-terminal-input-model.md)) *and* as a typed verb, the clipboard,
+   selection and undo/redo verb twins (all rode item 2), and typed twins for the other operation
+   tools: `open` and `close` came with more than one buffer (ledger item 7's step 2, 2026-10-15),
+   and `new`, `delete` and `rename` with item 14 (2026-10-19). What they still lack is path
+   tab-completion, item 4's remaining.
 7. **Special keys awaiting a decision** — *to review during UI testing* (noted 2026-10-15). The
    input parser now reads every terminal control sequence whole (`ebeca5a`, `23a886d`;
    [adr/0026](adr/0026-terminal-input-model.md) is the input model): arrows, Home, End and Delete

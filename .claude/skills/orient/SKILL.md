@@ -34,11 +34,14 @@ Rules that keep the lanes disjoint:
   a *why* none of the others carry.
 - **orient never writes memory.**
 
-**The geex twist: the build-progress memory is a long narrative log.**
-`geex-build-progress.md` accretes a paragraph per slice and is far larger than
-any one session needs. Read its **last two or three dated sections only** —
-they carry the "Next BUILD" and "DEFERRED" lists that the roadmap may not have
-caught up with. Everything older is history the commits already prove.
+**The geex twist: memory is many dated run notes, not one log.**
+`geex-build-progress.md` is history, frozen at 2026-06-10; its "Next BUILD" and
+"DEFERRED" lists are long stale, so don't read it for what's next. The roadmap
+carries that now, and each run memory carries its own status: MEMORY.md's line
+for it says DONE, ENDED or "OK used up" once it is. Read only the run memories
+changed most recently (`ls -t` in the memory directory), their status lines and
+whatever they still list as pending. Everything older is history the commits
+already prove.
 
 ## 1. What shipped — read the commits
 
@@ -98,6 +101,8 @@ Known-drifty claims in this repo:
   table in `lib/geex/loop/bindings.ex` (ADR-0047); check it.
 - **"Deferred" items** — may have quietly landed. Grep before reporting one as
   open.
+- **Main's sha and the installed version** — run memories quote both as of
+  their day; `git rev-parse HEAD origin/main` and `geex --version` are current.
 
 Then, and only then, reach for the *why* the commits don't carry (skip cleanly
 if the cavemem MCP isn't connected):
