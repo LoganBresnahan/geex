@@ -19,7 +19,7 @@ defmodule Geex.Highlight do
   this is the function the reactor will call.
   """
 
-  alias Geex.Highlight.{Grammars, Span}
+  alias Geex.Highlight.{Grammars, Span, TypeScript}
 
   # Generous default parse deadline; only guards against pathological input.
   @default_timeout_ms 5_000
@@ -27,6 +27,9 @@ defmodule Geex.Highlight do
   @doc """
   Capture spans for `text` in `language` (a grammar's name, e.g. `"elixir"`),
   bounding the parse to `timeout_ms` (default #{@default_timeout_ms} ms).
+
+  The syntax spans only: the `typescript` captures of geex's own query (ADR-0056) aren't syntax
+  and are left out, so nothing that colours by capture draws them.
 
   Returns `{:ok, [Span.t()]}` or `{:error, reason}`:
 
@@ -42,8 +45,14 @@ defmodule Geex.Highlight do
       when is_binary(text) and is_binary(language) and is_integer(timeout_ms) and timeout_ms >= 0 do
     with {:ok, grammar} <- Grammars.handle(language),
          {:ok, raw} <- engine_highlight(grammar, text, timeout_ms) do
-      {:ok,
-       Enum.map(raw, fn {s, e, capture} -> %Span{start_byte: s, end_byte: e, capture: capture} end)}
+      ts = TypeScript.capture()
+
+      spans =
+        for {s, e, capture} <- raw,
+            capture != ts,
+            do: %Span{start_byte: s, end_byte: e, capture: capture}
+
+      {:ok, spans}
     end
   end
 

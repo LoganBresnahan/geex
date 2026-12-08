@@ -1,0 +1,1 @@
+{"abi":14,"display":"TypeScript","extensions":[".ts",".mts",".cts"],"filenames":[],"kind":"grammar","license":"MIT","name":"typescript","tree_sitter_cli":"0.26.9","upstream":{"commit":"f975a621f4e7f532fe322e13c4f79495e0a7b2e7","repo":"https://github.com/tree-sitter/tree-sitter-typescript","tag":"v0.23.2"}}

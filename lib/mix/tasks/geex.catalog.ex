@@ -20,7 +20,9 @@ defmodule Mix.Tasks.Geex.Catalog do
      `highlights.scm`, each part headed by where it came from.
   4. **Check** it loads: `TreeSitterWasm.load_grammar/3` must accept the wasm and the query, and
      for markdown and markdown_inline also geex's own render query (`Geex.Markdown.Parse`,
-     ADR-0043 §7), so a grammar change that breaks the preview stops the build.
+     ADR-0043 §7), so a grammar change that breaks the preview stops the build; for typescript
+     and tsx, the query with geex's TypeScript query after it (`Geex.Highlight.TypeScript`,
+     ADR-0056 §2), so a change that breaks the TypeScript backgrounds stops it too.
   5. **Pack** `parser.wasm`, `highlights.scm`, `manifest.json` and the upstream licence files
      into a deterministic zip (`Geex.Catalog.Package`), named by its hash, in
      `_build/catalog/dist/`.
@@ -113,6 +115,7 @@ defmodule Mix.Tasks.Geex.Catalog do
     end
 
     check_render_query!(recipe.name, wasm)
+    check_typescript_query!(recipe.name, wasm, highlights)
 
     abi =
       case Package.abi(File.read!(Path.join([gdir, "src", "parser.c"]))) do
@@ -167,6 +170,33 @@ defmodule Mix.Tasks.Geex.Catalog do
 
           {:error, reason} ->
             Mix.raise("geex catalog: #{name} doesn't load geex's render query: #{reason}")
+        end
+    end
+  end
+
+  @doc """
+  Check geex's TypeScript query for grammar `name` (`Geex.Highlight.TypeScript.query/1`: for
+  typescript and tsx, none for the rest) compiled after the package's `highlights`, as geex
+  compiles the two into one handle (ADR-0056 §2), against the `wasm` just built, and stop the
+  build if they don't compile together. geex would still highlight such a package, without the
+  TypeScript backgrounds; this is where a grammar change that renames a node the query names is
+  caught.
+  """
+  @spec check_typescript_query!(String.t(), binary(), String.t(), String.t() | nil | :geex) :: :ok
+  def check_typescript_query!(name, wasm, highlights, query \\ :geex) do
+    query = if query == :geex, do: Geex.Highlight.TypeScript.query(name), else: query
+
+    case query do
+      nil ->
+        :ok
+
+      query ->
+        case TreeSitterWasm.load_grammar(wasm, name, highlights <> "\n" <> query) do
+          {:ok, _grammar} ->
+            :ok
+
+          {:error, reason} ->
+            Mix.raise("geex catalog: #{name} doesn't load geex's TypeScript query: #{reason}")
         end
     end
   end

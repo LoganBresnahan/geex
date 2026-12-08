@@ -18,6 +18,9 @@ defmodule Geex.Highlight.Grammars do
   `tree_sitter_<name>` export inside `parser.wasm`.
   """
 
+  require Logger
+
+  alias Geex.Highlight.TypeScript
   alias Geex.Installed
 
   # The language ABIs the NIF's tree-sitter (0.26.9) loads.
@@ -43,6 +46,11 @@ defmodule Geex.Highlight.Grammars do
   A cached, compiled grammar handle for `language`. Compiles + memoizes on first
   use; later calls return the same handle.
 
+  The handle's query is the package's `highlights.scm`, and for `typescript` and `tsx` geex's
+  TypeScript query after it (`Geex.Highlight.TypeScript`, ADR-0056 §2), whose captures are named
+  `typescript`. If the engine rejects the two together, the handle is compiled from
+  `highlights.scm` alone and a warning is logged.
+
   Returns `{:ok, TreeSitterWasm.grammar()}` or `{:error, reason}`:
 
     * `{:unknown_language, name}` — no grammar for it
@@ -62,11 +70,44 @@ defmodule Geex.Highlight.Grammars do
         {:ok, grammar}
 
       _miss_or_stale ->
-        with {:ok, grammar} <- compile(language) do
+        with {:ok, grammar} <- compile_highlights(language) do
           # Idempotent: a concurrent first-call may compile twice; last write
           # wins and the extra handle is GC'd. Errors are never cached.
           :persistent_term.put({__MODULE__, language}, {build, grammar})
           {:ok, grammar}
+        end
+    end
+  end
+
+  @doc false
+  # The package's `highlights.scm`, with `extra` (geex's TypeScript query for the grammars it keeps
+  # one for, ADR-0056 §2) after it. If the engine rejects the two together (a later grammar that
+  # renamed a node the query names), the handle is the package's query alone: the colours never
+  # depend on geex's. Uncached; public so a test can hand it a query the grammar rejects.
+  @spec compile_highlights(String.t(), String.t() | nil) ::
+          {:ok, TreeSitterWasm.grammar()} | {:error, term()}
+  def compile_highlights(language, extra \\ nil) do
+    case extra || TypeScript.query(language) do
+      nil ->
+        compile(language)
+
+      extra ->
+        with_extra = fn dir ->
+          with {:ok, scm} <- File.read(Path.join(dir, "highlights.scm")),
+               do: {:ok, scm <> "\n" <> extra}
+        end
+
+        case compile(language, with_extra) do
+          {:error, {:engine, message}} ->
+            Logger.warning(
+              "geex highlight: #{language} doesn't load geex's TypeScript query, " <>
+                "highlighting without it: #{message}"
+            )
+
+            compile(language)
+
+          result ->
+            result
         end
     end
   end
