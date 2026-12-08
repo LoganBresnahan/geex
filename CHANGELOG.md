@@ -17,6 +17,14 @@ decision record (`doc/adr/`) or the bug (`doc/bugs.md`) behind it. Install or up
   built-in terminal theme draws it only when the terminal tells geex its background (OSC 11).
   "TypeScript" in `Alt+Y`'s General tab turns it off (ADR-0056).
 
+### Changed
+
+- **Themes:** Birds of Paradise's selection is purple (`#603F7C`), easier to see than the faint
+  orange it replaces, and its search matches follow. Kanagawa and Tokyo Night draw TypeScript in
+  colours of their own (an aqua and a cyan), since the default blue looked like their selection.
+  These come with the catalog this release names; update an installed theme from `Alt+Y`'s
+  Themes tab (ADR-0056).
+
 ## 0.8.0 — 2026-11-23
 
 ### Added

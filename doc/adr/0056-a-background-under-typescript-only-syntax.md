@@ -105,9 +105,9 @@ word. Turned off, nothing is drawn; the pass still finds the ranges.
 - A colour of your own outside a theme: the user config ([ADR-0025](0025-user-config-layer.md))
   isn't built. Until it is, the palette line goes in the installed theme's file
   (`~/.local/share/geex/themes/<name>/<name>.json`), which updating the theme replaces.
-- Birds of Paradise's catalog copy. Its colour comes from §5's rule. Writing it out, together
-  with any selection or search colours the maintainer chooses, is one catalog release
-  (`catalog-v4`, ADR-0040 §2).
+- Birds of Paradise's TypeScript colour in its catalog copy: it comes from §5's rule.
+  (2026-12-08: the maintainer kept the blue and chose a new selection colour instead; see As
+  built.)
 
 ## Build
 
@@ -138,10 +138,9 @@ On the branch `typescript-backgrounds`, each step with its tests:
 - In a theme whose selection is blue, the selection may look close to a range. The selection
   draws over a range, so a selected range shows the selection. Measured on the catalog's themes
   (CIE76 ΔE between each theme's fallback colour and its selection): Kanagawa's selection is 1.9
-  from it, so plain TypeScript there looks selected, and Tokyo Night's is 5.0. The fix is a
-  palette `typescript` in those themes' catalog copies, in the same catalog release as Birds of
-  Paradise's colours (§7), when the maintainer chooses them; no code change, and nothing in the
-  catalog now.
+  from it, so plain TypeScript there looks selected, and Tokyo Night's is 5.0. Fixed
+  2026-12-08 by a palette `typescript` in those two themes' catalog copies (see As built), for
+  the catalog release geex 0.9.0 names; no code change.
 - Known limits of tree-sitter-typescript v0.23.2, not worked around: it misparses the valid
   `let as = 1, …` into an error and an `as` expression, so `as` and `1` are marked; it doesn't
   parse `export import X = require(…)`, so that statement's mark stops at `require`; it misparses
@@ -180,6 +179,20 @@ Built 2026-12-07 on `typescript-backgrounds`, in six steps, each verified by a s
 - The test fixture `test/fixtures/grammars/typescript` is the catalog's `typescript` package
   (catalog-v3); there is no `tsx` fixture, so the `tsx` grammar is checked only by
   `mix geex.catalog`'s load check and by hand.
+- 2026-12-08, at the maintainer's word, in the catalog's theme copies (released with the
+  catalog that geex 0.9.0 names, `catalog-v4`; until then only a theme installed by hand has
+  them):
+  - Birds of Paradise keeps the blue for TypeScript. Its selection becomes purple, `#603F7C`
+    (its violet `#8856D2` mixed 50% into the background), in place of `#EF5D3233`, which the
+    maintainer found hard to see. Its search's other matches follow, halfway, `#4B3350`.
+  - Kanagawa's `typescript` is `#333D42` (its aqua `#7AA89F` mixed 22% into the background),
+    and Tokyo Night's is `#183746` (its cyan `#0DB9D7` at 18%). A blue near each one's blue
+    selection couldn't be told apart from it. Measured as CIEDE2000 ΔE: from the background,
+    selection, search and cursor line, Kanagawa's is 11.5 / 9.9 / 9.8 / 10.0 (the fallback's
+    selection was 1.3), Tokyo Night's 13.9 / 11.6 / 11.9 / 13.2 (4.1). Birds of Paradise's blue
+    is 11.5 / 19.5 / 15.8 / 11.6 by the same measure.
+  - By that measure a few other themes sit about 4–5.5 from one of those colours (Nord, One
+    Dark, Catppuccin Latte, Dracula's cursor line): close but distinct, left as they are.
 
 ## See
 

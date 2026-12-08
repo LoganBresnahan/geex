@@ -9,7 +9,8 @@
     "active_line_bg": "#363646",
     "cursor": "#FF9E3B",
     "selection": "#223249",
-    "accent": "#7FB4CA"
+    "accent": "#7FB4CA",
+    "typescript": "#333D42"
   },
   "syntax": {
     "attribute": "#FFA066",

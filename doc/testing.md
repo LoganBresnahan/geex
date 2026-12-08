@@ -7874,3 +7874,29 @@ fallback warning live (unit-tested); a mouse click or selection drag over a rang
 range is unit-tested); the installed program (not deployed, at the maintainer's word); the
 catalog's other themes on screen (ts-verifier computed their fallback colours: Kanagawa's
 selection is ΔE 1.9 from it, Tokyo Night's 5.0, noted in ADR-0056).
+
+### 2026-12-08 — The maintainer's look at `typescript-backgrounds`: one test, the catalog's colours (ADR-0056)
+
+The maintainer ran the branch on their own TypeScript, kept the blue, and chose the follow-ups
+(geex-98, on `typescript-backgrounds`, not merged).
+
+- **ts-verifier's P4c**, a range that ends inside a grapheme: a test in
+  paint_typescript_test.exs (`[0, 5)` over `a` and a ZWJ family: `a` and the whole cluster tinted,
+  `b` not). It fails with the end half of `marked_at?/3`'s overlap made strict
+  (`e >= byte + size`), the mutant nothing pinned before; restored, green.
+- **The catalog's theme copies** (they reach installs with `catalog-v4`, which isn't built yet):
+  Birds of Paradise's selection `#EF5D3233` → `#603F7C`, Kanagawa's `typescript` `#333D42`,
+  Tokyo Night's `#183746`. Each loads with `Geex.Theme.load/1` to those colours (the search's
+  other matches derived `#4B3350` for Birds of Paradise). The two TypeScript colours were picked
+  from each theme's own colours by CIEDE2000 ΔE against the background, selection, search and
+  cursor line, keeping the theme's foreground at contrast ≥ 6 (ADR-0056 As built has the
+  numbers). The purple was picked from seven candidates (a swatch script drew each in the
+  terminal) and seen live by the maintainer in their installed theme, edited by hand in
+  `~/.local/share/geex/themes/birds-of-paradise/` at their word: "looks great".
+- **BUG-30** filed (c22b59a), reproduced on the installed 0.8.0.
+- **Suite:** `mix compile --warnings-as-errors` clean; 230 doctests, 68 properties, 1939 tests,
+  0 failures, twice (seeds 655453, 251187).
+
+**Not tested:** the catalog build itself (`mix geex.catalog` with `catalog_release` bumped to
+`catalog-v4`, the packages' upload, a theme updated from `Alt+Y`'s Themes tab): that's the 0.9.0
+release's work; Kanagawa's and Tokyo Night's new colours on screen (measured only).
