@@ -106,7 +106,7 @@ One Mix app, `:geex`, under `lib/geex/`:
 
 ```sh
 mix compile --warnings-as-errors   # the bar locally; ci.yml runs it and the suite on every push
-mix test                           # ~1800 tests + ~60 properties + ~210 doctests, ~30s; green TWICE is the ship bar
+mix test                           # ~1900 tests + ~65 properties + ~225 doctests, ~60s; green TWICE is the ship bar
 mix test test/geex/mcp/grid_test.exs
 GEEX_PROPERTY_RUNS=10000 mix test --only property   # a deep run of the properties (ADR-0044)
 mix geex.serve                     # headless + loopback MCP on a free port (logged)
@@ -162,7 +162,7 @@ inject a stub via `Geex.Reconcile`'s `:start_watcher` option.
   per-event chatter = `debug`.
 - **`~s(...)` with inner parens breaks the parser** — use `~s|...|`.
 - **A nested struct used in its parent's compile-time `@attr`** must live in
-  its own file (see `Catalog.Entry`).
+  its own file (see `Geex.Command.Catalog.Entry`).
 - Adversarial review of a slice is a house habit — `.claude/workflows/*.js`
   are the per-slice multi-agent reviews; copy one as a template.
 
@@ -243,7 +243,7 @@ session's `Co-Authored-By` trailer.
   `${XDG_DATA_HOME:-~/.local/share}/geex`) and links `$GEEX_BIN_DIR/geex` (default
   `~/.local/bin`) to its `bin/geex` launcher; `previous` names the rollback version;
   `GEEX_DOWNLOAD_URL` replaces the release download dir (`file://` works). A local prod build's
-  version is `0.3.0+<geex sha8>.<tree_sitter_wasm sha8>` (`.dirty` when either tree is
+  version is `<mix.exs version>+<geex sha8>.<tree_sitter_wasm sha8>` (`.dirty` when either tree is
   uncommitted); a release build (`GEEX_RELEASE=1`) is the plain version, at
   `@tree_sitter_wasm_ref`. The launcher passes `-geex standalone true` (`Geex.CLI.standalone?/0`).
   Each version carries its `install.sh`; `geex self update|rollback|prune|uninstall` is the
