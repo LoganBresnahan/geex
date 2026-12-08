@@ -7827,6 +7827,15 @@ first).
   background and has none without one.
 - **Drawing and the setting**: Screen-cell tests; frame_cost_test's new case (a ~430 KB .ts file,
   one `declare namespace` of 8,000 interfaces, painted mid-declaration) under the 150 ms bound.
+  ts-verifier's fc24f1b check measured it (best of 5, load ~1.5, three runs): repaint
+  9.7–12.5 ms, down 13.6–13.8 ms, typing 25.7–32.6 ms, against the Elixir case's 18.7–20.6,
+  27.6–29.5 and 61–68.6 ms in the same runs; and a single 1.04 MB TypeScript line (72,000
+  ranges, the cursor at column 500,000) costs the same drawn or not (repaint 9.6–12.3 vs
+  8.8–12.6 ms, typing 51–72 vs 48.8–81.4 ms), so BUG-13 holds. Its paint mutants: 11 of 14
+  killed at fc24f1b; the three left (a grapheme partly in a range, the indentation under a
+  sideways scroll) are pinned by two tests added after it. It also probed wide, combining and
+  ZWJ graphemes, invalid UTF-8, CRLF, stale and reversed ranges, and the left edge under
+  hscroll on Screen cells.
 
 **Live, through tmux** (private socket `geexdf`, 100×30 then 34×22; scratch `XDG_STATE_HOME`,
 `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` with the fixture typescript grammar and
@@ -7851,7 +7860,7 @@ cell by cell (background 54;54;66 = `#363642`):
 - The built-in terminal theme under tmux: no OSC 11 answer, so no background drawn (§5).
 - The scratch geex.log: no error, warning or crash line.
 
-1936 tests + 68 properties + 230 doctests green, `mix compile --warnings-as-errors` clean.
+1938 tests + 68 properties + 230 doctests green, `mix compile --warnings-as-errors` clean.
 
 Not tested: a `.tsx` file live (no tsx fixture; the catalog tsx package was checked by
 `check_typescript_query!` and by hand with geex-98's harness, sample.tsx marked as expected); the

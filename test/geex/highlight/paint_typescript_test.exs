@@ -57,6 +57,19 @@ defmodule Geex.Highlight.PaintTypeScriptTest do
     assert bgs(screen, 3, 0..0) == [@ts]
   end
 
+  test "a grapheme partly in a range is marked whole (ts-verifier's N1 on fc24f1b)" do
+    # The range starts inside the ZWJ family's bytes [1, 19): the cluster is tinted, `a` and `b`
+    # are not.
+    screen = Paint.to_screen("a👨‍👩‍👧b", %{spans: [], ranges: [{5, 19}]}, theme(), 10, 1)
+    assert bgs(screen, 0, 0..3) == [bg(), @ts, @ts, bg()]
+  end
+
+  test "scrolled sideways, the indentation still on screen stays unmarked (N2 on fc24f1b)" do
+    hl = %{spans: [], ranges: [{0, 15}]}
+    screen = Paint.to_screen("    abc: number", hl, theme(), 12, 1, 0, 0, 2, nil, 2)
+    assert bgs(screen, 0, 0..11) == [bg(), bg()] ++ List.duplicate(@ts, 10)
+  end
+
   test "a tab after the text is marked across its columns" do
     hl = %{spans: [], ranges: [{0, 4}]}
     screen = Paint.to_screen("a\tbc", hl, theme(), 10, 1, 0, 0, 0, nil, 4)
