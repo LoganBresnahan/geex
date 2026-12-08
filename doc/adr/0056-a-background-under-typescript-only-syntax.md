@@ -1,7 +1,8 @@
 # ADR-0056: A background under TypeScript-only syntax
 
 - **Status:** Accepted 2026-12-07 (the maintainer's ask and answers; the design accepted at their
-  word the same day); built 2026-12-07 on the branch `typescript-backgrounds`, not yet merged
+  word the same day); built 2026-12-07 on the branch `typescript-backgrounds`; merged and
+  released in 0.9.0 (2026-12-08)
 - **Date:** 2026-12-07
 - **Amends:** [ADR-0023](0023-theming-and-extension-loading.md) (a palette slot, `typescript`),
   [ADR-0040](0040-bare-geex-and-the-catalog.md) §7 (a General setting) and its 2026-11-06

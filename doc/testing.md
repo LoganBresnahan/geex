@@ -7900,3 +7900,24 @@ The maintainer ran the branch on their own TypeScript, kept the blue, and chose 
 **Not tested:** the catalog build itself (`mix geex.catalog` with `catalog_release` bumped to
 `catalog-v4`, the packages' upload, a theme updated from `Alt+Y`'s Themes tab): that's the 0.9.0
 release's work; Kanagawa's and Tokyo Night's new colours on screen (measured only).
+
+### 2026-12-08 — 0.9.0, naming `catalog-v4` (ADR-0041)
+
+At the maintainer's word ("do all 4": merge, push, deploy, release 0.9.0 with the catalog's
+updates): `@version` 0.9.0 and `catalog_release` `catalog-v4`, from main at 21d2293 (CI green,
+run 48097428330) with tree_sitter_wasm at the pinned 89a8723, clean. Since 0.8.0:
+- a background under TypeScript-only syntax, on by default, "TypeScript" in `Alt+Y`'s General tab
+  (item 25, ADR-0056);
+- in the catalog: Birds of Paradise's selection purple (`#603F7C`), and TypeScript colours of their
+  own for Kanagawa (`#333D42`) and Tokyo Night (`#183746`);
+- BUG-29 and BUG-30 filed, open, shipped as they are; the README's languages section names the
+  TypeScript background.
+**catalog-v4**, `mix geex.catalog` with the bump: 17 grammars and 15 themes, the full set (32
+assets) in `_build/catalog/dist`. Against catalog-v3's `catalog.json`: every grammar's sha256 and
+size equal (rebuilt byte for byte), and only birds-of-paradise, kanagawa and tokyo-night changed;
+every URL names `catalog-v4`. `test/fixtures/catalog/` now holds Birds of Paradise's catalog-v4
+package (settings_test's update-from-the-catalog case reads it by its pinned name).
+Before the tag: 1939 tests + 68 properties + 230 doctests, 0 failures, twice (seeds 418141 and
+956558); `mix compile --warnings-as-errors --force` clean. Not yet: catalog-v4 published (the
+smoke installs `json` from it), the local prod build and `rel/smoke.sh` (`mix geex.deploy`), the
+v0.9.0 tag's release run and post-release smoke.

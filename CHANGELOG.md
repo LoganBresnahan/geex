@@ -4,7 +4,7 @@ What each release of geex changed, for someone using it. Newest first. Each entr
 decision record (`doc/adr/`) or the bug (`doc/bugs.md`) behind it. Install or upgrade with
 `geex self update`, or see [doc/install.md](doc/install.md).
 
-## Unreleased
+## 0.9.0 — 2026-12-08
 
 ### Added
 

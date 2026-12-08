@@ -122,6 +122,11 @@ geex install ./my-grammar     # a package of your own
 geex goes to the network only for an install you ask for; installed packages work offline
 ([ADR-0040](doc/adr/0040-bare-geex-and-the-catalog.md)).
 
+In a TypeScript file, what you would delete to turn it into JavaScript (types, generics,
+interfaces, `as`, `readonly`, …) is drawn on a background of its own, under the syntax colours, so
+TypeScript reads apart from JavaScript. A theme picks the colour; "TypeScript" in `Alt+Y`'s
+General tab turns it off ([ADR-0056](doc/adr/0056-a-background-under-typescript-only-syntax.md)).
+
 ## License
 
 [Apache-2.0](LICENSE). Third-party material in the tree (the catalog's theme, and the test

@@ -336,7 +336,7 @@ defmodule Geex.Loop.SettingsTest do
       File.write!(installed, ~s({"source":"catalog","sha256":"#{String.duplicate("0", 64)}"}))
       Installed.refresh()
 
-      # The catalog's package as published (v0.2.0), the bytes the catalog pins. Not rebuilt from
+      # The catalog's package as published (catalog-v4), the bytes the catalog pins. Not rebuilt from
       # the recipe: the deflated bytes depend on the zlib the VM was built with (OTP's own copy in
       # CI's runtime, the system's here), so a rebuild matches the pinned hash only on a machine
       # like the one that built the catalog.

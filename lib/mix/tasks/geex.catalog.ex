@@ -42,7 +42,7 @@ defmodule Mix.Tasks.Geex.Catalog do
   alias Geex.Catalog.Package
 
   @cli_version "0.26.9"
-  # The release the assets go on: mix.exs's `catalog_release` (`catalog-v3`). It holds the whole
+  # The release the assets go on: mix.exs's `catalog_release` (`catalog-v4`). It holds the whole
   # catalog, and is bumped only when the catalog changes (ADR-0040 §2).
   @releases "https://github.com/LoganBresnahan/geex/releases/download/"
   @catalog "catalog/catalog.json"
