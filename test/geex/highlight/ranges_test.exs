@@ -84,12 +84,20 @@ defmodule Geex.Highlight.RangesTest do
     check all(
             {text, ranges} <- text_and_ranges(),
             from <- integer(0..(byte_size(text) + 2)),
-            len <- integer(0..20)
+            len <- integer(0..20),
+            at <- integer(0..byte_size(text)),
+            removed <- integer(0..(byte_size(text) - at)),
+            added <- integer(0..6)
           ) do
       merged = Ranges.merge(ranges, text)
+      # The reactor windows shifted ranges too, which may touch (ts-verifier's N2 on 3f0c970).
+      shifted = Ranges.shift(merged, %{at: at, removed: removed, added: added})
       to = from + len
-      expected = Enum.filter(merged, fn {s, e} -> e > from and s < to end)
-      assert Ranges.window(Ranges.index(merged), from, to) == expected
+
+      for rs <- [merged, shifted] do
+        expected = Enum.filter(rs, fn {s, e} -> e > from and s < to end)
+        assert Ranges.window(Ranges.index(rs), from, to) == expected
+      end
     end
   end
 

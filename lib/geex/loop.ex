@@ -186,13 +186,14 @@ defmodule Geex.Loop do
   scroll to match. Returns the resolved `hscroll` so the caller can persist it. With `follow?`
   false the given `hscroll` is kept even if the cursor is out of view (the mouse scrolled it,
   ADR-0039). `tab` is the tab size a tab character draws to (roadmap item 18.7). `spans` is the
-  highlight spans, or a function giving them for the byte ranges the frame paints
+  highlight spans (or `%{spans: …, ranges: …}`, with the TypeScript background's ranges,
+  ADR-0056), or a function giving them for the byte ranges the frame paints
   (`Geex.Highlight.Paint.to_screen/11`). `found` is a search's matches to show (ADR-0053), or
   `nil`.
   """
   @spec frame(
           String.t(),
-          [map()] | ([{non_neg_integer(), non_neg_integer()}] -> [map()]),
+          Paint.highlight() | ([{non_neg_integer(), non_neg_integer()}] -> Paint.highlight()),
           Theme.t(),
           {non_neg_integer(), non_neg_integer()},
           non_neg_integer(),
@@ -8075,25 +8076,24 @@ defmodule Geex.Loop do
     :exit, _ -> :ok
   end
 
-  # The overlay's spans over byte `ranges`, ranges a few KB apart asked for as one, so a frame
-  # scrolled sideways asks once, not once per row.
+  # The overlay's spans and background ranges (ADR-0056) over byte `ranges`, ranges a few KB
+  # apart asked for as one, so a frame scrolled sideways asks once, not once per row.
   defp window_spans(nil, _ranges), do: []
 
   defp window_spans(reactor, ranges) do
-    ranges
-    |> Enum.reduce([], fn
-      {from, to}, [{f, t} | rest] when from - t < 4096 -> [{f, max(t, to)} | rest]
-      range, acc -> [range | acc]
-    end)
-    |> Enum.reverse()
-    |> Enum.flat_map(fn {from, to} -> overlay_spans(reactor, from, to) end)
-  end
+    windows =
+      ranges
+      |> Enum.reduce([], fn
+        {from, to}, [{f, t} | rest] when from - t < 4096 -> [{f, max(t, to)} | rest]
+        range, acc -> [range | acc]
+      end)
+      |> Enum.reverse()
+      |> Enum.map(fn {from, to} -> safe_highlights(reactor, from, to) end)
 
-  defp overlay_spans(reactor, from, to) do
-    case safe_highlights(reactor, from, to) do
-      %{spans: spans} -> spans
-      _ -> []
-    end
+    %{
+      spans: Enum.flat_map(windows, &((&1 && &1.spans) || [])),
+      ranges: Enum.flat_map(windows, &((&1 && &1[:ranges]) || []))
+    }
   end
 
   # A transient/absent TerminalIO must not crash the loop on startup; fall back to

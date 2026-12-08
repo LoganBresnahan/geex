@@ -14,6 +14,11 @@ defmodule Geex.Highlight.Paint do
   alias Geex.{Cell, Screen, Selection, Theme, Width}
   alias Geex.Theme.Style
 
+  @typedoc "Highlight spans, alone or with the byte ranges of a background (ADR-0056)."
+  @type highlight ::
+          [Geex.Highlight.Span.t()]
+          | %{spans: [Geex.Highlight.Span.t()], ranges: [{non_neg_integer(), non_neg_integer()}]}
+
   @doc """
   A map of `byte offset => Style` for `spans` under `theme`. Unstyled bytes are
   simply absent (the caller uses the theme's default foreground there).
@@ -78,10 +83,17 @@ defmodule Geex.Highlight.Paint do
   match on screen take the palette's `search` background (underlined where it has none), under
   the selection, which is drawn over them. Each row reads only its own window of the set
   (`Geex.Search.on_line/4`), so a line of a million matches costs its row.
+
+  `spans` may also be `%{spans: spans, ranges: ranges}` (or a function giving that): `ranges` are
+  byte ranges drawn on the palette's `typescript` background (ADR-0056 §4), sorted, the same
+  range possibly listed again by a later window. A character in one gets that background under
+  its syntax colour, unless its syntax style has a background of its own; a line's leading spaces
+  and tabs and the space past its end stay unmarked, so the background follows the text. Search
+  matches and the selection draw over it. A palette with no `typescript` colour draws none.
   """
   @spec to_screen(
           String.t(),
-          [Geex.Highlight.Span.t()] | ([{non_neg_integer(), non_neg_integer()}] -> [map()]),
+          highlight() | ([{non_neg_integer(), non_neg_integer()}] -> highlight()),
           Theme.t(),
           non_neg_integer(),
           non_neg_integer(),
@@ -117,10 +129,17 @@ defmodule Geex.Highlight.Paint do
     # order. Sorted by start (stable), as the highlighter lists them, every copy sits beside the
     # span's place in the whole list, so an equal-width tie goes where the whole list sends it
     # (`styles/3`'s sort is stable, and a later copy only overwrites what it already set).
-    spans =
-      if is_function(spans, 1),
-        do: spans.(ranges(windows)) |> Enum.sort_by(& &1.start_byte),
-        else: spans
+    {spans, marked} =
+      if is_function(spans, 1) do
+        {spans, marked} = split(spans.(ranges(windows)))
+        {Enum.sort_by(spans, & &1.start_byte), marked}
+      else
+        split(spans)
+      end
+
+    ts_bg = theme.palette.typescript
+    # A window lists a range it shares with the one before again.
+    marked = if ts_bg, do: marked |> Enum.uniq() |> Enum.sort(), else: []
 
     by_byte = styles(theme, spans, ranges(windows))
     fg = theme.palette.fg
@@ -140,10 +159,18 @@ defmodule Geex.Highlight.Paint do
     Enum.reduce(windows, base, fn %{row: row, byte0: byte0} = win, screen ->
       sy = row - scroll
       marks = found_on(found, row, win.graphemes)
+      {row_marked, indent} = marked_on(marked, win)
 
       screen =
         Enum.reduce(win.graphemes, screen, fn {g, byte, col, v, wd}, screen ->
-          cell = cell_for(g, style_at(by_byte, byte0 + byte, byte_size(g)), fg, bg)
+          style = style_at(by_byte, byte0 + byte, byte_size(g))
+          cell = cell_for(g, style, fg, bg)
+
+          cell =
+            if byte >= indent and marked_at?(row_marked, byte0 + byte, byte_size(g)),
+              do: under(cell, style, ts_bg),
+              else: cell
+
           cell = if found_at?(marks, col), do: found_cell.(cell), else: cell
 
           cell =
@@ -213,8 +240,14 @@ defmodule Geex.Highlight.Paint do
         from = if graphemes == [], do: b, else: elem(hd(graphemes), 1)
         to = window_end(line, graphemes, ending, b)
 
-        {%{row: row, byte0: byte0, graphemes: graphemes, end: ending, bytes: {from, to}},
-         byte0 + byte_size(line) + 1}
+        {%{
+           row: row,
+           byte0: byte0,
+           line: line,
+           graphemes: graphemes,
+           end: ending,
+           bytes: {from, to}
+         }, byte0 + byte_size(line) + 1}
       end)
 
     windows
@@ -294,6 +327,31 @@ defmodule Geex.Highlight.Paint do
     do: Enum.reduce(sx..(w - 1)//1, screen, fn x, acc -> Screen.set_cell(acc, x, sy, cell) end)
 
   defp fill_eol(screen, _sy, _sx, _w, _cell), do: screen
+
+  # A highlight given as spans alone, or as spans and background ranges.
+  defp split(%{spans: spans, ranges: ranges}), do: {spans, ranges}
+  defp split(spans) when is_list(spans), do: {spans, []}
+
+  # The background ranges over a row's window, and how many bytes of leading spaces and tabs its
+  # line has (unmarked, ADR-0056 §4). Counted only for a row a range reaches.
+  defp marked_on([], _win), do: {[], 0}
+
+  defp marked_on(marked, %{byte0: byte0, bytes: {from, to}, line: line}) do
+    case for({s, e} <- marked, e > byte0 + from, s < byte0 + to, do: {s, e}) do
+      [] ->
+        {[], 0}
+
+      row ->
+        [{0, indent}] = Regex.run(~r/\A[ \t]*/, line, return: :index)
+        {row, indent}
+    end
+  end
+
+  defp marked_at?(row, byte, size), do: Enum.any?(row, fn {s, e} -> s < byte + size and e > byte end)
+
+  # A cell in a range: the range's background, unless its syntax style has one of its own.
+  defp under(cell, %Style{bg: own}, _ts_bg) when own != :default, do: cell
+  defp under(cell, _style, ts_bg), do: %{cell | bg: ts_bg}
 
   # A search's matches on `row` within the columns its window shows.
   defp found_on(nil, _row, _graphemes), do: []

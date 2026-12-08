@@ -83,4 +83,51 @@ defmodule Geex.Loop.FrameCostTest do
       assert ms < @bound_ms, "#{label}: #{ms} ms (bound #{@bound_ms} ms)"
     end
   end
+
+  # ADR-0056: a TypeScript file whose one declaration runs through the screen and far past it.
+  # Its range is drawn, and the frame still costs the screen: the ranges are indexed apart from
+  # the spans, so the long range doesn't widen the spans' look-up.
+  test "a big TypeScript file inside a long declaration costs the screen, not the file" do
+    dir = Path.join(System.tmp_dir!(), "geex_frame_cost_ts_#{Geex.Fixtures.uniq()}")
+    File.mkdir_p!(dir)
+    on_exit(fn -> File.rm_rf(dir) end)
+    path = Path.join(dir, "big.ts")
+
+    body = Enum.map_join(1..8_000, "", &"  interface I#{&1} { a: number; b?: string }\n")
+    plain = Enum.map_join(1..2_000, "", &"function f#{&1}(a: number, b) { return a + b; }\n")
+    File.write!(path, "declare namespace Big {\n" <> body <> "}\n" <> plain)
+
+    {:ok, pid} = Session.open_file(path)
+    reactor = start_supervised!({Reactor, buffer: pid, language: "typescript"}, id: :ts_reactor)
+    {:ok, %{ranges: [{0, long} | _]}} = Reactor.await(reactor, 0, 30_000)
+    assert long > 300_000
+
+    Session.set_cursor({4_000, 0})
+    # A theme with a TypeScript colour (the terminal's has none without its background).
+    state = %{
+      Loop.new_state(120, 40)
+      | tree_shown: false,
+        edits_shown: false,
+        theme: Geex.Fixtures.birds()
+    }
+
+    {:noreply, state} = Loop.handle_info({:geex_active_buffer, pid}, state)
+    state = repaint(state)
+
+    # The rows shown, inside the declaration, are on its background past their indentation.
+    screen = Geex.Renderer.current()
+    ts = state.theme.palette.typescript
+    assert ts == {:rgb, 0x36, 0x36, 0x42}
+    assert Enum.any?(0..(screen.w - 1), &(Screen.get_cell(screen, &1, 5).bg == ts))
+
+    for {label, f} <- [
+          repaint: fn -> repaint(state) end,
+          down: fn -> state |> io({:key, :down}) |> repaint() end,
+          typing: fn -> state |> io({:char, "x"}) |> repaint() end
+        ] do
+      ms = best_ms(f)
+      assert ms < @bound_ms, "TypeScript #{label}: #{ms} ms (bound #{@bound_ms} ms)"
+    end
+  end
+
 end
