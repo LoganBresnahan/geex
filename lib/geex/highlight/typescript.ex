@@ -39,7 +39,9 @@ defmodule Geex.Highlight.TypeScript do
   ; An overload in a class body (elsewhere it is inside an interface or a type, marked whole).
   (method_signature) @typescript
   (abstract_method_signature) @typescript
-  (public_field_definition "abstract") @typescript
+  ; Anchored to the name: a JavaScript field named `abstract` (`abstract = 3`) misparses as an
+  ; abstract field with an error before its name, and isn't marked.
+  (public_field_definition "abstract" . name: (_)) @typescript
   (public_field_definition "declare") @typescript
   (index_signature) @typescript
 

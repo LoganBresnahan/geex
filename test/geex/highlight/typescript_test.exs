@@ -139,7 +139,11 @@ defmodule Geex.Highlight.TypeScriptTest do
     {"export module M2 {}", ["export module M2 {}"]},
     {"export function o2(x: string): void;", ["export function o2(x: string): void;"]},
     {"export import A3 = N1.X;", ["export import A3 = N1.X;"]},
-    {"export abstract class C9 {}", ["abstract"]}
+    {"export abstract class C9 {}", ["abstract"]},
+    # A JavaScript field named `abstract` (ts-verifier's N1 on 6cead28): no mark.
+    {"class K1 { abstract = 3; }", []},
+    {"class K2 { protected abstract y: number; abstract readonly z: number; }",
+     ["protected abstract y: number", "abstract readonly z: number"]}
   ]
 
   test "each kind gets exactly its runs: what you would delete to make the file JavaScript" do

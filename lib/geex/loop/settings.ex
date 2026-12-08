@@ -231,7 +231,7 @@ defmodule Geex.Loop.Settings do
         cells: [
           "TypeScript",
           at_start.("typescript_background", "on"),
-          "a background under TypeScript-only syntax, in the theme's colour"
+          "a background under TypeScript-only syntax, the theme's colour"
         ]
       },
       %{
