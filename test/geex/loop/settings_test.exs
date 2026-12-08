@@ -487,6 +487,40 @@ defmodule Geex.Loop.SettingsTest do
       assert %{cells: ["Trim whitespace", "off", _]} = Enum.at(rows, at)
     end
 
+    test "General's TypeScript background turns over, kept in settings.json (ADR-0056 §6)",
+         %{state: state, dir: dir} do
+      assert state.typescript_background == true
+      state = state |> send_io({:alt, ?y}) |> send_io({:key, :left})
+      rows = Settings.rows(state.settings, %{saved: state.settings_saved})
+      at = Enum.find_index(rows, &(&1.name == :typescript_background))
+      assert %{cells: ["TypeScript", "on", _]} = Enum.at(rows, at)
+
+      state = Enum.reduce(1..at, state, fn _, acc -> send_io(acc, {:key, :down}) end)
+      state = send_io(state, {:key, :enter})
+      assert state.typescript_background == false
+
+      assert JSON.decode!(File.read!(Path.join(dir, "settings.json"))) == %{
+               "typescript_background" => false
+             }
+
+      rows = Settings.rows(state.settings, %{saved: state.settings_saved})
+      assert %{cells: ["TypeScript", "off", _]} = Enum.at(rows, at)
+
+      state = send_io(state, {:key, :enter})
+      assert state.typescript_background == true
+
+      assert JSON.decode!(File.read!(Path.join(dir, "settings.json"))) == %{
+               "typescript_background" => true
+             }
+    end
+
+    test "settings.json's typescript_background: false turns it off; on without, or malformed",
+         %{state: state} do
+      refute Loop.apply_settings(state, %{"typescript_background" => false}).typescript_background
+      assert Loop.apply_settings(state, %{}).typescript_background
+      assert Loop.apply_settings(state, %{"typescript_background" => "no"}).typescript_background
+    end
+
     test "General's tab size steps 2, 4, 8 and round, kept in settings.json (roadmap item 18.7)",
          %{state: state, dir: dir} do
       state = state |> send_io({:alt, ?y}) |> send_io({:key, :left})

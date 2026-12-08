@@ -14,8 +14,9 @@ defmodule Geex.Loop.Settings do
       list), how it is typed, its keys (`Geex.Loop.Bindings`, ADR-0047) and what it does;
       typing filters it, by a key too (roadmap item 18.6).
     * **General** — the mouse, whether the tree and the edits pane start shown, the tab size,
-      closing pairs and keeping the indent as you type, whether a save adds a final newline, and where geex keeps its settings, packages and
-      caches.
+      closing pairs and keeping the indent as you type, whether a save adds a final newline, the
+      background under TypeScript-only syntax (ADR-0056 §6), and where geex keeps its settings,
+      packages and caches.
 
   Esc or `Alt+Y` closes it; Tab, Left, Right, `Alt+J` and `Alt+L` move between tabs; Up, Down,
   `Alt+I` and `Alt+K` move the highlight; the mouse clicks tabs and rows and scrolls (ADR-0039).
@@ -59,7 +60,7 @@ defmodule Geex.Loop.Settings do
           | {:preview_theme, String.t()}
           | {:choose_theme, String.t()}
           | {:update_theme, String.t()}
-          | {:toggle, :mouse | :tree | :edits}
+          | {:toggle, atom()}
 
   @doc """
   The view, opened on `tab`; with `select`, that row's name highlighted (the language a file
@@ -223,6 +224,14 @@ defmodule Geex.Loop.Settings do
           "Trim whitespace",
           at_start.("trim_trailing_whitespace", "on"),
           "every save trims trailing spaces and tabs; not Markdown, diffs or patches"
+        ]
+      },
+      %{
+        name: :typescript_background,
+        cells: [
+          "TypeScript",
+          at_start.("typescript_background", "on"),
+          "a background under TypeScript-only syntax, in the theme's colour"
         ]
       },
       %{
@@ -398,6 +407,7 @@ defmodule Geex.Loop.Settings do
              :auto_indent,
              :final_newline,
              :trim_whitespace,
+             :typescript_background,
              :search_key
            ] ->
         {:toggle, id}

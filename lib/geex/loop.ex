@@ -346,7 +346,8 @@ defmodule Geex.Loop do
       {"final_newline", :final_newline},
       {"trim_trailing_whitespace", :trim_whitespace},
       {"auto_close", :auto_close},
-      {"auto_indent", :auto_indent}
+      {"auto_indent", :auto_indent},
+      {"typescript_background", :typescript_background}
     ]
     |> Enum.reduce(state, fn
       {key, field}, acc ->
@@ -437,6 +438,10 @@ defmodule Geex.Loop do
       # Enter.
       auto_close: true,
       auto_indent: true,
+      # A background under TypeScript-only syntax (ADR-0056 §6): settings.json's
+      # `typescript_background`, on unless it says false. Off, nothing is drawn; the highlight
+      # pass still finds the ranges.
+      typescript_background: true,
       # What an indent level is (roadmap item 19): settings.json's `indent_with`, "follow" (the
       # file's kind, else its indented lines), "spaces" or "tabs" (`Keymap.indent_with/3`).
       indent_with: :follow,
@@ -3056,7 +3061,7 @@ defmodule Geex.Loop do
     {screen, {cx, cy}, hscroll} =
       frame(
         text,
-        &window_spans(reactor, &1),
+        &window_spans(reactor, &1, state.typescript_background),
         state.theme,
         cursor,
         tw,
@@ -4020,6 +4025,17 @@ defmodule Geex.Loop do
       "auto_close",
       on?,
       "closing pairs as you type is #{onoff(on?)}"
+    )
+  end
+
+  defp settings_action({:toggle, :typescript_background}, state) do
+    on? = not state.typescript_background
+
+    keep(
+      %{state | typescript_background: on?},
+      "typescript_background",
+      on?,
+      "the background under TypeScript-only syntax is #{onoff(on?)}"
     )
   end
 
@@ -8078,9 +8094,10 @@ defmodule Geex.Loop do
 
   # The overlay's spans and background ranges (ADR-0056) over byte `ranges`, ranges a few KB
   # apart asked for as one, so a frame scrolled sideways asks once, not once per row.
-  defp window_spans(nil, _ranges), do: []
+  # With the setting off (ADR-0056 §6) the ranges are left out, so none is drawn.
+  defp window_spans(nil, _ranges, _ts?), do: []
 
-  defp window_spans(reactor, ranges) do
+  defp window_spans(reactor, ranges, ts?) do
     windows =
       ranges
       |> Enum.reduce([], fn
@@ -8092,7 +8109,7 @@ defmodule Geex.Loop do
 
     %{
       spans: Enum.flat_map(windows, &((&1 && &1.spans) || [])),
-      ranges: Enum.flat_map(windows, &((&1 && &1[:ranges]) || []))
+      ranges: if(ts?, do: Enum.flat_map(windows, &((&1 && &1[:ranges]) || [])), else: [])
     }
   end
 
