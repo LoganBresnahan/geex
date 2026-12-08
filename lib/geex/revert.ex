@@ -10,7 +10,8 @@ defmodule Geex.Revert do
 
   The change is the reconcile group that last wrote the line under the cursor (its blame
   entry). Scope `:hunk` takes back the one hunk of it under the cursor; `:call` takes back the
-  whole group, i.e. the whole tool call.
+  whole group: one tool call, or every call a fast-forward took in together and credited as one
+  (ADR-0034's chain rule).
 
   How: replay to just before and just after the group (`before`, `after`), then three-way merge
   with base `after`, ours the current text, and theirs `after` with the chosen hunks undone

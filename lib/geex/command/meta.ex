@@ -22,7 +22,7 @@ defmodule Geex.Command.Meta do
                       each `\\r\\n` turned into `\\n` (else `nil`). An attestation must match the
                       after hash and either before hash (ADR-0032). `nil` otherwise
     * `reverts`     — for a per-agent revert: `%{group, scope}`, the reconcile group it took
-                      back and whether it was one hunk or the whole tool call (`:hunk` |
+                      back and whether it was one hunk or the whole group (`:hunk` |
                       `:call`, ADR-0033 §7). `nil` otherwise
 
     * `step`        — the undo step it belongs to: every command one `Geex.History.group/3`

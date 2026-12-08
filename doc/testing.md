@@ -7950,3 +7950,32 @@ v0.9.0 tag's release run and post-release smoke.
 Themes tab against catalog-v4 (the maintainer's Birds of Paradise was edited by hand, and its
 installed.json still names the catalog-v3 package, so it shows "update available", which brings
 the same purple).
+
+### 2026-12-08 — The README rewritten, with the logo and a captAInHook section; NOTICE lists the catalog's themes; `Alt+Shift+R`'s description
+
+- **README.md** rewritten for a new reader: the logo (`doc/images/geex.jpg`, the maintainer's
+  image cropped to its frame, 726×592), install with the Linux `inotify-tools` and macOS
+  Option-as-Meta notes, first steps, a captAInHook section (what it is, what the payload adds, the
+  hash rule, the setup), grouped key tables, the command line, languages and themes, building.
+  Each claim was checked against the code (`bindings.ex`, `key_help.ex`, `catalog.ex`, `cli.ex`,
+  `settings.ex`, the ADRs' amendments), then by an independent verifier: 18 problems and 5
+  omissions in the first draft and 4 more in the second, all fixed (among them: credit claimed for
+  every agent change, "nothing is lost" without the scratch buffer, a revert that asks first, the
+  final newline off by default). Every relative link and anchor resolves. `mix geex.render
+  README.md` draws it with its tables whole; the logo's HTML block shows as raw text there, since
+  the preview doesn't render HTML.
+- **Docs:** `doc/install.md` says Linux needs `inotify-tools` (it never did); `doc/README.md`'s
+  Status said "v0.1 in progress", and its map gains `install.md` and `bugs.md`; roadmap item 25's
+  colours "shipped" in `catalog-v4`.
+- **NOTICE** lists the fourteen catalog themes besides Birds of Paradise, with their sources and
+  copyright lines; their licences stay in full in `catalog/themes/*.LICENSE`.
+- **`Alt+Shift+R`'s key help and palette entry** say "the whole change that wrote this line", not
+  "the whole tool call": one `Alt+D` takes in a group that can hold several calls, and
+  `revert-call` takes back the group (`Geex.Revert`, `:call`). Drawn at 100 columns
+  (`Settings.draw/5`): the Keys tab's row fits whole; the Commands tab cuts it after 59 columns,
+  as it cuts `revert`'s.
+- `mix compile --warnings-as-errors` clean; `mix test` 1939 tests + 68 properties + 230 doctests,
+  0 failures, twice.
+
+**Not checked:** GitHub's rendering of the README before the push; the macOS notes on a Mac; the
+new text live in a running geex (it was drawn through `Settings.draw/5`, not through the TUI).

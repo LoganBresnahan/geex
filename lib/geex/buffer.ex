@@ -356,7 +356,8 @@ defmodule Geex.Buffer do
   @doc """
   Take back the change that last wrote `line` (0-based): one agent's (or outside) change,
   without touching anything written after it ([ADR-0033](`e:doc/adr/0033-durable-ledger.md`)
-  §7). `scope` is `:hunk` (the hunk under the line) or `:call` (the whole tool call). Planned
+  §7). `scope` is `:hunk` (the hunk under the line) or `:call` (the whole group: its tool call,
+  or every call one fast-forward took in). Planned
   and applied in one call (`Geex.Revert.plan/3`), recorded as a new group of `:human` commands
   with `meta.reverts`, so it is an ordinary, undoable edit. Returns `{:ok, snapshot, info}` or
   `{:error, reason}` (see `Geex.Revert`), changing nothing on error.

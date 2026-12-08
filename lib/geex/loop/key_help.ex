@@ -47,7 +47,7 @@ defmodule Geex.Loop.KeyHelp do
      "move the selected text to the line's start, its end"},
     {"Edit", {[:undo, :redo]}, "undo, redo"},
     {"Edit", {[:revert_hunk]}, "take back the change under the cursor (one hunk)"},
-    {"Edit", {[:revert_call]}, "take back the whole tool call that changed this line"},
+    {"Edit", {[:revert_call]}, "take back the whole change that wrote this line (every hunk)"},
     {"Edit", {[:save]}, "save"},
     {"Files", {[:find_file]}, "open a file: the fuzzy finder"},
     {"Search", {[:search]},

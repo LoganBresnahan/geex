@@ -16,7 +16,8 @@ defmodule Geex.Loop.Verbs do
     * `copy` / `cut` / `paste` — the clipboard verbs (= `Alt+C`/`X`/`V`, ADR-0015).
     * `undo` / `redo` — the history operations (= `Alt+Z`/`Alt+Shift+Z`, ADR-0031).
     * `revert` / `revert-call` — take back the agent's (or outside) change under the cursor,
-      one hunk (= `Alt+R`) or its whole tool call (= `Alt+Shift+R`, ADR-0051), keeping later edits (ADR-0033 §7).
+      one hunk (= `Alt+R`) or the whole change, every call a fast-forward took in with it
+      (= `Alt+Shift+R`, ADR-0051), keeping later edits (ADR-0033 §7).
     * `highlight` / `select` — start a selection at the cursor (= `Alt+S`, ADR-0029);
       `highlight-all` / `select-all` — select the whole buffer (= `Alt+A`).
     * `save` — write the active buffer to disk (= `Ctrl-O`; an operation, ADR-0019).

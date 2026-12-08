@@ -53,7 +53,8 @@ defmodule Geex.Command.Catalog do
     },
     %Entry{
       name: "revert-call",
-      description: "Take back the whole tool call that changed this line, keeping later edits.",
+      description:
+        "Take back the whole change that wrote this line (its tool call, or every call one fast-forward took in), keeping later edits.",
       invoke: {:action, :revert_call}
     },
     %Entry{

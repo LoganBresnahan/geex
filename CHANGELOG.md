@@ -4,6 +4,14 @@ What each release of geex changed, for someone using it. Newest first. Each entr
 decision record (`doc/adr/`) or the bug (`doc/bugs.md`) behind it. Install or upgrade with
 `geex self update`, or see [doc/install.md](doc/install.md).
 
+## Unreleased
+
+### Fixed
+
+- **`Alt+Shift+R`'s description** said it takes back the whole tool call. It takes back the whole
+  change that wrote the line: one tool call, or every call a single `Alt+D` took in together. The
+  key help and the palette now say so (ADR-0033 §7, ADR-0034).
+
 ## 0.9.0 — 2026-12-08
 
 ### Added
