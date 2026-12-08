@@ -136,15 +136,56 @@ On the branch `typescript-backgrounds`, each step with its tests:
   load check, as it would for the render queries.
 - The repo gains the TypeScript test grammar, 1.4 MB, about the size of the Elixir one.
 - In a theme whose selection is blue, the selection may look close to a range. The selection
-  draws over a range, so a selected range shows the selection.
+  draws over a range, so a selected range shows the selection. Measured on the catalog's themes
+  (CIE76 ΔE between each theme's fallback colour and its selection): Kanagawa's selection is 1.9
+  from it, so plain TypeScript there looks selected, and Tokyo Night's is 5.0. The fix is a
+  palette `typescript` in those themes' catalog copies, in the same catalog release as Birds of
+  Paradise's colours (§7), when the maintainer chooses them; no code change, and nothing in the
+  catalog now.
 - Known limits of tree-sitter-typescript v0.23.2, not worked around: it misparses the valid
-  `let as = 1, …` into an error and an `as` expression, so `as` and `1` are marked; and it
-  doesn't parse `export import X = require(…)`, so that statement's mark stops at `require`.
+  `let as = 1, …` into an error and an `as` expression, so `as` and `1` are marked; it doesn't
+  parse `export import X = require(…)`, so that statement's mark stops at `require`; it misparses
+  a JavaScript method named `abstract` (`class K { abstract() {} }`) as an abstract signature
+  with a missing name, so `abstract()` is marked; and it doesn't parse
+  `public abstract override w?: number;`, so only `public` and `override` are marked there. (A
+  field named `abstract`, `abstract = 3`, also misparses, but the query's pattern is anchored to
+  the name and leaves it unmarked.)
+
+## As built
+
+Built 2026-12-07 on `typescript-backgrounds`, in six steps, each verified by a second session:
+
+- The query is `Geex.Highlight.TypeScript` (`lib/geex/highlight/typescript.ex`); the handle
+  appends it in `Geex.Highlight.Grammars.compile_highlights/2`. When the two don't compile
+  together, `highlights.scm` is compiled alone first, and the warning is logged only if that
+  loads: a package that doesn't load on its own is its own error, with nothing said about geex's
+  query.
+- `Geex.Highlight.spans/3` leaves the `typescript` captures out; `Geex.Highlight.overlay/3`
+  returns the spans and the ranges from one parse, and the reactor's pass runs it in its task.
+- The ranges are `Geex.Highlight.Ranges` (`lib/geex/highlight/ranges.ex`): `merge/2`,
+  `shift/2`, `index/1`, `window/3`. An edit shifts them as `Span.shift_all/2` shifts the colours:
+  bytes that replace bytes inside a range, or at its start, stay in it; bytes typed at either
+  edge stay out. That holds only until the exact pass lands. A shift can leave two ranges
+  touching; they stay sorted and disjoint, so the window's binary search on their ends holds.
+- `Paint.to_screen/11` takes the highlight as spans or `%{spans, ranges}`. The loop's window
+  fetch gets both from the reactor in the same calls as before, and leaves the ranges out when
+  the setting is off.
+- The fallback colour is `Geex.Theme.typescript_bg/1`, per channel
+  `div(bg * 82 + blue * 18 + 50, 100)`, used by file themes and the terminal theme alike.
+- §1's list grew while it was verified, by its own first sentence: the `?`/`!` of fields and
+  methods, `declare` and abstract fields, class method overloads, type-only imports, exports and
+  specifiers whole, `export` with a TypeScript-only declaration, `import A = B.C` and
+  `export as namespace`. Every pattern has a test line whose runs change if the pattern is
+  deleted.
+- The test fixture `test/fixtures/grammars/typescript` is the catalog's `typescript` package
+  (catalog-v3); there is no `tsx` fixture, so the `tsx` grammar is checked only by
+  `mix geex.catalog`'s load check and by hand.
 
 ## See
 
-- `lib/geex/highlight/grammars.ex` (the handle), `lib/geex/highlight/reactor.ex` (the pass and
-  its overlay), `lib/geex/highlight/span_index.ex`, `lib/geex/highlight/paint.ex` (drawing),
+- `lib/geex/highlight/typescript.ex` (the query), `lib/geex/highlight/grammars.ex` (the handle),
+  `lib/geex/highlight/ranges.ex` (the ranges), `lib/geex/highlight/reactor.ex` (the pass and its
+  overlay), `lib/geex/highlight/span_index.ex`, `lib/geex/highlight/paint.ex` (drawing),
   `lib/geex/theme.ex`, `lib/geex/theme/palette.ex` and `lib/geex/theme/terminal.ex` (the slot),
   `lib/geex/loop/settings.ex` and `lib/geex/loop.ex` (the setting),
   `lib/mix/tasks/geex.catalog.ex` (the load check)

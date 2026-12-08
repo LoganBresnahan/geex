@@ -4,6 +4,18 @@ What each release of geex changed, for someone using it. Newest first. Each entr
 decision record (`doc/adr/`) or the bug (`doc/bugs.md`) behind it. Install or upgrade with
 `geex self update`, or see [doc/install.md](doc/install.md).
 
+## Unreleased
+
+### Added
+
+- **TypeScript stands out from JavaScript.** In a `.ts`, `.mts`, `.cts` or `.tsx` file, what you
+  would delete to turn it into JavaScript (type annotations, generics, interfaces, type aliases,
+  enums, `declare`, namespaces, overloads, `public`/`private`/`readonly`, `as`, `satisfies`, the
+  non-null `!`, type-only imports and exports) is drawn on a background of its own, under the
+  syntax colours. A theme sets the colour as `"palette": {"typescript": "#…"}`; one that doesn't
+  gets TypeScript's blue mixed into its background (`#363642` in Birds of Paradise). "TypeScript"
+  in `Alt+Y`'s General tab turns it off (ADR-0056).
+
 ## 0.8.0 — 2026-11-23
 
 ### Added

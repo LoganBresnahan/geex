@@ -55,7 +55,9 @@ a linked folder listed one level at a time (BUG-24, BUG-25,
 [adr/0034](adr/0034-panes-tree-edits-hold.md)'s amendment); checks on save
 ([adr/0055](adr/0055-checks-on-save.md)) parked, and in its place the output pane's locations drawn
 as links, a click opening one and `Alt+N` stepping them, resolved off the key loop (item 24,
-[adr/0042](adr/0042-shell-commands.md)'s amendment, fixing BUG-26), each merged after review. Everything since the 0.7.0 tag is released in 0.8.0. Since the
+[adr/0042](adr/0042-shell-commands.md)'s amendment, fixing BUG-26), each merged after review. Everything since the 0.7.0 tag is released in 0.8.0. **2026-12-07:** a
+background under TypeScript-only syntax (item 25, [adr/0056](adr/0056-a-background-under-typescript-only-syntax.md)),
+built on `typescript-backgrounds` and waiting for the maintainer's look before it merges. Since the
 narrative below: the interactive TUI loop, highlighting, selection + clipboard, undo/redo, the
 minibuffer's typed verbs, grid mode (human + agent halves) and the command palette all shipped.
 **Direction changed on 2026-10-14 ([adr/0032](adr/0032-listener-first-agent-integration.md)):**
@@ -961,6 +963,16 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
    *accepted*; **built 2026-11-23** on `clickable-output`, fixing BUG-26): run a checker with `!` and its output's locations are drawn as
    links, a click opens one, and `Alt+N` steps through them. Layer 1 made easier, in place of
    item 23 for now.
+25. **A background under TypeScript-only syntax** ([adr/0056](adr/0056-a-background-under-typescript-only-syntax.md),
+   *accepted* 2026-12-07, the maintainer's ask while learning TypeScript; **built 2026-12-07** on
+   `typescript-backgrounds`, not yet merged): what you would delete to turn a `.ts` or `.tsx` file
+   into JavaScript is drawn on a background, under the syntax colours, so TypeScript reads apart
+   from JavaScript at a glance. A query of geex's own, compiled after the package's highlights;
+   the palette's `typescript` slot, else TypeScript's blue mixed 18% into the theme's background
+   (`#363642` in Birds of Paradise); "TypeScript" in `Alt+Y`'s General tab, on by default, no
+   key. Later, at the maintainer's choice: Birds of Paradise's own colour and its selection and
+   search colours, and a `typescript` colour for Kanagawa and Tokyo Night, whose selections sit
+   close to the fallback, in one catalog release (`catalog-v4`).
 
 **Bugs shelf:** [bugs.md](bugs.md) — BUG-1 (renderer atomicity) and BUG-2 (highlighter two-pass
 tail flicker) are both **FIXED** (2026-06-09), and BUG-3 (Ctrl-C/Z/\\ and Ctrl-S/Q taken by the

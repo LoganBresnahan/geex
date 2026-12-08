@@ -7801,3 +7801,62 @@ Not checked: a mouse click on a link in the installed program; an agent's edits 
 payload in a real Claude Code session on 0.8.0 (live on 0.7.0+466d4ff0, and the attestation code
 and payload are unchanged since 466d4ff); the arm and macOS installs beyond the release's smoke
 jobs.
+
+### 2026-12-07 — A background under TypeScript-only syntax, built on `typescript-backgrounds` (ADR-0056)
+
+Built by ts-builder in six steps on `typescript-backgrounds` (608d833, 3f0c970, a8e47cc, 6cead28,
+fc24f1b, 4bd40a6, a4d7a41, and this docs commit), each verified by ts-verifier in its own
+worktree, moderated by geex-98; not merged, not pushed, not deployed (the maintainer looks
+first).
+
+- **The query** (`Geex.Highlight.TypeScript`), compiled after the typescript/tsx package's
+  highlights.scm into the one handle; a handle whose combined query the engine rejects falls back
+  to highlights.scm alone with a warning, and a package that doesn't load on its own is its own
+  error. 608d833 was NOT VERIFIED (three §1 kinds unmarked, a test that 13 pattern deletions
+  survived); 6cead28 fixed them, widened §1 by its own rule at geex-98's ruling, and pinned every
+  pattern by an exact-runs test: 53/53 line-deletion mutants killed (ts-verifier's loop and mine).
+  ts-verifier also probed 22 lines of plain JavaScript in a .ts file and JS names `type`,
+  `readonly`, `declare`, `abstract`, `public`, `private`, `override` used as identifiers: no marks
+  but the upstream misparses ADR-0056's Consequences names. Pass cost with the query within
+  noise (lib.dom.d.ts 2.3 MB: 240 vs 231 ms; ts-verifier).
+- **The ranges** (`Geex.Highlight.Ranges`): properties for merge, shift and window, a 10,000-run
+  deep pass of ranges_test green; the reactor indexes them apart from the SpanIndex (a 200-field
+  interface doesn't widen the spans' longest).
+- **The palette slot**: Birds of Paradise's fixture (no `typescript` key) resolves to `#363642`
+  by the fallback rule, pinned by a test; the terminal theme mixes the same rule into its OSC 11
+  background and has none without one.
+- **Drawing and the setting**: Screen-cell tests; frame_cost_test's new case (a ~430 KB .ts file,
+  one `declare namespace` of 8,000 interfaces, painted mid-declaration) under the 150 ms bound.
+
+**Live, through tmux** (private socket `geexdf`, 100×30 then 34×22; scratch `XDG_STATE_HOME`,
+`XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` with the fixture typescript grammar and
+Birds of Paradise installed, the theme chosen in the scratch settings.json; a 19-line .ts sample
+with a tab-indented line, a plain JS function and `中文`). Read back with `capture-pane -e`,
+cell by cell (background 54;54;66 = `#363642`):
+- `import type … ;` and `export interface User { … }` whole, `type Stats`, `<T> implements
+  Iterable<T>`, `private`, `: T[]`, `public readonly`, `: string`, `as number`, `!: number`
+  marked; the plain function and `class Base` not; the tab-indented line's
+  indentation unmarked, its text marked; nothing past a line's end.
+- On the cursor's line the range kept `#363642` and the active-line tint (49;35;33) took the rest,
+  `as number` on line 18 included.
+- Typing `yy` at the start of line 1 made `yyimport …` (no longer an import): its mark went with
+  the next pass; deleting it brought the mark back. Typing `zz` before `plain` on line 18: after
+  the pass `as number` was marked at its new columns; the cursor sat at x 16, as `18:13` says.
+- `Alt+Y` → General: "TypeScript  on" after "Trim whitespace" (its description was cut at 100
+  columns, shortened in a4d7a41); Enter → "off", settings.json `"typescript_background":false`,
+  and after Esc no cell on the background. Quit and restart: still off; Enter again → on, 11
+  marked rows back, settings.json true.
+- Resized to 34×22 and scrolled sideways to line 15's end: `ly` of `readonly`, `: string`,
+  `erable<T>`, `ber` marked at their scrolled columns; ` label` and ` {` not.
+- The built-in terminal theme under tmux: no OSC 11 answer, so no background drawn (§5).
+- The scratch geex.log: no error, warning or crash line.
+
+1936 tests + 68 properties + 230 doctests green, `mix compile --warnings-as-errors` clean.
+
+Not tested: a `.tsx` file live (no tsx fixture; the catalog tsx package was checked by
+`check_typescript_query!` and by hand with geex-98's harness, sample.tsx marked as expected); the
+terminal theme's background with a terminal that answers OSC 11 (unit-tested only); the fallback
+warning live (unit-tested); a mouse click or selection drag over a range live (selection over a
+range is unit-tested); the installed program (not deployed, at the maintainer's word); the
+catalog's other themes on screen (ts-verifier computed their fallback colours: Kanagawa's
+selection is ΔE 1.9 from it, Tokyo Night's 5.0, noted in ADR-0056).
