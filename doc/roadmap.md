@@ -974,8 +974,8 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
    (`#363642` in Birds of Paradise); "TypeScript" in `Alt+Y`'s General tab, on by default, no
    key. 2026-12-08, at the maintainer's word: Birds of Paradise's selection becomes purple
    (`#603F7C`) and keeps the blue for TypeScript, while Kanagawa and Tokyo Night get a `typescript`
-   colour of their own, since their selections sat close to the fallback. That's in the catalog's
-   theme copies, to ship in `catalog-v4` with geex 0.9.0.
+   colour of their own, since their selections sat close to the fallback. Those colours are in the
+   catalog's theme copies, shipped in `catalog-v4` with geex 0.9.0.
 
 **Bugs shelf:** [bugs.md](bugs.md) — BUG-1 (renderer atomicity) and BUG-2 (highlighter two-pass
 tail flicker) are both **FIXED** (2026-06-09), and BUG-3 (Ctrl-C/Z/\\ and Ctrl-S/Q taken by the

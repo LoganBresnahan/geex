@@ -12,6 +12,8 @@ If you read one thing, read **[vision.md](vision.md)**.
 | **[vision.md](vision.md)** | The north star — what geex is & is not, the one shared path, the world-vs-brain boundary | First. Always. |
 | **[roadmap.md](roadmap.md)** | Staged plan, v0.1 → v0.5 → beyond (editor core + AI layer) | You want to know what's next / what ships when |
 | **[../CHANGELOG.md](../CHANGELOG.md)** | What each release changed, for someone using geex: added and fixed, with the ADR or BUG behind each ([adr/0041](adr/0041-release-without-burrito.md)'s 2026-11-23 amendment) | You're upgrading, or want to know which release has a feature or a fix |
+| **[install.md](install.md)** | Installing a release, where its files go, `geex self` (update, rollback, prune, uninstall), and registering the captAInHook payload | You're installing geex, or setting up attribution |
+| **[bugs.md](bugs.md)** | Bugs found and not yet fixed, each with its verified cause; fixed ones keep their entry, marked fixed | You hit something odd, or want to know what's open |
 | **[mcp-ai-integration.md](mcp-ai-integration.md)** | The detailed AI-layer design: the two directions, transport layers, the MCP server, security, the extension/capability model, testing & dogfooding | You're building or changing the AI layer |
 | **[stack.md](stack.md)** | How geex, pharos and captAInHook work together: each one's role, the rules between them, the connections, the cross-repo work in order | You're changing anything that crosses into pharos or captAInHook |
 | **[stack-trial-hooks.md](stack-trial-hooks.md)** | The pharos trial's contract: the setup every run shares, and the one behaviour the compiler hook and pharos's hook both follow | You're building or running either hook, or the trial |
@@ -37,12 +39,12 @@ See [adr/0002](adr/0002-commands-as-values.md), [adr/0003](adr/0003-one-shared-p
 
 ## Status
 
-v0.1 in progress: the command system is built **and wired into the running app** — every
-edit (human or LLM) flows through `Geex.Dispatch.run/1` into the buffer's one undo
-history with provenance, and the §15c replay property is proven (no LLM). Virtual screen
-+ renderer predate it. See [roadmap.md](roadmap.md) for the current stage,
-[testing.md](testing.md) for what's verified, and
-[mcp-ai-integration.md](mcp-ai-integration.md) §12 for AI-layer sequencing.
+geex is released: [../CHANGELOG.md](../CHANGELOG.md) names the latest release and what each
+one changed. Since [adr/0032](adr/0032-listener-first-agent-integration.md)
+(2026-10-14), agents edit natively and geex records what they write, attributed through
+captAInHook; the MCP door is frozen. The roadmap's [Where we are](roadmap.md#where-we-are) says
+what's built and what's next, [testing.md](testing.md)'s verification log what was checked by
+hand and when, and [bugs.md](bugs.md) what's open.
 
 ## Conventions
 

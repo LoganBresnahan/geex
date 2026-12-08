@@ -21,6 +21,11 @@ That installs the latest release:
 If `~/.local/bin` isn't on your `PATH`, the script prints the line to add to your shell's startup
 file. It never edits that file itself, and it needs no sudo.
 
+On Linux, install `inotify-tools` too (`sudo apt install inotify-tools`, or your distribution's
+package). geex watches the files you have open through its `inotifywait`. Without it geex still
+runs, but it doesn't see a change on disk as it happens: there's no "behind disk" mark, only a line
+in its log, though `Alt+D` or reopening the file still takes the change in.
+
 To install a particular version:
 
 ```sh

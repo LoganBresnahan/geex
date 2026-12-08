@@ -44,6 +44,40 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 -------------------------------------------------------------------------------
+catalog/themes/catppuccin-latte.json, catppuccin-mocha.json, dracula.json,
+gruvbox-dark.json, gruvbox-light.json, kanagawa.json, nord.json, one-dark.json,
+one-light.json, rose-pine.json, rose-pine-dawn.json, solarized-dark.json,
+solarized-light.json and tokyo-night.json (each also in the catalog's package)
+
+geex's ports of these colour schemes, each under the MIT License. Beside each theme,
+catalog/themes/<name>.LICENSE names the sources and commits it was ported from and
+carries their licences verbatim, in full:
+
+- Catppuccin Latte and Mocha, from https://github.com/catppuccin/catppuccin and
+  https://github.com/catppuccin/nvim: Copyright (c) 2021 Catppuccin.
+- Dracula, from https://github.com/dracula/dracula-theme (Copyright (c) 2023
+  Dracula Theme) and https://github.com/dracula/vim (Copyright (c) 2016 Dracula
+  Theme).
+- Gruvbox Dark and Light, from https://github.com/morhetz/gruvbox (by Pavel
+  Pertsev; MIT/X11, as its README states) and
+  https://github.com/ellisonleao/gruvbox.nvim (Copyright (c) 2021 NpX).
+- Kanagawa, from https://github.com/rebelot/kanagawa.nvim: Copyright (c) 2021
+  Tommaso Laurenzi.
+- Nord, from https://github.com/nordtheme/nord and https://github.com/nordtheme/vim:
+  Copyright (c) 2016-present Sven Greb.
+- One Dark and One Light, from https://github.com/atom/atom (the
+  one-dark-syntax and one-light-syntax packages, Copyright (c) 2016 GitHub Inc.;
+  the repository, Copyright (c) 2011-2022 GitHub Inc.).
+- Rosé Pine and Rosé Pine Dawn, from https://github.com/rose-pine/rose-pine-palette
+  (Copyright (c) mvllow) and https://github.com/rose-pine/neovim (Copyright (c)
+  2023 Rosé Pine).
+- Solarized Dark and Light, from https://github.com/altercation/solarized and
+  https://github.com/altercation/vim-colors-solarized: Copyright (c) 2011 Ethan
+  Schoonover.
+- Tokyo Night, from https://github.com/tokyo-night/tokyo-night-vscode-theme:
+  Copyright (c) 2018-present Enkia.
+
+-------------------------------------------------------------------------------
 test/fixtures/grammars/elixir/parser.wasm, test/fixtures/grammars/elixir/highlights.scm
 (test fixtures; geex ships no grammar, and the catalog's elixir package carries its own licence)
 
