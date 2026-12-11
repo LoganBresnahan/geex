@@ -7,6 +7,20 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
+## BUG-36 — `long_line_loop_test.exs`'s non-ASCII check trips on a busy machine (a clock check)
+
+- **Status:** open. Seen 2026-12-11 once, in a full run under 8 CPU burners (load about 11)
+  checking BUG-27's fix. Never seen on CI or in a plain run. Test only.
+- **Symptom:** "non-ASCII files cost what an ASCII one does: French, Japanese" failed with
+  `ja.txt: frame 42 ms (ASCII 6)`, against the bound `max(30, 5 × 6)` ms.
+- **Cause:** it times the loop's own frame and key with `:timer.tc` (the best of five), and the
+  clock counts the time the test waited for a scheduler (ADR-0057). It is one of the ten test
+  files that still hold a clock check (ADR-0057 §7).
+- **Recommended fix:** count the loop's work in reductions (`Geex.Cost.reductions/1`: the frame
+  runs in the test's process) against the ASCII file's, as `frame_cost_test.exs` does (BUG-32).
+
+---
+
 ## BUG-35 — A typed character's frame waits on work that grows with the file
 
 - **Status:** open. Found 2026-12-11 measuring BUG-32. Pre-existing: the cost is ADR-0022's
@@ -272,9 +286,10 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
-## BUG-27 — Under load, stopping a `!` can KILL it before its TERM lands (exit 137, not 143)
+## BUG-27 — Under load, stopping a `!` can KILL it before its TERM lands (exit 137, not 143)  ✅ FIXED (2026-12-11)
 
-- **Status:** open. Seen 2026-11-23 while building clickable output: `shell_test.exs`'s "`stop`
+- **Status:** fixed 2026-12-11: the TERM waits for the shell's group, and the KILL counts from the
+  TERM (ADR-0042's amendment; verification in testing.md). Seen 2026-11-23 while building clickable output: `shell_test.exs`'s "`stop`
   picked in the palette stops it too" failed once in 40 runs of three test files (and one full
   suite run failed once, its output not kept), expecting `{:exit, 143}` and getting
   `{:exit, 137}`. Not caused by that branch: it doesn't touch `Geex.Shell`'s stop.
@@ -288,14 +303,22 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
   runs failed it, and `shell_test.exs` alone failed it once in five runs on main 5e3f8b9 and
   once in five on the clickable-output branch. So it is a loaded-machine failure as well as the
   rarer light-load one.
-- **Suspected cause (from the code, unconfirmed):** `Geex.Shell.stop_group/2` sends
-  the TERM from a spawned process that starts `sh -c 'kill -s TERM -- -PID'`, and schedules the
-  KILL `@grace_ms` (2 s) after the stop. Starting that `sh` is the slow part on a loaded machine
-  (the comment above `stop_group/2` says so); when it takes longer than the grace period, the KILL
-  is sent first. 137 is 128 + 9, the KILL path.
-- **Recommended fix:** start the grace period once the TERM has been sent (the spawned process
-  reports back, then the runner schedules the KILL). Reproduce first: delay `signal/2`'s TERM by
-  more than 2 s in a test, which should give 137 every time.
+- **Cause (verified 2026-12-11):** the TERM went to a process group that didn't exist yet. The
+  VM learns the shell's pid as `erl_child_setup` forks it; the child resets SIGTERM (ignored until
+  then), reads its command, `chdir`s and `dup2`s, and calls `setsid()` only just before its `exec`
+  (OTP 28.1's `erl_child_setup.c`). A stop right after the start (the tests stop at once) sent
+  `kill -s TERM -- -PID` before that: "No such process", hidden by `2>/dev/null`, and the KILL two
+  seconds later ended the command. Instrumented, in a full run under 8 CPU burners: 3 of 34 TERMs
+  failed "No such process" while `ps` a moment later showed the group (pgid = sid = pid), and each
+  was followed by the KILL; a probe of 20 immediate start/stop cycles in that run got 137 once,
+  after 2,100 ms, on such a TERM. Under 24 burners with nothing else running, 300 cycles all gave
+  143: CPU load alone rarely opens the window. The suspected cause, the TERM's `sh` starting
+  later than the grace, is real but smaller: up to 1.4 s against 2 s in that run.
+- **Fix:** the stop runs in a process of its own (`Geex.Shell.stopper/4`). While the shell is
+  there and its group isn't, the TERM is tried again every 10 ms, 200 times at most; a group that
+  exists means the shell takes TERM again (it resets SIGTERM before `setsid()`). The KILL comes
+  the grace after the TERM went, unless the runner has ended, and goes to the shell too, which may
+  never make its group (stuck before its `exec`).
 - **Ruled out:** the clickable-output branch's resolver (it never signals, and the failing test
   never opens a link).
 

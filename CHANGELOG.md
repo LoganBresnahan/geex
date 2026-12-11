@@ -18,6 +18,11 @@ decision record (`doc/adr/`) or the bug (`doc/bugs.md`) behind it. Install or up
   doesn't exist printed `inotifywait`'s "No files specified to watch!" and "Couldn't watch …"
   over the editor, and the bottom of the screen stayed garbled. geex no longer watches a folder
   that isn't there, and anything a watch has to say goes to geex's log (BUG-30, ADR-0034).
+- **Stopping a `!` right after starting it ends it gently.** A Ctrl-G or `stop` that came before
+  the command's shell had set up its process group was lost, and two seconds later the command
+  was killed outright (exit 137) instead of stopped (143), with no chance to clean up. The stop now
+  waits for the group, and a command that ignores it is killed two seconds after it arrived
+  (BUG-27, ADR-0042).
 - **`Alt+Y` marks what it cuts.** On a terminal too narrow for a line, a description stopped
   mid-word at the edge and read as complete: four in General and most of the Commands tab at 100
   columns. A line that doesn't fit now ends in "…", the help line at the bottom too (BUG-29,

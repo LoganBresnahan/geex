@@ -666,7 +666,7 @@ defmodule Geex.Loop.ClickableOutputTest do
     # A `!` whose runner's messages the test gives itself: the real runner (a `sleep`) is stopped,
     # and gone, before the loop takes this process as the runner. Waiting for it keeps it from
     # opening its port after the test removed the root (geex-verifier's N1: "spawn: Could not cd"
-    # printed into the next test); under BUG-27 its KILL comes 2 s after the stop.
+    # printed into the next test). A stop that early waits for the shell's group (BUG-27).
     defp by_hand(state) do
       state = typed(state, "!sleep 30")
       %{pid: pid, ref: ref} = state.shell

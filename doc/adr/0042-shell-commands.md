@@ -249,6 +249,22 @@ clickable. Half of it is here: Enter on a highlighted line opens the `path:line[
   searches the file but keeps the output as the list `Alt+N` steps; with none to come it gives
   `Alt+N` back to the file's matches.
 
+## Amendment (2026-12-11): a stop waits for the shell's group; the KILL counts from the TERM (BUG-27)
+
+The VM knows the shell's pid as `erl_child_setup` forks it, and the shell calls `setsid()` only
+just before its `exec`, after reading its command, `chdir` and `dup2`; for a moment after the
+fork it ignores TERM. A Ctrl-G or `stop` in that window found no group: the TERM was lost, and
+the KILL two seconds later ended the command, exit 137 (the tests stop at once; a loaded machine
+widens the window). Now:
+
+- The stop runs in a process of its own. While the shell is there and its group isn't, the TERM
+  is tried again, 10 ms apart, 200 times at most. A group that exists means the shell takes TERM
+  again: it resets SIGTERM before `setsid()`.
+- The KILL comes two seconds after the TERM went, unless the command has ended. It counted from
+  the stop, and on a loaded machine the TERM's `sh` took up to 1.4 s to start.
+- The KILL goes to the shell as well as its group: a shell stuck before its `exec` never makes
+  the group.
+
 ## See
 
 `lib/geex/shell.ex`, `lib/geex/shell/text.ex`, `lib/geex/loop/output.ex`,

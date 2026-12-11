@@ -19,6 +19,10 @@ end)
 # left out, and ExUnit says how many.
 inotify = if System.find_executable("inotifywait"), do: [], else: [:inotify]
 
+# BUG-27's tests make a shell's process group on cue with `setsid` (util-linux); without it they're
+# left out too.
+setsid = if System.find_executable("setsid"), do: [], else: [:setsid]
+
 # A deep run (`GEEX_PROPERTY_RUNS`, config/runtime.exs) takes a property 100 times as many cases,
 # so ExUnit's 60 s per test is its limit, not the code's: the long-line and undo-step properties
 # take 25–55 s each there, more on a loaded machine, and one past 60 s failed a deep run now and
@@ -27,4 +31,4 @@ inotify = if System.find_executable("inotifywait"), do: [], else: [:inotify]
 timeout =
   if Application.get_env(:stream_data, :max_runs, 100) > 100, do: 20 * 60_000, else: 60_000
 
-ExUnit.start(assert_receive_timeout: 1_000, exclude: inotify, timeout: timeout)
+ExUnit.start(assert_receive_timeout: 1_000, exclude: inotify ++ setsid, timeout: timeout)

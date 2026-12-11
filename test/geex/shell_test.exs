@@ -56,6 +56,69 @@ defmodule Geex.ShellTest do
     refute ps =~ "sleep #{secs}"
   end
 
+  test "a command that ignores TERM is KILLed, the grace after the TERM", %{dir: dir} do
+    {pid, _ref} = Shell.start("trap '' TERM; echo ready; sleep 30", cwd: dir, grace_ms: 100)
+    assert_receive {:geex_shell, ^pid, {:lines, ["ready"], ""}}, 5_000
+
+    Shell.stop(pid)
+    {_out, status} = collect(pid)
+    assert status == 128 + 9
+  end
+
+  describe "a stop before the shell has made its process group (BUG-27)" do
+    # The VM knows a command's shell's pid as it forks it; just after the fork the shell ignores
+    # TERM, and it makes its own process group only just before its `exec` (`erl_child_setup`).
+    # This shell does the same, on cue: it ignores TERM, in its parent's group, until the test
+    # makes the file `go`; then it takes TERM again, makes its group (`setsid`) and runs a sleep.
+    # Its parent prints its pid, then how it ended.
+    @describetag :setsid
+
+    setup %{dir: dir} do
+      go = Path.join(dir, "go")
+
+      script = ~S"""
+      sh -c 'trap "" TERM; until [ -e "$0" ]; do sleep 0.01; done; trap - TERM; exec setsid sleep 30' "$1" &
+      echo "$!"
+      wait "$!"
+      echo "ended $?"
+      """
+
+      args = ["-c", script, "sh", go]
+      port = Port.open({:spawn_executable, "/bin/sh"}, [:binary, :exit_status, args: args])
+      {:os_pid, parent} = Port.info(port, :os_pid)
+      assert_receive {^port, {:data, line}}, 5_000
+      shell = line |> String.trim() |> String.to_integer()
+
+      on_exit(fn ->
+        kill = ~s|kill -s KILL -- "-$0" "$0" "-$1" "$1" 2>/dev/null|
+        System.cmd("/bin/sh", ["-c", kill, "#{shell}", "#{parent}"])
+      end)
+
+      # What the stop watches: a runner that ends only with the test.
+      runner = spawn(fn -> receive(do: (:done -> :ok)) end)
+      on_exit(fn -> send(runner, :done) end)
+      %{go: go, port: port, shell: shell, runner: runner}
+    end
+
+    test "its TERM waits for the group, and the KILL counts its grace from the TERM", ctx do
+      %{port: port} = ctx
+      spawn(fn -> Shell.stopper(ctx.shell, 50, ctx.runner) end)
+
+      # No group yet, and TERM ignored: nothing may end the shell. A KILL counted from the stop
+      # (50 ms) would, and a TERM tried once would have given up for it.
+      refute_receive {^port, {:data, "ended" <> _}}, 300
+
+      File.write!(ctx.go, "")
+      assert_receive {^port, {:data, "ended 143\n"}}, 5_000
+    end
+
+    test "a shell that never makes its group is KILLed once its TERM's tries are spent", ctx do
+      %{port: port} = ctx
+      spawn(fn -> Shell.stopper(ctx.shell, 50, ctx.runner, 3) end)
+      assert_receive {^port, {:data, "ended 137\n"}}, 5_000
+    end
+  end
+
   test "a program that switches to the alternate screen is stopped", %{dir: dir} do
     {pid, _ref} = Shell.start(~S|printf 'x\033[?10'; printf '49h'; sleep 30|, cwd: dir)
     {out, status} = collect(pid)

@@ -10,8 +10,9 @@ defmodule Geex.Shell do
 
   **Its own process group.** The VM starts every port program in a new session
   (`erl_child_setup` calls `setsid()`), so the shell's pid is its group's id and everything the
-  command starts is in that group. `stop/1` sends the group TERM, then KILL two seconds later
-  if it is still there.
+  command starts is in that group. `stop/1` sends the group TERM, then KILL two seconds after
+  the TERM if it is still there. The VM knows the shell's pid as it forks, a moment before the
+  shell makes its group: a stop that early waits for the group (BUG-27).
 
   **A program that wants a terminal** (it switches to the alternate screen) is stopped the same
   way, and the owner hears `:needs_tty`.
@@ -39,6 +40,8 @@ defmodule Geex.Shell do
   alias Geex.Shell.Text
 
   @grace_ms 2_000
+  # How many times a TERM is tried, 10 ms apart, while the shell hasn't made its group yet.
+  @term_tries 200
   @flush_ms 50
   # The most of an unfinished line kept: a command printing without newlines can't grow it
   # without end.
@@ -63,7 +66,7 @@ defmodule Geex.Shell do
     spawn_monitor(fn -> run(cmd, owner, opts) end)
   end
 
-  @doc "Stop the command: its process group gets TERM, then KILL after the grace period."
+  @doc "Stop the command: its process group gets TERM, then KILL the grace period after it."
   @spec stop(pid()) :: :ok
   def stop(pid) do
     send(pid, :stop)
@@ -305,14 +308,34 @@ defmodule Geex.Shell do
   end
 
   defp handle_stop(:stop, os, grace), do: stop_group(os, grace)
-  defp handle_stop({:hard_stop, os}, os, _grace), do: signal(os, "KILL")
   defp handle_stop(_other, _os, _grace), do: :ok
 
-  # The TERM is sent from a process of its own: starting `sh` takes a while on a loaded machine,
-  # and meanwhile the runner keeps passing over the command's output instead of letting it pile up.
+  # The stop runs in a process of its own (`stopper/4`): starting `sh` takes a while on a loaded
+  # machine, and meanwhile the runner keeps passing over the command's output instead of letting
+  # it pile up.
   defp stop_group(os, grace) do
-    spawn(fn -> signal(os, "TERM") end)
-    Process.send_after(self(), {:hard_stop, os}, grace)
+    runner = self()
+    spawn(fn -> stopper(os, grace, runner) end)
+  end
+
+  @doc false
+  # The stop: TERM the shell's group, then KILL it `grace` after the TERM went, if `runner` is
+  # still there (it ends once the command has). The grace used to count from the stop, and on a
+  # loaded machine the TERM's `sh` took up to 1.4 s to start (BUG-27). Public for its tests, which
+  # pass `tries`.
+  @spec stopper(integer() | nil, non_neg_integer(), pid(), pos_integer()) :: :ok
+  def stopper(os, grace, runner, tries \\ @term_tries) do
+    ref = Process.monitor(runner)
+    send_term(os, tries)
+
+    receive do
+      {:DOWN, ^ref, :process, _, _} ->
+        :ok
+    after
+      grace ->
+        Process.demonitor(ref, [:flush])
+        send_kill(os)
+    end
   end
 
   # The shell's pid, or nil when it has already ended (its output and exit status are in the
@@ -324,12 +347,41 @@ defmodule Geex.Shell do
     end
   end
 
-  # The group's id is the shell's pid (see the moduledoc). The shell's own `kill`, so it is the
-  # same on every system.
-  defp signal(nil, _sig), do: :ok
+  # TERM to the shell's group, whose id is the shell's pid (see the moduledoc). The VM knows the
+  # pid as it forks the shell, and the shell makes its group only just before its `exec`
+  # (`erl_child_setup`'s `setsid()`): a TERM sent before that found no group and was lost, and the
+  # KILL ended the command (BUG-27). So while there is no group and the shell is there, the TERM
+  # is tried again, 10 ms apart, `tries` times in all. (Not to the shell alone: just after the
+  # fork it ignores TERM. It takes TERM again before it makes the group.) The shell's own `kill`,
+  # so it is the same on every system.
+  @term_script ~S"""
+  n=1
+  until kill -s TERM -- "-$0" 2>/dev/null; do
+    kill -0 "$0" 2>/dev/null || exit 0
+    [ "$n" -lt "$1" ] || exit 1
+    n=$((n + 1))
+    sleep 0.01
+  done
+  """
 
-  defp signal(os, sig) do
-    System.cmd("sh", ["-c", ~s|kill -s "$0" -- "-$1" 2>/dev/null|, sig, to_string(os)])
+  defp send_term(nil, _tries), do: :ok
+
+  defp send_term(os, tries) do
+    System.cmd("sh", ["-c", @term_script, to_string(os), to_string(tries)],
+      stderr_to_stdout: true
+    )
+
+    :ok
+  end
+
+  # KILL to the group, and to the shell, which may never have made one: stuck before its `exec`
+  # (its `chdir` on a mount that hangs), it would outlive a KILL to the group alone.
+  defp send_kill(nil), do: :ok
+
+  defp send_kill(os) do
+    script = ~s|kill -s KILL -- "-$0" "$0" 2>/dev/null|
+    System.cmd("sh", ["-c", script, to_string(os)], stderr_to_stdout: true)
+    :ok
   end
 
   defp open(script, args, cwd, extra) do

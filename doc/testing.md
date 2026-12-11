@@ -8200,3 +8200,39 @@ files with a clock check are unchanged (ADR-0057 §7).
 **Not checked:** a terminal that draws "…" (U+2026, East Asian Ambiguous) two columns wide: geex
 counts it as one, as it does in the edits pane and General's paths. The search line (row 1)
 still cuts a long query at the edge without a mark; it is the line being typed, and was left.
+
+### 2026-12-11 — BUG-27: a stop waits for the shell's process group; the KILL counts from the TERM (ADR-0042)
+
+- **Reproduced first, with its cause:** a temporary probe (start a `!`, stop it at once, many
+  times) and an instrumented stop that logged each TERM's `kill` exit code, how long it took, and
+  `ps` of the pid right after (both removed; `shell.ex` compared byte for byte). Unloaded: 100 of
+  100 exit 143, the TERM 5 ms after the stop. Under 24 CPU burners alone (load 28): 300 of 300
+  exit 143, the TERM 119–483 ms after. In a full run under 8 burners (load about 13, 363 s): the
+  probe got 137 once in 20, after 2,100 ms; 3 of 34 TERMs failed "No such process" while `ps` a
+  moment later showed the group (pgid = sid = pid, `Ss`), each followed by the KILL; the slowest
+  TERM took 1,424 ms. OTP 28.1's `erl_child_setup.c` (the release's source) shows why: the child
+  resets SIGTERM first, then reads its command, `chdir`s, `dup2`s, and calls `setsid()` just
+  before its `exec`, while the VM has had the pid since the fork.
+- **Tests** (`shell_test.exs`): a shell made to do on cue what that child does (TERM ignored, in
+  its parent's group, until the test makes a file; then TERM back, `setsid`, a sleep). The stop's
+  TERM waits for the group and ends it with 143, and nothing ends it before (a KILL counted from
+  the stop would, at 50 ms). One that never makes its group is KILLed once the TERM's tries are
+  spent (137). And through `Shell.start`, a command that ignores TERM is KILLed: no test covered
+  the KILL before. The first two are tagged `:setsid` (util-linux), left out where it's missing.
+- **Mutations**, each put back and compared byte for byte: the TERM tried once (the first test
+  fails), the TERM and the grace started together as before (the first), the KILL to the group
+  only (the second), no KILL (the second and the third).
+- **Under load, fixed:** the full suite under 8 burners (377 s) with the probe's 100 immediate
+  stops inside it: 100 of 100 exit 143; one real stop found no group and TERMed it on its second
+  try, 15 ms later; no KILL but the new tests' own. One unrelated failure, a clock check:
+  `long_line_loop_test.exs`'s non-ASCII files (`ja.txt: frame 42 ms (ASCII 6)`), filed as BUG-36.
+- **Live** (tmux, private socket, scratch `XDG_STATE_HOME`): `!echo go; sleep 30` then Ctrl-G at
+  once: "exit 143 · 0.0s". `!trap '' TERM; echo ready; sleep 30` then Ctrl-G: "stopping…", then
+  "exit 137 · 2.0s". Quit clean; no process left; no error or warning in the log.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`; `mix test` 1952
+  tests + 68 properties + 230 doctests, 0 failures, twice.
+
+**Not checked:** macOS (its `/bin/sh` is another shell; `erl_child_setup` is the same code); a
+shell really stuck before its `exec` (a mount that hangs): the test stands in for it with one that
+never makes its group. Under the 8-burner load the race test's TERM started only after the test
+made the file, so there it ran its plain path; unloaded it ran the retry (the mutations show it).
