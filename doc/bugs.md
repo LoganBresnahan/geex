@@ -223,9 +223,10 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
-## BUG-29 — At 100 columns, `Alt+Y`'s descriptions are cut short: four in General, most in Commands
+## BUG-29 — At 100 columns, `Alt+Y`'s descriptions are cut short: four in General, most in Commands  ✅ FIXED (2026-12-11)
 
-- **Status:** open. Found 2026-12-07 by ts-verifier's check of ADR-0056 (the TypeScript row's
+- **Status:** fixed 2026-12-11: a cut line ends in "…" (ADR-0040's amendment; verification in
+  testing.md). Found 2026-12-07 by ts-verifier's check of ADR-0056 (the TypeScript row's
   description was cut in the live check; shortened there, it fits). Predates that branch.
   Widened 2026-12-11 to the Commands tab (deferred in `50e4757`'s message, filed nowhere).
 - **Symptom:** in a 100-column terminal, the descriptions of "Tab size" (76 columns), "Indent
@@ -240,10 +241,11 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
   15 ("follow the file"); with the row's one-column inset and the two-space separators, every
   description starts at column 37. The line is clipped at `w - 1`, which leaves a description 63
   columns at 100: the four above are longer.
-- **Recommended fix:** shorten those four descriptions to 63 columns or fewer (cheapest, but
-  General only: the Commands tab would need 53 descriptions cut to 46 columns), or wrap or cut
-  the description column with "…" where it doesn't fit (both tabs). Not on
-  `typescript-backgrounds`.
+- **Fix:** `Settings.draw/5` cuts a line that runs past the edge to the last column with "…"
+  there: every row, the message and the help line (which stopped at "Esc or Alt+Y clo" at 60
+  columns, seen in the live check). A row's padding at the end is trimmed first, so a row that
+  fits isn't marked. The descriptions themselves are unchanged, and the columns keep their
+  widths: wrapping, or narrowing the name column on a narrow terminal, would show more of each.
 - **Ruled out:** the scratch paths of a dogfood run: the path rows are cut to fit (`left_cut`) and
   don't widen the value column.
 

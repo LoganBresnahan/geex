@@ -1016,7 +1016,7 @@ is **FIXED** (2026-11-23, with item 24: the result lines are resolved off the lo
 typed during a stall arrive together; Esc then a letter reads as Alt+letter) are **open**.
 BUG-16 and BUG-18 to BUG-26, fixed since the 0.7.0 tag, are released in 0.8.0. BUG-29 (`Alt+Y`'s
 descriptions cut at 100 columns: four in General, most in Commands, widened 2026-12-11) is
-**open**, filed 2026-12-07. BUG-30 (`inotifywait`'s errors written to the terminal, scrambling the
+**FIXED** (2026-12-11: a cut line ends in "…"; ADR-0040's amendment). BUG-30 (`inotifywait`'s errors written to the terminal, scrambling the
 screen; filed 2026-12-08) is **FIXED** (2026-12-11: a watch's stderr goes to the log, and no watch
 starts on a folder that isn't there; ADR-0034's amendment). BUG-31 (a test timing a long line's insert by the wall clock
 failed CI under load, on a commit that only changed an image) is **FIXED** (2026-12-11: it counts

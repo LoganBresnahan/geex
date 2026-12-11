@@ -5,7 +5,7 @@ defmodule Geex.Loop.SettingsTest do
   use ExUnit.Case, async: false
   @moduletag :capture_log
 
-  alias Geex.{Installed, Loop, Screen, Session}
+  alias Geex.{Installed, Loop, Screen, Session, Width}
   alias Geex.Loop.{Bindings, KeyHelp, Settings}
 
   doctest KeyHelp
@@ -66,6 +66,13 @@ defmodule Geex.Loop.SettingsTest do
 
   defp row_text(screen, y),
     do: Enum.map_join(0..(screen.w - 1), &Screen.get_cell(screen, &1, y).char) |> String.trim()
+
+  # A row of the view as drawn: from column 1, where its text starts, to the screen's edge,
+  # without the blank after it.
+  defp drawn(screen, y),
+    do:
+      Enum.map_join(1..(screen.w - 1), &Screen.get_cell(screen, &1, y).char)
+      |> String.trim_trailing()
 
   describe "the view" do
     test "Languages lists the catalog with sizes and status; Enter installs what's available" do
@@ -232,6 +239,71 @@ defmodule Geex.Loop.SettingsTest do
 
       rows = Settings.rows(view, %{theme_id: "birds-of-paradise"})
       assert %{installed: false} = Enum.find(rows, &(&1.name == "terminal"))
+    end
+
+    test "a row cut at the screen's edge ends in \"…\", on every tab (BUG-29)" do
+      # A column is as wide as its widest cell whatever the screen's width, so a row drawn 300
+      # columns wide is the whole row. Drawn narrower it is that row, or as much of it as fits
+      # with "…" at the end. General's paths are cut from the left instead, to fit (ADR-0040).
+      pal = Geex.Fixtures.birds().palette
+      ctx = %{theme_id: "terminal"}
+
+      for tab <- [:languages, :themes, :keys, :commands, :general], w <- [24, 63, 100, 140] do
+        view = Settings.open(tab, ctx)
+        rows = Settings.rows(view, ctx)
+        wide = Settings.draw(view, rows, pal, {300, 40})
+        narrow = Settings.draw(view, rows, pal, {w, 40})
+
+        # The list's 36 rows, from the top.
+        for {row, y} <- rows |> Enum.take(36) |> Enum.with_index(2) do
+          whole = drawn(wide, y)
+          shown = drawn(narrow, y)
+          where = "#{tab} at #{w} columns, screen row #{y}: #{inspect(shown)}"
+          assert Width.string(whole) < 299, "the whole row fits 300 columns: #{inspect(whole)}"
+
+          cond do
+            row[:left_cut] ->
+              refute String.ends_with?(shown, "…"), where
+              assert Width.string(shown) <= w - 1, where
+
+            Width.string(whole) <= w - 1 ->
+              assert shown == whole, where
+
+            true ->
+              assert String.ends_with?(shown, "…"), where
+              assert String.starts_with?(whole, String.replace_suffix(shown, "…", "")), where
+              assert Width.string(shown) in (w - 2)..(w - 1), where
+          end
+        end
+      end
+    end
+
+    test "at 100 columns General's long descriptions end in \"…\", as do a message and the help" do
+      # BUG-29's report: four descriptions stopped mid-word at the edge, read as all there was.
+      pal = Geex.Fixtures.birds().palette
+      view = Settings.open(:general)
+      rows = Settings.rows(view, %{})
+      screen = Settings.draw(view, rows, pal, {100, 30})
+      y = &(2 + Enum.find_index(rows, fn row -> row.name == &1 end))
+
+      for name <- [:tab_size, :indent_with, :trim_whitespace, :search_key] do
+        assert Screen.get_cell(screen, 99, y.(name)).char == "…", "#{name}"
+      end
+
+      assert drawn(screen, y.(:tab_size)) =~
+               ~r/  Tab's spaces \(a tab-indented file gets a tab\), a tab's width; …$/
+
+      # One that fits is drawn whole.
+      assert drawn(screen, y.(:mouse)) =~ ~r/  at start; Enter turns it over$/
+
+      message = "couldn't install rust: " <> String.duplicate("the reason ", 20)
+      screen = Settings.draw(Settings.say(view, message), rows, pal, {100, 30})
+      assert drawn(screen, 28) == String.slice(message, 0, 98) <> "…"
+
+      # The help line too, on a narrow screen: it no longer stops at "clo".
+      screen = Settings.draw(view, rows, pal, {40, 30})
+      assert row_text(screen, 29) == "Enter turns it on or off · ← → or Alt+…"
+      assert Screen.get_cell(screen, 39, 29).char == "…"
     end
 
     test "Themes previews as you move and chooses on Enter; the one in use is marked" do

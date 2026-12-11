@@ -18,6 +18,10 @@ decision record (`doc/adr/`) or the bug (`doc/bugs.md`) behind it. Install or up
   doesn't exist printed `inotifywait`'s "No files specified to watch!" and "Couldn't watch …"
   over the editor, and the bottom of the screen stayed garbled. geex no longer watches a folder
   that isn't there, and anything a watch has to say goes to geex's log (BUG-30, ADR-0034).
+- **`Alt+Y` marks what it cuts.** On a terminal too narrow for a line, a description stopped
+  mid-word at the edge and read as complete: four in General and most of the Commands tab at 100
+  columns. A line that doesn't fit now ends in "…", the help line at the bottom too (BUG-29,
+  ADR-0040).
 - **`Alt+Shift+R`'s description** said it takes back the whole tool call. It takes back the whole
   change that wrote the line: one tool call, or every call a single `Alt+D` took in together. The
   key help and the palette now say so (ADR-0033 §7, ADR-0034).

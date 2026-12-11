@@ -486,7 +486,8 @@ defmodule Geex.Loop.Settings do
   Draw the view over the whole `w` × `h` screen in `palette`'s colours. The highlighted row and
   the current tab use the palette's active-line colour (or its `mark`). An installed row's text
   is in the palette's `accent` colour, highlighted or not: the highlight is its background
-  (or reverse video), so both show.
+  (or reverse video), so both show. A row, a message or the help line too long for the screen
+  ends in "…" where it is cut.
   """
   @spec draw(t(), [map()], Geex.Theme.Palette.t(), {pos_integer(), pos_integer()}, Bindings.t()) ::
           Screen.t()
@@ -525,32 +526,37 @@ defmodule Geex.Loop.Settings do
         style = if i == view.sel, do: picked, else: %Cell{fg: pal.fg, bg: pal.bg}
         style = if row[:installed], do: %{style | fg: pal.accent}, else: style
 
+        # The padding at the end carries nothing (the row's background is filled), so only text
+        # past the edge is cut.
         line =
           row.cells
           |> fit_left(row[:left_cut], widths, w - 1)
           |> Enum.zip(widths)
           |> Enum.map_join("  ", fn {cell, width} -> pad(cell, width) end)
+          |> String.trim_trailing(" ")
 
         acc
         |> Screen.fill_rect(0, y, w, 1, %{style | char: " "})
-        |> Screen.draw_text(1, y, clip(line, w - 1), style)
+        |> Screen.draw_text(1, y, cut(line, w - 1), style)
       end)
 
     screen =
       if view.message,
         do:
-          Screen.draw_text(screen, 1, h - 2, clip(view.message, w - 1), %Cell{
+          Screen.draw_text(screen, 1, h - 2, cut(view.message, w - 1), %Cell{
             fg: pal.cursor,
             bg: pal.bg
           }),
         else: screen
 
-    Screen.draw_text(screen, 0, h - 1, clip(help(view.tab, bindings), w), %Cell{
+    footer = cut(help(view.tab, bindings), w)
+
+    Screen.draw_text(screen, 0, h - 1, footer, %Cell{
       fg: pal.fg,
       bg: pal.bg,
       attrs: [:reverse]
     })
-    |> Screen.fill_rect(Width.string(clip(help(view.tab, bindings), w)), h - 1, w, 1, %Cell{
+    |> Screen.fill_rect(Width.string(footer), h - 1, w, 1, %Cell{
       char: " ",
       fg: pal.fg,
       bg: pal.bg,
@@ -621,6 +627,16 @@ defmodule Geex.Loop.Settings do
 
   defp clip(text, w) do
     if Width.string(text) <= w, do: text, else: take(text, w)
+  end
+
+  # Cut to `w` columns with "…" at the end, so a cut text doesn't read as all there is (BUG-29:
+  # descriptions stopped mid-word at the screen's edge).
+  defp cut(text, w) do
+    cond do
+      Width.string(text) <= w -> text
+      w < 1 -> ""
+      true -> take(text, w - 1) <> "…"
+    end
   end
 
   defp take(text, w) do

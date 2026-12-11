@@ -559,6 +559,16 @@ One Dark and One Light (Atom's), Tokyo Night, Dracula, Nord and Kanagawa.
   are false). All apply this session and are
   kept in `settings.json`.
 
+## Amendment — 2026-12-11: a cut line ends in "…" (BUG-29)
+
+A column is as wide as its widest cell, so on a narrow terminal a row runs past the edge. The
+edge used to cut it without a mark, and a description that stopped mid-word ("in the co") read
+as all there was: at 100 columns, four of General's and 53 of the Commands tab's 86. Now a row, a
+message or the help line that doesn't fit ends in "…" at the last column, on every tab. A row's
+padding at the end isn't text, so a row that fits isn't marked; General's paths are still cut
+from the left so their file name shows (the coordinator's note above). The columns keep their
+widths: on a narrow terminal the Commands tab still leaves its descriptions little room.
+
 ## See
 
 - [ADR-0023](0023-theming-and-extension-loading.md) (§4 the three kinds, §6 the safety pipeline),

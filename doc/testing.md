@@ -8174,3 +8174,29 @@ release was built); macOS, whose watcher isn't changed.
 **Not checked:** the new test on GitHub's runner (CI runs it after a push); reductions under
 another OTP release (each bound sits at least 1.6 times from both sides). The ten other test
 files with a clock check are unchanged (ADR-0057 §7).
+
+### 2026-12-11 — BUG-29: `Alt+Y` ends a cut line in "…" (ADR-0040)
+
+- **The law, on every tab:** `settings_test.exs` draws each of the five tabs 300 columns wide
+  (the whole row: a column's width doesn't depend on the screen's) and at 24, 63, 100 and 140;
+  each of the list's rows is the whole row where it fits, or its start with "…" at the last
+  column (or one before, after a wide glyph), and General's paths, cut from the left, never end
+  in "…". A second test pins the report: at 100 columns General's four long descriptions end in
+  "…" at column 99 (Tab size's after "a tab's width; "), Mouse's is whole, a long message ends
+  in "…", and at 40 columns the help line ends "or Alt+…".
+- **Mutations**, each put back and compared byte for byte: the rows clipped as before (both
+  tests fail), the row's end padding kept (every fitting row gets a "…": the law test, the
+  report's test and the paths test fail), the message clipped (the report's test), the help line
+  clipped (the report's test).
+- **Live** (tmux, private socket, scratch `XDG_STATE_HOME`): at 100 columns General's Tab size,
+  Indent with, Trim whitespace and Alt+Shift+Q rows end in "…", the rest and the three paths are
+  whole; Commands showed 26 rows, 15 ending in "…", each exactly 100 columns, the widest other
+  94. At 60 columns every row that doesn't fit ends in "…", and so does the help line, "Esc or
+  Alt+Y cl…". It had stopped at "Esc or Alt+Y clo" in the first live run, before the fix
+  covered it. Quit clean; no error or warning in the log.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`; `mix test` 1949
+  tests + 68 properties + 230 doctests, 0 failures, twice (61.7 s, 66.4 s).
+
+**Not checked:** a terminal that draws "…" (U+2026, East Asian Ambiguous) two columns wide: geex
+counts it as one, as it does in the edits pane and General's paths. The search line (row 1)
+still cuts a long query at the edge without a mark; it is the line being typed, and was left.
