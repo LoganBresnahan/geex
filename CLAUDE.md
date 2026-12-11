@@ -147,12 +147,22 @@ inject a stub via `Geex.Reconcile`'s `:start_watcher` option.
   example test** (ADR-0044). Generators shared by properties live in `Geex.Gen`
   (`test/support/gen.ex`); bound every generated list (`max_length`). A property
   failure is a bug, never a flake: never re-run it green.
+- **A test measures work, not time, and waits for events, not a fixed time** (ADR-0057): a
+  cost check on work in the test's own process counts reductions (`Geex.Cost.reductions/1`,
+  `test/support/cost.ex`), never the clock, which also counts waiting for a scheduler (BUG-31).
+  Work in another process, a NIF or a program is checked by what it did, or on the clock with
+  room many times the work, in a sync module. Wait with `assert_receive` or a polled deadline,
+  never a fixed `Process.sleep`. A timing failure is a bug, never a flake.
 - **Named-consumer rule:** don't build a subsystem until its first real
   consumer lands (the clipboard waited for copy/paste; per-participant Views
   wait for multi-participant).
 - **The key loop never waits on slow work** (ADR-0035): anything that grows with file size,
   file count, history length or an external program runs in a monitored process, and
   `Geex.Loop` draws its answer when it arrives (the tree's reader is the model).
+- **Durations and deadlines use the monotonic clock** (ADR-0057): `System.monotonic_time` or
+  a BEAM timer; the wall clock (`DateTime.utc_now`, `System.os_time`) is for timestamps, names
+  and display only. This machine's wall clock jumps by about 86 s (captAInHook's
+  `doc/platform.md`), and a duration taken from it can come out negative.
 - **The user's files go through `Geex.Disk`**, never `File` (BUG-22, ADR-0035's 2026-11-18
   amendment): `File`'s calls share one OTP file server, and one that hangs stalls them all.
   geex's own files (its state, config and data directories) stay on `File`; `disk_test.exs`

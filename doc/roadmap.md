@@ -1019,7 +1019,8 @@ descriptions cut at 100 columns: four in General, most in Commands, widened 2026
 BUG-30 (`inotifywait`'s errors written to the terminal, scrambling the screen) are **open**,
 filed 2026-12-07 and 2026-12-08. BUG-31 (a test timing a long line's insert by the wall clock
 failed CI under load, on a commit that only changed an image) is **FIXED** (2026-12-11: it counts
-the insert's reductions).
+the insert's reductions; ADR-0057 makes that the rule). BUG-32 (`frame_cost_test.exs`'s 150 ms
+clock bounds trip when the machine is busy) is **open**, filed 2026-12-11.
 
 ---
 

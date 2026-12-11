@@ -150,31 +150,34 @@ defmodule Geex.Loop.LongLinesTest do
       %{text: "x(\n" <> line <> "\n)\n", c: n - 10}
     end
 
-    defp fast(fun, bound \\ 50) do
-      # The fastest of three, so a loaded machine's pause doesn't count; before BUG-12's window
-      # each of these took 0.3–0.7 s.
-      ms = for(_ <- 1..3, do: elem(:timer.tc(fun), 0)) |> Enum.min() |> div(1000)
-      assert ms < bound, "#{ms} ms"
+    # Counted in reductions, the work this process does, not in wall-clock time, which also
+    # counts waiting for a scheduler and failed CI under load (ADR-0057, BUG-31). Each of these
+    # reads a window of the line: about 7,000–14,000 reductions (OTP 28), where one walk of the
+    # line costs about 2.1 million; before BUG-12's window each took 0.3–0.7 s.
+    defp cheap(fun, bound \\ 500_000) do
+      {reductions, _} = Geex.Cost.reductions(fun)
+      assert reductions < bound, "#{reductions} reductions"
     end
 
     test "Alt+O, Alt+U, Alt+8 and Alt+8 again near its end", %{text: text, c: c} do
-      fast(fn -> Keymap.resolve({:cmd, :word_forward}, {1, c}, text) end)
-      fast(fn -> Keymap.resolve({:cmd, :word_back}, {1, c}, text) end)
-      fast(fn -> Keymap.select_more(:word, text, {1, c}, nil) end)
-      fast(fn -> Keymap.select_more(:word, text, {1, c}, {{1, c - 3}, {1, c}}) end)
+      cheap(fn -> Keymap.resolve({:cmd, :word_forward}, {1, c}, text) end)
+      cheap(fn -> Keymap.resolve({:cmd, :word_back}, {1, c}, text) end)
+      cheap(fn -> Keymap.select_more(:word, text, {1, c}, nil) end)
+      cheap(fn -> Keymap.select_more(:word, text, {1, c}, {{1, c - 3}, {1, c}}) end)
     end
 
     test "the sideways moves near its end", %{text: text, c: c} do
       for how <- [:left, :right, :word_back, :word_forward] do
-        fast(fn -> Keymap.move_text(text, {{1, c - 3}, {1, c - 1}}, how) end)
+        cheap(fn -> Keymap.move_text(text, {{1, c - 3}, {1, c - 1}}, how) end)
       end
     end
 
     test "Alt+\\ near its end, and from the line below it", %{text: text, c: c} do
       # Alt+\\ may read its whole 200,000-character budget (ADR-0052 §4), so it costs that, not a
-      # window: ~30 ms here, 60–110 ms on CI's runner, 0.66–0.9 s before BUG-12's fix.
-      fast(fn -> Keymap.matching_bracket({1, c}, text) end, 250)
-      fast(fn -> Keymap.matching_bracket({2, 0}, text) end, 250)
+      # window: about 3.2 million reductions (OTP 28). Without the budget it reads the whole
+      # line, about 33 million, and before BUG-12's fix it took 0.66–0.9 s.
+      cheap(fn -> Keymap.matching_bracket({1, c}, text) end, 10_000_000)
+      cheap(fn -> Keymap.matching_bracket({2, 0}, text) end, 10_000_000)
     end
   end
 

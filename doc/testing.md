@@ -41,6 +41,23 @@ The pyramid (detail + rationale in §15a):
    `terminal_io_child/0` gate).
 4. **End-to-end dogfood-replay** — §15b/§15c.
 
+### Time in tests ([ADR-0057](adr/0057-time-count-work-not-the-clock.md))
+
+A wall-clock reading counts the work and every moment the test waited for a scheduler, and the
+suite keeps the machine busy on purpose: async modules 8 at a time on CI's 4 cores, the grammar
+NIF on dirty CPU threads, outside programs. Of the nine CI runs that failed before BUG-31's fix,
+four were clock checks that read the waiting as cost. So:
+
+- **A cost check counts work.** For work in the test's own process, `Geex.Cost.reductions/1`,
+  with the bound far from both the measured cost and the regression's, each noted beside it.
+- **Work elsewhere** (another process, a NIF, a program) is checked by what it did (rows painted,
+  calls made), or on the clock with room many times the work, in a sync module.
+- **Wait for the event:** `assert_receive` (1 s here) or a condition polled to a deadline;
+  `refute_receive` for "nothing came"; never a fixed `Process.sleep`.
+- **Drive geex's timers:** shrink a duration through config (reconcile's quiet period is 0 under
+  test), set a deadline in state (a save's `cut_after`), or send the timer's message yourself.
+- **A timing failure is a bug** in the test or the code, never a flake to re-run.
+
 ### The two cassette layers (keep them separate — §15c)
 
 - **(ii) `%Command{}`-sequence cassette** — geex-native, the spine. A recorded command
@@ -8008,3 +8025,40 @@ new text live in a running geex (it was drawn through `Settings.draw/5`, not thr
 **Not checked:** the fix on GitHub's runner (CI runs it after a push). The wall-clock checks in
 twelve other test files are unchanged; the nearest are `invalid_bytes_test.exs`'s `Doc.insert`
 against 20 ms and `long_lines_test.exs`'s `fast/2` (BUG-31).
+
+### 2026-12-11 — ADR-0057: time in tests and code; BUG-31's two twins count reductions (`Geex.Cost`)
+
+- **CI:** `ed9cdf8`, BUG-31's fix, pushed at the maintainer's word; CI green on it (run
+  48871742845), so main is green again.
+- **ADR-0057**, accepted at the maintainer's word: a test measures work, not time; work elsewhere
+  is checked by what it did, or on the clock with room in a sync module; tests wait for events,
+  never a fixed sleep; geex's timers can be driven by a test; the monotonic clock for durations,
+  the wall clock for timestamps and display. CLAUDE.md's conventions and § Time in tests above
+  carry it.
+- **`Geex.Cost.reductions/1`** (`test/support/cost.ex`): BUG-31's insert moves onto it, and its
+  two nearest twins with it. `invalid_bytes_test.exs`'s `Doc.insert`, 20 ms on the clock
+  before, costs about 800–3,100 reductions (bound 500,000). `long_lines_test.exs`'s `fast/2` is
+  `cheap/2`: the window operations cost about 7,000–14,000 (bound 500,000), and `Alt+\` about
+  3.2 million for its 200,000-character budget (bound 10 million).
+- **Mutations, each reverted** (`git diff lib/` empty): `Keymap`'s `@window` widened past the
+  line fails the window tests at 5,556,122 and 10,928,148 reductions; `@bracket_graphemes`
+  lifted fails `Alt+\` at 33,026,594; `Geex.Text.split_at`'s invalid-byte fallback segmenting
+  the whole line fails the insert at 22,149,002.
+- **The clock rule in `lib/`:** the wall clock read in eight places, each for a timestamp or a
+  name, so every duration and deadline runs on `System.monotonic_time` or a BEAM timer; the VM
+  in multi-time-warp mode (OTP 28's default, plain `erl` on this machine; the launcher sets no
+  other).
+- **The 22 `Process.sleep` calls in the tests:** ten park a stub process for good, four pace a
+  polled wait, two pace or age something on purpose, six stand in for an event (`shell_test.exs`
+  twice, `install_test.exs`, `disk_test.exs`, `stop_watchdog_test.exs`, `last_session_test.exs`).
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test` as CI compiles it,
+  `test/support` included. The first full run failed one test, `frame_cost_test.exs`'s first, in
+  a run that took 85 s against the day's 59–61 s; the change doesn't touch it, and it passed
+  alone at once. Its failure message wasn't kept. Filed as BUG-32 rather than put down to chance
+  (ADR-0057 §6). The next two full runs green in a row: 1939 tests + 68 properties + 230
+  doctests, 0 failures.
+
+**Not checked:** the new checks on GitHub's runner, until a push. The eleven files that still
+hold a clock check and the six sleeps that stand in for an event are unchanged; they move when a
+change touches them (ADR-0057 §7). How `frame_cost_test.exs`'s work splits between its own
+process and the others (BUG-32).

@@ -96,18 +96,15 @@ defmodule Geex.Buffer.DocSplitTest do
 
   # Counted in reductions, the work this process does, not in wall-clock time, which also counts
   # waiting for a scheduler: on a CI runner busy with the suite's other cases this 1 ms cut
-  # measured 20 ms (BUG-31). The byte cut costs about 8,000 reductions (OTP 28); walking the
-  # line with `String.split_at/2` about 6.3 million, and an Elixir loop over its bytes at least
-  # one a byte, so the bound sits far from all three.
+  # measured 20 ms (BUG-31, ADR-0057). The byte cut costs about 8,000 reductions (OTP 28);
+  # walking the line with `String.split_at/2` about 6.3 million, and an Elixir loop over its
+  # bytes at least one a byte, so the bound sits far from all three.
   test "a long ASCII line is cut by its bytes: an insert near its end is cheap" do
     line = String.duplicate("ab, cd ", 300_000)
     doc = Doc.new(line)
     col = byte_size(line) - 10
 
-    {:reductions, before} = Process.info(self(), :reductions)
-    {:ok, _} = Doc.insert(doc, {0, col}, "x")
-    {:reductions, after_insert} = Process.info(self(), :reductions)
-
-    assert after_insert - before < 500_000, "#{after_insert - before} reductions"
+    {reductions, {:ok, _}} = Geex.Cost.reductions(fn -> Doc.insert(doc, {0, col}, "x") end)
+    assert reductions < 500_000, "#{reductions} reductions"
   end
 end

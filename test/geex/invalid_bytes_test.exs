@@ -223,8 +223,12 @@ defmodule Geex.InvalidBytesTest do
       # the fallback adds nothing to it (it cost the rest of the line per grapheme before).
       clean = ms(fn -> Loop.cursor_xy(fr, {0, 1_000_000}, 0, 4) end)
       assert ms(fn -> Loop.cursor_xy(long, {0, 1_000_000}, 0, 4) end) < 2 * clean + 50
+      # The insert in reductions, not wall-clock time (ADR-0057): BUG-31's twin, 20 ms on the
+      # clock before. About 800–3,100 reductions (OTP 28); a fallback that segments the whole
+      # line costs about 22 million, and one walk of the line about 4.8 million.
       doc = Doc.new(long)
-      assert ms(fn -> Doc.insert(doc, {0, 50}, "x") end) < 20
+      {reductions, {:ok, _}} = Geex.Cost.reductions(fn -> Doc.insert(doc, {0, 50}, "x") end)
+      assert reductions < 500_000, "#{reductions} reductions"
     end
 
     test "a 256 KB Latin-1 line with one pair at its start costs what the clean line does" do

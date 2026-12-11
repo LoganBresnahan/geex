@@ -7,6 +7,33 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
+## BUG-32 — `frame_cost_test.exs`'s 150 ms clock bounds trip when the machine is busy
+
+- **Status:** open. Test only; never seen on CI. "A key and its frame on a big highlighted file
+  cost the screen, not the file" failed once in a full local run on 2026-12-11, while ADR-0057 was
+  being checked: that run took 85 s against the day's other runs' 59–61 s, and the test passed
+  alone straight after (3.2 s). Which assertion failed wasn't kept: the run's output was cut to
+  its summary line. The test's other assertions are deterministic or wait 30 s for the
+  highlighter, so most likely one of its three clock bounds. Those bounds failed before, in
+  geex-verifier's loaded runs of 2026-11-23: typing at 188 and 199 ms at a load of about 35 on 8
+  cores, and at 157 and 167 ms under 8 CPU burners (testing.md, that day's clickable-output
+  entries).
+- **Symptom:** `ms < @bound_ms` (150) fails for a repaint, a key or typing.
+- **Cause (seen under load 2026-11-23; inferred for 2026-12-11):** each bound times the least of
+  five runs by the wall clock, which counts waiting for a scheduler as well as work (BUG-31's
+  mechanism, reproduced there). Unloaded, a frame costs about 45 ms (the test's comment, measured
+  2026-11-23), so 150 ms leaves about three times the work.
+- **Recommended fix (ADR-0057 §1–§2):** count the work. The test drives `Loop.handle_info/2` in
+  its own process, so the paint it guards ("the screen, not the file") is in its reductions. What
+  a frame hands to the buffer, the session and the highlighter isn't; that is checked by what it
+  did (the spans read for the rows shown), or by a clock bound with far more room. How the work
+  splits between the processes hasn't been measured. Raising the bound would only make it fail
+  less often (ADR-0057 §6).
+- **Ruled out:** the change being checked when it failed: it touched three other tests, a test
+  helper and docs, not this test or the code it runs, and the next two full runs were green.
+
+---
+
 ## BUG-31 — Flaky: a timing check on a long line's insert failed CI on a commit that only changed an image  ✅ FIXED (2026-12-11)
 
 - **Status:** **FIXED** 2026-12-11: the check counts the insert's reductions, not its wall-clock
@@ -30,7 +57,8 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
   after) and holds them under 500,000. The byte cut costs about 8,000 (OTP 28), walking the line
   with `String.split_at/2` about 6.3 million, an Elixir loop over its bytes at least one a byte.
   With the cut forced onto the walk (a mutation, reverted), the test fails at 7,002,145.
-- **Not changed:** twelve other test files hold wall-clock checks (`:timer.tc`), and any whose
+- **The rest of the class (ADR-0057, later the same day):** BUG-31's fix touched one test, when
+  twelve other test files held wall-clock checks (`:timer.tc`), and any whose
   bound is tight against its work can fail the same way under load. They have: of the nine
   failed CI runs since CI began (2026-10-19, 117 runs), four were wall-clock checks: this one
   twice, `long_lines_test.exs` with `long_line_loop_test.exs` on 2026-11-12 (`Alt+\`, 112 ms and
@@ -38,7 +66,8 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
   (313 ms against 300; made relative in `30bccc8`). The nearest twins: `invalid_bytes_test.exs`
   times a `Doc.insert` on a 2 MB line against 20 ms too, and `long_lines_test.exs`'s `fast/2`
   times BUG-12's 2 MB-line operations the same way (the least of three, bound 50 ms, 250 for the
-  bracket match).
+  bracket match). ADR-0057 makes counting work the rule: both twins count reductions now
+  (`Geex.Cost`), and the eleven files still holding a clock check move when next touched.
 
 ---
 
