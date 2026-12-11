@@ -9,13 +9,15 @@ defmodule Geex.Loop.Panes do
   - **`panes`** maps each pane's id to its tabs and which one it shows (`at`).
   - **`pane`** is the current file pane: where keys go when the editor has focus, and where a
     file opens. It stays current while the tree or the edits pane has focus.
-  - A **tab** is a buffer seen from one pane: `%{buffer, cursor, scroll, hscroll, hold}`. The
-    same buffer in two panes is one buffer (one text, one history) with a cursor and scroll per
-    pane. The current tab's cursor lives in `Geex.Session` while it is current (the loop copies
-    it out when it leaves); every other tab keeps its own here. `hold` is `{cursor, {w, h}}`: the
-    cursor and the pane's size when the mouse last set the scroll (the wheel, a click; ADR-0039).
-    While both stay so, the scroll stays where the mouse put it, and the cursor may be out of
-    view. `nil` otherwise.
+  - A **tab** is a buffer seen from one pane: `%{buffer, cursor, scroll, hscroll, hold, drawn}`.
+    The same buffer in two panes is one buffer (one text, one history) with a cursor and scroll
+    per pane. The current tab's cursor lives in `Geex.Session` while it is current (the loop
+    copies it out when it leaves); every other tab keeps its own here. `hold` is
+    `{cursor, {w, h}}`: the cursor and the pane's size when the scroll was last held, by the mouse
+    (the wheel, a click; ADR-0039) or by the pane changing size (BUG-33). While the cursor stays
+    there, whatever the pane's size since, the scroll stays where it was, and the cursor may be
+    out of view. `nil` otherwise. `drawn` is the cursor and the pane's size when the tab was last
+    drawn (`nil` before), so a frame can tell a pane that changed size from a cursor that moved.
   - A tab is a **source** tab (`view: :source`, the above) or a markdown **preview**
     ([ADR-0043](../../../doc/adr/0043-markdown-preview.md) §1): `%{buffer, view: :preview, scroll,
     from, rows_w}`, its `scroll` counting rendered rows of width `rows_w` and `from` the pane it
@@ -37,6 +39,9 @@ defmodule Geex.Loop.Panes do
           scroll: non_neg_integer(),
           hscroll: non_neg_integer(),
           hold:
+            {{non_neg_integer(), non_neg_integer()}, {non_neg_integer(), non_neg_integer()}}
+            | nil,
+          drawn:
             {{non_neg_integer(), non_neg_integer()}, {non_neg_integer(), non_neg_integer()}}
             | nil
         }
@@ -66,8 +71,17 @@ defmodule Geex.Loop.Panes do
 
   @doc "A new tab for `buffer`, at the top of the file unless a cursor is given."
   @spec tab(pid(), {non_neg_integer(), non_neg_integer()}) :: source_tab()
-  def tab(buffer, cursor \\ {0, 0}),
-    do: %{buffer: buffer, view: :source, cursor: cursor, scroll: 0, hscroll: 0, hold: nil}
+  def tab(buffer, cursor \\ {0, 0}) do
+    %{
+      buffer: buffer,
+      view: :source,
+      cursor: cursor,
+      scroll: 0,
+      hscroll: 0,
+      hold: nil,
+      drawn: nil
+    }
+  end
 
   @doc """
   A new preview tab for `buffer`, opened from pane `from`, at the top. `rows_w` is the width of
@@ -275,7 +289,8 @@ defmodule Geex.Loop.Panes do
   @doc """
   Split the current pane in two, `:rows` (top and bottom) or `:cols` (side by side). The new
   pane, after it, shows the same tab (a copy: its own cursor and scroll from here on) and becomes
-  current. A pane with no tabs isn't split.
+  current. The copy is a new view, never drawn and holding nothing, so it opens on its cursor;
+  the pane split keeps its text where it was (BUG-33). A pane with no tabs isn't split.
   """
   @spec split(t(), :rows | :cols) :: t()
   def split(ps, dir) do
@@ -290,12 +305,16 @@ defmodule Geex.Loop.Panes do
         %{
           ps
           | split: replace(ps.split, ps.pane, {dir, {:pane, ps.pane}, {:pane, id}, 0.5}),
-            panes: Map.put(ps.panes, id, %{tabs: [tab], at: 0}),
+            panes: Map.put(ps.panes, id, %{tabs: [new_view(tab)], at: 0}),
             pane: id,
             next: id + 1
         }
     end
   end
+
+  # A source tab seen afresh: no scroll held, never drawn. A preview has neither.
+  defp new_view(%{view: :source} = tab), do: %{tab | hold: nil, drawn: nil}
+  defp new_view(tab), do: tab
 
   @doc """
   Close the current tab. The pane then shows the tab before it (the first, if it was first). A

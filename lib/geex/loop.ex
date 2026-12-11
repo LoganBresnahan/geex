@@ -3043,10 +3043,13 @@ defmodule Geex.Loop do
     vbar? = h_text > 0 and total > h_text
     tw = est.w - if(vbar?, do: 1, else: 0)
 
-    # The mouse scrolled this tab, or placed its cursor (ADR-0039): keep the scroll it left while
-    # the cursor stays there and the pane keeps its size, even with the cursor out of view. A
-    # cursor that moved since, or a split or resize, follows the cursor again.
-    held? = tab.hold == {cursor, {rect.w, rect.h}}
+    # The scroll holds while the cursor stays where it was, even out of view: after the mouse
+    # scrolled this tab or placed its cursor (ADR-0039), and after the pane changed size (the
+    # edits pane shown, a split, the terminal resized), so its text stays where it was (BUG-33,
+    # ADR-0039's 2026-12-11 amendment). A cursor that moves follows again, and a key that acts on
+    # the text drops the hold (`source_key/2`).
+    size = {rect.w, rect.h}
+    held? = held?(tab, cursor, size)
     scroll = if held?, do: tab.scroll, else: scroll_for(tab.scroll, line, h_text, @scrolloff)
 
     # `text` (the snapshot) and the overlay (Reactor.render) are read from two processes, so
@@ -3107,10 +3110,27 @@ defmodule Geex.Loop do
       end
 
     # The current tab's cursor is Session's; keep a copy, for when Session moves on without the
-    # loop (an outside open).
-    hold = if held?, do: tab.hold
-    {screen, %{tab | scroll: scroll, hscroll: hscroll, cursor: cursor, hold: hold}, at}
+    # loop (an outside open). A scroll held for the pane's new size stays held at the next frame.
+    hold = if held?, do: {cursor, size}
+
+    tab = %{
+      tab
+      | scroll: scroll,
+        hscroll: hscroll,
+        cursor: cursor,
+        hold: hold,
+        drawn: {cursor, size}
+    }
+
+    {screen, tab, at}
   end
+
+  # Whether a file pane keeps its scroll this frame: its cursor is where the scroll was held (the
+  # pane's size since doesn't matter), or the pane is drawn at a new size with its cursor where the
+  # last frame left it. A tab never drawn (a new one, a split's copy) follows its cursor.
+  defp held?(%{hold: {cursor, _held_at}}, cursor, _size), do: true
+  defp held?(%{drawn: {cursor, drawn_at}}, cursor, size) when drawn_at != size, do: true
+  defp held?(_tab, _cursor, _size), do: false
 
   # A preview pane on a screen of its own size: the tab bar's row (drawn after), the header, then
   # the rows from the tab's scroll, a vertical scroll bar when they overflow. Rows carry roles and

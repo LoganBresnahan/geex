@@ -1020,7 +1020,11 @@ BUG-30 (`inotifywait`'s errors written to the terminal, scrambling the screen) a
 filed 2026-12-07 and 2026-12-08. BUG-31 (a test timing a long line's insert by the wall clock
 failed CI under load, on a commit that only changed an image) is **FIXED** (2026-12-11: it counts
 the insert's reductions; ADR-0057 makes that the rule). BUG-32 (`frame_cost_test.exs`'s 150 ms
-clock bounds trip when the machine is busy) is **open**, filed 2026-12-11.
+clock bounds trip when the machine is busy) is **open**, filed 2026-12-11. BUG-33 (showing the
+edits pane moved some file panes' text and not others) is **FIXED** (2026-12-11, the maintainer's
+rule: a pane that changes size keeps its text until its cursor moves; ADR-0039's amendment).
+BUG-28 is **parked** (2026-12-11, the maintainer's word): its fix needs a keyboard protocol that
+tells Esc from Alt.
 
 ---
 

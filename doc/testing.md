@@ -8062,3 +8062,31 @@ against 20 ms and `long_lines_test.exs`'s `fast/2` (BUG-31).
 hold a clock check and the six sleeps that stand in for an event are unchanged; they move when a
 change touches them (ADR-0057 §7). How `frame_cost_test.exs`'s work splits between its own
 process and the others (BUG-32).
+
+### 2026-12-11 — BUG-33: a pane that gets shorter keeps its text; the wheel's scroll survives a resize (ADR-0039)
+
+- **The rule, the maintainer's choice** (rule 2 of three offered): a file pane that changes size
+  keeps its scroll; a cursor left out of view stays where it is until it moves or a key acts on
+  the text; the wheel's or a click's hold no longer needs the pane's size; a split's new pane
+  opens on its cursor. ADR-0039's 2026-12-11 amendment.
+- **Tests:** `split_test.exs`'s new test (two panes side by side, the right pane's cursor on its
+  bottom margin, the left's mid-pane: the edits pane shown, hidden and shown again moves neither;
+  the right pane's next `Down` brings its cursor 3 rows above the bottom); `mouse_test.exs`: the
+  wheel's scroll holds through `Alt+E`, and the old "after a split or a resize, a click's scroll
+  gives way" test split in two and turned round (the new pane opens on its cursor while the pane
+  split keeps its text; after a resize the click's scroll holds until the cursor moves).
+- **Mutation:** with `held?/3` put back to the old rule (a hold counts only at the size it was
+  taken), all four fail, each with the old behaviour: the right pane pushed to 36, the wheel's
+  scroll back to 0, the resize scrolled to 15, the pane split scrolled. Put back.
+- **Dogfood** (tmux 120×40, scratch `XDG_STATE_HOME`, the same two files as the report's
+  reproduction): the right pane's cursor ridden to line 51 and the left on line 11, `Alt+E` moved
+  neither (tops 18 and 1); one `Down` in the right pane brought line 52 into view, 3 rows above
+  the bottom; the left pane wheeled to line 76, past its cursor, stayed there through `Alt+E`; a
+  terminal resize to 26 rows and back moved neither pane. Clean exit, the log clean.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`; `mix test` 1942
+  tests + 68 properties + 230 doctests, 0 failures, twice.
+
+**Not checked:** dragging a divider, the edits pane's or the output band's handle, and showing the
+tree, each a change in a pane's size through the same frame rule (`held?/3` doesn't know the
+cause), not driven one by one; the grid ruler (it shortens the text area inside a pane of the
+same size, so it still follows the cursor, as before).

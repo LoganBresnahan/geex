@@ -8,6 +8,12 @@ decision record (`doc/adr/`) or the bug (`doc/bugs.md`) behind it. Install or up
 
 ### Fixed
 
+- **A file pane that gets shorter keeps its text where it was.** Showing the edits pane used to
+  push up the pane whose cursor sat near its bottom and leave the others, and a pane scrolled
+  with the mouse wheel jumped back to its cursor. Now showing the edits pane, splitting, dragging
+  a divider or resizing the terminal moves no pane's text: a cursor left out of view stays where
+  it is, and the pane comes back to it on the next key that moves it or edits. A split's new pane
+  opens on its cursor (BUG-33, ADR-0039).
 - **`Alt+Shift+R`'s description** said it takes back the whole tool call. It takes back the whole
   change that wrote the line: one tool call, or every call a single `Alt+D` took in together. The
   key help and the palette now say so (ADR-0033 §7, ADR-0034).

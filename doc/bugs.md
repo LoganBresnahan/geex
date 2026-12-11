@@ -7,6 +7,49 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
+## BUG-33 — Showing the edits pane moves some file panes' text and not others  ✅ FIXED (2026-12-11)
+
+- **Status:** fixed 2026-12-11, the same day, by the rule the maintainer chose (rule 2 below):
+  a pane that changes size keeps its text, and the wheel's scroll survives a resize (ADR-0039's
+  2026-12-11 amendment; verification in testing.md). Reported by the maintainer, coding in two
+  panes side by side: "the file on the left tends to not be pushed up … but on the right file we
+  always push the text up." Reproduced the same day (dogfood: tmux at 120×40, two panes side by
+  side, an edits pane of 9 rows). Neither the side nor which pane is current decided it; each
+  pane's cursor did.
+- **Symptom:** `Alt+E` shortens every file pane by the same rows, but a pane whose cursor sits near
+  its bottom is pushed up by as much as the edits pane's height, while the others stay where they
+  were. A pane scrolled away from its cursor with the wheel jumps back to its cursor instead.
+- **Cause (verified; the code's rule):** each pane's scroll comes from `Geex.Loop.scroll_for/4`
+  with `@scrolloff` 3 (`draw_pane/6`): a pane scrolls only when its cursor would come within 3
+  rows of its bottom edge, and then just far enough to keep it 3 rows up. Moving down with the
+  arrow keys leaves the cursor riding that margin, so the pane you moved down through is pushed by
+  the whole height the edits pane takes; a pane whose cursor is higher stays. The wheel's scroll
+  is kept only while the pane keeps its size (`tab.hold` holds `{rect.w, rect.h}`, ADR-0039), so
+  any resize drops it and the view goes back to the cursor. Lowering the edits pane scrolls
+  nothing back: a pushed pane's cursor is mid-pane then, and the next `Alt+E` moves nothing, so the
+  same pane moves some times and not others.
+- **Reproduced (2026-12-11; each pane's top line before → after `Alt+E`):**
+  - A: right cursor moved down to line 51, left on line 11, left current: right 18 → 27, left 1 → 1.
+  - B: left moved down to line 61, right on line 41, right current: left 28 → 37, right 27 → 27.
+  - D: right moved down to line 51 and current, left on line 11: right 18 → 27, left 1 → 1.
+  - C: left wheeled to line 100, its cursor on line 61: left 100 → 58.
+
+  Any change in a pane's height does the same: a split, a dragged divider, a terminal resize.
+- **The decision:** what a pane's text does when the pane gets shorter. (1) It stays put, and a
+  cursor the edits pane would cover moves up into the rows left (vim's `splitkeep=screen`). (2)
+  It stays put, and a covered cursor stays where it is, out of view until it moves, as the wheel's
+  hold already allowed (`splitkeep=topline`). (3) Every pane moves together, keeping its bottom
+  line. The maintainer chose (2), with the wheel's scroll surviving a resize.
+- **Fix:** each tab records the cursor and the pane's size it was last drawn at (`drawn`,
+  `Geex.Loop.Panes`). A frame that finds the pane's size changed and its cursor where it was keeps
+  the scroll and holds it (`hold`, `Geex.Loop.held?/3`), and the hold is now kept while the cursor
+  stays, whatever the size. A cursor that moves, or a key that acts on the text, follows again. A
+  split's new pane starts as a new view (`Panes.split/2`), so it opens on its cursor.
+- **Ruled out:** the layout (the edits pane is one band under the editor, so every pane loses the
+  same rows: `Geex.Layout.resolve/3`), the pane's side (A, B), and which pane is current (A, D).
+
+---
+
 ## BUG-32 — `frame_cost_test.exs`'s 150 ms clock bounds trip when the machine is busy
 
 - **Status:** open. Test only; never seen on CI. "A key and its frame on a big highlighted file
@@ -137,7 +180,8 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ## BUG-28 — Keys typed while the screen was stalled arrive together, and Esc then a letter reads as Alt+letter
 
-- **Status:** open. Seen 2026-11-23 by geex-verifier, on a disk made to stall (a FUSE stub) with
+- **Status:** parked (2026-12-11, at the maintainer's word; to revisit if it shows outside a
+  stall). Seen 2026-11-23 by geex-verifier, on a disk made to stall (a FUSE stub) with
   the first build of clickable output: after the terminal's writes waited and then recovered,
   the keys typed meanwhile were read in one go, and Esc followed by `t` ran `Alt+T`. Predates that
   branch: any stall that lets input pile up (a loaded machine, a suspended terminal) does it.

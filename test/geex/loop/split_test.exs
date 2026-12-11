@@ -274,4 +274,52 @@ defmodule Geex.Loop.SplitTest do
     names = Enum.map(Geex.Command.Catalog.all(), & &1.name)
     assert Enum.all?(["split", "vsplit", "tab-next", "tab-prev"], &(&1 in names))
   end
+
+  # BUG-33 (ADR-0039's 2026-12-11 amendment). Before the fix a pane's view followed its cursor on
+  # every frame, so showing the edits pane pushed up a pane whose cursor rode the bottom margin
+  # (the one moved down through with the arrow keys) by the edits pane's height, and left the
+  # other where it was.
+  test "showing the edits pane moves no pane's text; a cursor that moves brings its view along",
+       %{dir: dir} do
+    File.write!(Path.join(dir, "long.txt"), Enum.map_join(1..200, "\n", &"line #{&1}"))
+    state = %{Loop.new_state(100, 30) | tree_shown: false, edits_shown: false}
+    {state, _long} = open(state, dir, "long.txt")
+    # Two panes side by side on the file, 27 text rows each.
+    state = key(state, {:alt, ?=})
+    # The right pane (current) down to line 50: its cursor rides the bottom margin.
+    state = Enum.reduce(1..50, state, fn _, acc -> key(acc, {:key, :down}) end)
+    {state, _rows} = frame(state)
+    # The left pane down to line 10: its cursor mid-pane.
+    state = key(state, {:alt, ?<})
+    state = Enum.reduce(1..10, state, fn _, acc -> key(acc, {:key, :down}) end)
+    {state, _rows} = frame(state)
+
+    scrolls = fn state ->
+      {Panes.shown(state.panes, 1).scroll, Panes.shown(state.panes, 2).scroll}
+    end
+
+    assert scrolls.(state) == {0, 27}
+
+    # The edits pane takes 9 rows, leaving 18 text rows: the right pane's cursor is past them.
+    state = key(state, {:alt, ?e})
+    {state, _rows} = frame(state)
+    assert state.edits_shown
+    assert scrolls.(state) == {0, 27}
+
+    # Hidden and shown again, still nothing moves.
+    state = key(state, {:alt, ?e})
+    {state, _rows} = frame(state)
+    assert scrolls.(state) == {0, 27}
+    state = key(state, {:alt, ?e})
+    {state, _rows} = frame(state)
+    assert scrolls.(state) == {0, 27}
+
+    # The right pane's first key that moves its cursor brings the cursor into view, 3 rows above
+    # the bottom; the left pane stays where it was.
+    state = key(state, {:alt, ?>})
+    state = key(state, {:key, :down})
+    {state, _rows} = frame(state)
+    assert cursor() == {51, 0}
+    assert scrolls.(state) == {0, 51 + 3 - 18 + 1}
+  end
 end

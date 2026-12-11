@@ -187,6 +187,25 @@ defmodule Geex.Loop.MouseTest do
     assert Panes.current(state.panes).hold == nil
   end
 
+  # BUG-33: the wheel's scroll held only while the pane kept its size, so showing the edits pane
+  # jumped the pane back to its cursor.
+  test "the wheel's scroll holds when the pane gets shorter", %{dir: dir} do
+    {state, _long} = start(dir, "long.txt")
+    state = repaint(state)
+    state = Enum.reduce(1..10, state, fn _, acc -> send_io(acc, mouse(:wheel, :down, 10, 5)) end)
+    state = repaint(state)
+    assert Panes.current(state.panes).scroll == 30
+
+    # The edits pane shown: 13 text rows. The text stays, the cursor ({0, 0}) out of view above.
+    state = send_io(state, {:alt, ?e}) |> repaint()
+    assert state.edits_shown
+    assert Panes.current(state.panes).scroll == 30
+    assert cursor() == {0, 0}
+
+    state = send_io(state, {:key, :down}) |> repaint()
+    assert Panes.current(state.panes).scroll == 0
+  end
+
   test "a click near the bottom doesn't scroll the text from under the pointer", %{dir: dir} do
     {state, _long} = start(dir, "long.txt")
     state = repaint(state)
@@ -313,7 +332,10 @@ defmodule Geex.Loop.MouseTest do
       assert state.drag == nil
     end
 
-    test "after a split or a resize, a click's scroll gives way and the cursor shows",
+    # BUG-33 (ADR-0039's 2026-12-11 amendment): a pane that gets shorter keeps its text, the
+    # click's scroll with it; a split's new pane is a new view and opens on its cursor. This test
+    # said the opposite for the pane split and the resize until then.
+    test "after a split, the new pane shows its cursor and the pane split keeps its text",
          %{dir: dir} do
       {state, _long} = start(dir, "long.txt")
       state = repaint(state)
@@ -321,16 +343,32 @@ defmodule Geex.Loop.MouseTest do
       assert cursor() == {19, 1}
       assert Panes.current(state.panes).scroll == 0
 
-      # The new half has 9 text rows: line 19 is past them unless the scroll follows.
+      # The new half has 10 text rows: line 19 is past them unless its scroll follows.
       state = send_io(state, {:alt, ?-}) |> repaint()
       %{scroll: scroll} = Panes.current(state.panes)
-      assert scroll > 0 and 19 < scroll + 9
+      assert scroll > 0 and 19 < scroll + 10
+      # The pane split (on top, 9 text rows now) shows lines 0–8: its cursor is out of view.
+      assert %{scroll: 0, cursor: {19, 1}} = Panes.shown(state.panes, 1)
+    end
 
+    test "after a resize, a click's scroll holds until the cursor moves", %{dir: dir} do
+      {state, _long} = start(dir, "long.txt")
+      state = repaint(state)
+
+      # The last text row (row 21) is line 21; held there, the text doesn't move under the pointer.
       state = click(state, 6, 21) |> repaint()
+      assert cursor() == {20, 1}
+
+      # 12 rows: 9 text rows, lines 0–8. The text stays; the cursor is out of view under it.
       {:noreply, state} = Loop.handle_info({:geex_io, {:resize, 12, 100}}, state)
       state = repaint(state)
+      assert Panes.current(state.panes).scroll == 0
+
+      # A key that moves the cursor brings it into view.
+      state = send_io(state, {:key, :up}) |> repaint()
+      assert cursor() == {19, 1}
       %{scroll: scroll} = Panes.current(state.panes)
-      assert elem(cursor(), 0) in scroll..(scroll + 2)
+      assert 19 in scroll..(scroll + 8)
     end
 
     test "after the wheel, a key that edits in place still brings the cursor into view",

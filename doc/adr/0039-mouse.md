@@ -216,6 +216,30 @@ events do:
 - The mouse's width walks take the tab size, so a click on a tab lands on it
   ([ADR-0027](0027-grid-command-addressing.md)'s 2026-11-09 amendment).
 
+## Amendment — 2026-12-11: a pane that gets shorter keeps its text (BUG-33)
+
+The maintainer, coding in two panes side by side, found that showing the edits pane pushed one
+pane's text up and left the other's. Each pane's view followed its cursor on every frame
+(`scroll_for/4`, with a scroll-off margin of 3), so a pane whose cursor rode its bottom margin
+was pushed by the edits pane's height and the others weren't; and §3's hold was kept only while
+the pane kept its size, so a pane the wheel had scrolled jumped back to its cursor. Of three rules
+offered (the text stays and a covered cursor moves into view; the text stays and a covered cursor
+stays out of view until it moves; every pane moves together), the maintainer chose the second:
+
+- **A pane that changes size keeps its scroll**, whatever made it change: the edits pane or the
+  output band shown or dragged, a split, a divider dragged, the tree shown, the terminal resized.
+  Its cursor stays where it is, out of view if the pane no longer shows it, and the pane follows
+  it again when it moves, or when a key acts on the text (`source_key/2` drops the hold, as for
+  the mouse).
+- **§3's hold no longer needs the pane's size**: the scroll the wheel or a click left holds while
+  the cursor stays where it was, through any resize. This reverses a review fix of §3 ("after a
+  split or a resize, a click's scroll gives way and the cursor shows").
+- **A split's new pane is a new view**: its copy of the tab holds nothing and was never drawn, so
+  it opens on its cursor. The pane split keeps its text.
+- Each tab records the cursor and the pane's size it was last drawn at (`drawn`,
+  `Geex.Loop.Panes`). A frame that finds the size changed and the cursor where it was holds the
+  scroll as the mouse does (`hold`), so the next frames keep it too.
+
 ## See
 
 - `lib/geex/terminal_io.ex` (`set_mouse/1`, `copy/1`, `osc52/1`), `lib/geex/input/parser.ex`,
