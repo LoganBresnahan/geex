@@ -204,6 +204,15 @@ defmodule Geex.Tree.Watcher do
     ErlangError -> paths
   end
 
+  # Nothing to watch, the root not there (a file opened in a folder that doesn't exist yet): no
+  # worker, as `inotifywait` given no folder only complains and exits (BUG-30). The next read
+  # starts one if the root has come since.
+  defp restart(state, []) do
+    if state.worker, do: Process.exit(state.worker, :shutdown)
+    Logger.debug("geex tree: #{state.root} isn't there; nothing to watch")
+    %{state | worker: nil, dirs: nil}
+  end
+
   # Start the new worker, then stop the old one, so no event falls between them.
   defp restart(state, dirs) do
     old = state.worker

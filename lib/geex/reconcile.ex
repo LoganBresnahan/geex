@@ -422,10 +422,19 @@ defmodule Geex.Reconcile do
   def handle_cast({:watch, path}, state) do
     dir = Path.dirname(path)
 
-    if MapSet.member?(state.watched, dir) do
-      {:noreply, state}
-    else
-      {:noreply, start_watcher(dir, state)}
+    cond do
+      MapSet.member?(state.watched, dir) ->
+        {:noreply, state}
+
+      # A file opened in a folder that isn't there (yet): `inotifywait` would only complain
+      # and exit, leaving a dead watch (BUG-30, BUG-34). Left out, the folder is watched by
+      # the next open of a file there.
+      not Geex.Disk.dir?(dir) ->
+        Logger.debug("geex reconcile: #{dir} isn't there; not watched")
+        {:noreply, state}
+
+      true ->
+        {:noreply, start_watcher(dir, state)}
     end
   end
 

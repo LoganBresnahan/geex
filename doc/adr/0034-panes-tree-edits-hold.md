@@ -554,3 +554,35 @@ with the maintainer:
   a linked file the tree shows included; `git grep` doesn't follow links); a linked folder isn't
   watched (a change made inside it from outside geex shows at the next reload or reopen); the
   watcher never follows a link either, so a link back up can't loop there.
+
+## Amendment — 2026-12-11: the watches keep off the terminal, and watch only folders that are there (BUG-30)
+
+The maintainer, 2026-12-08: opening a file in a folder that doesn't exist put `inotifywait`'s
+"No files specified to watch!" and "Couldn't watch …" on the screen, under the renderer, and the
+bottom of the screen stayed scrambled. Each watch is an `inotifywait` run by the `file_system`
+library as `/bin/sh -c "<executable_file> \"$0\" \"$@\" & PID=$!; read a; kill -KILL $PID"`, with
+no redirection, so what the program or its shell writes to stderr goes to the terminal; and both
+watchers started a watch on a folder that wasn't there.
+
+- **A watch's stderr goes to the log.** In the terminal UI, `Geex.redirect_logs_to_file/0` sets
+  the library's `executable_file` to `exec 2>>'LOG'; 'INOTIFYWAIT'` (`Geex.inotifywait_command/2`):
+  the shell's stderr goes to the log, so `inotifywait`'s complaints go there, and so does the
+  shell's own `kill: No such process` when a watch ends after `inotifywait` has exited. `$!` is
+  still `inotifywait`'s pid, so the library's kill still reaches it. This leans on how
+  `file_system` 1.1.1 runs the program (the path is put into the shell's command unquoted); the
+  `:inotify` tests (`test/geex/inotifywait_test.exs`, run by CI) fail if a new version runs it
+  another way. Without `inotifywait` nothing is set, and a watch is declined as before.
+  `FILESYSTEM_FSINOTIFY_EXECUTABLE_FILE`, if the user sets it, still wins (the library reads it
+  first).
+- **No watch on a folder that isn't there.** The tree's watcher starts no worker when the root is
+  missing, and stops the one it had; the next read starts one once the root exists.
+  `Geex.Reconcile` skips an open file's folder that isn't there, so the next open of a file there
+  watches it.
+- **Found on the way (BUG-34):** §5's "a worker that stops (a directory gone before `inotifywait`
+  started) asks for a read" doesn't happen. When `inotifywait` exits on its own, the library's
+  shell is still waiting on its stdin, so no exit reaches the worker and nothing tells the
+  watcher: that watch is dead until it is replaced. The skips above remove its common cause (a
+  folder missing at the start); a folder removed in the moment before the watch starts and the
+  kernel's limits on inotify remain.
+- macOS's watcher (`mac_listener`) writes to stderr only on macOS versions geex doesn't run on,
+  so it is left as it is.

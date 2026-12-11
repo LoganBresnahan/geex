@@ -7,6 +7,34 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
+## BUG-34 — A file watch whose `inotifywait` exits at start is dead, and nothing says so
+
+- **Status:** open. Found 2026-12-11 while fixing BUG-30. Pre-existing (the `file_system`
+  library's behaviour since geex has used it). BUG-30's fix removed its common cause.
+- **Symptom:** none on screen. A watch that couldn't start sees no change, so a file made in the
+  tree's folders doesn't show until `Alt+T`, and an outside write to an open file isn't noticed,
+  for the rest of the session. The log says nothing about it.
+- **Cause (verified):** the library runs each watch as
+  `/bin/sh -c "inotifywait … & PID=$!; read a; kill -KILL $PID"`. When `inotifywait` exits on its
+  own (a folder that isn't there when it starts, the kernel's limit on inotify watches or
+  instances), the shell is still waiting in `read` on the port's stdin, which only the VM
+  closes. The port stays open, so no `exit_status` reaches the backend and no `:stop` reaches
+  the worker's subscribers. Probe (2026-12-11, `file_system` 1.1.1, dash): a worker started on a
+  missing folder had its shell alive and its `inotifywait` a zombie after 1.5 s, worker and
+  backend alive, and no `:stop` after 2.5 s. So `Geex.Tree.Watcher`'s `:stop` handler (ask for a
+  read, retry twice; ADR-0034 §5) and `Geex.Reconcile`'s (drop the watch so the next open
+  watches again) never run for it: before BUG-30's fix, a file opened in a missing folder left
+  Reconcile holding a dead watch on that folder, so creating the folder never brought a watch.
+- **Remaining triggers:** a folder removed in the moment between the watcher's check and
+  `inotifywait`'s start; the inotify limits (`fs.inotify.max_user_watches`,
+  `max_user_instances`, 128 by default, shared by every program the user runs).
+- **Recommended fix:** a backend of geex's own (`FileSystem.Backend`, passed as `backend:`), whose
+  shell exits when `inotifywait` does, so the port's exit reaches the watchers' existing `:stop`
+  handlers; or the same change proposed to `file_system`. A test: a watch on a folder removed
+  before the start sends `:stop`.
+
+---
+
 ## BUG-33 — Showing the edits pane moves some file panes' text and not others  ✅ FIXED (2026-12-11)
 
 - **Status:** fixed 2026-12-11, the same day, by the rule the maintainer chose (rule 2 below):
@@ -60,7 +88,14 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
   highlighter, so most likely one of its three clock bounds. Those bounds failed before, in
   geex-verifier's loaded runs of 2026-11-23: typing at 188 and 199 ms at a load of about 35 on 8
   cores, and at 157 and 167 ms under 8 CPU burners (testing.md, that day's clickable-output
-  entries).
+  entries). Seen again 2026-12-11 at 16:14, in the first full run of BUG-30's gates, this time
+  with its message: `typing: 179.945 ms (bound 150 ms)`. The two full runs after it failed it too
+  (typing 201.6 and 181.1 ms), each run taking 84–91 s against the day's usual 58–61 s. Run
+  alone, the test failed twice in 6.0 s (typing 208.7 and 189.7 ms); with BUG-30's changes
+  stashed it passed twice in 2.2 s, and with them back it passed three times in 2.2–2.5 s, then
+  two full runs passed in 60 s. The same code was slow and then fast minutes apart (16:14–16:22):
+  the machine was slow for a while, which WSL's load average (1.3–1.6) doesn't show, as it doesn't
+  count the host's own work; CPU pressure's 300 s average was 3.6%, then falling.
 - **Symptom:** `ms < @bound_ms` (150) fails for a repaint, a key or typing.
 - **Cause (seen under load 2026-11-23; inferred for 2026-12-11):** each bound times the least of
   five runs by the wall clock, which counts waiting for a scheduler as well as work (BUG-31's
@@ -114,9 +149,12 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
-## BUG-30 — `inotifywait`'s errors are written to the terminal, under the renderer, and scramble the screen
+## BUG-30 — `inotifywait`'s errors are written to the terminal, under the renderer, and scramble the screen  ✅ FIXED (2026-12-11)
 
-- **Status:** open. Seen 2026-12-08 by the maintainer, opening a file whose folder doesn't exist
+- **Status:** fixed 2026-12-11, both parts (ADR-0034's 2026-12-11 amendment; verification in
+  testing.md). The fix found a third message on the same path, the library shell's own
+  `kill: No such process` when a watch ends after `inotifywait` has exited, and a watch that dies
+  unreported (BUG-34). Seen 2026-12-08 by the maintainer, opening a file whose folder doesn't exist
   (`Geex.run("some/file.ts")` from `~/geex`, so `/home/oof/geex/some/file.ts`). Predates
   `typescript-backgrounds`: reproduced the same day with the installed 0.8.0
   (`geex <scratch>/nodir/file.ts`, scratch XDG dirs, tmux): both messages below landed on the
@@ -140,13 +178,15 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 - **Other triggers (not reproduced):** any message `inotifywait` writes does the same, e.g.
   "upper limit on inotify watches reached" on a large tree, or a watched folder removed before
   the watch starts (Tree.Watcher's `:stop` handler already expects that case and retries).
-- **Recommended fix:** both parts. (a) Keep `inotifywait`'s stderr off the terminal: point
-  `config :file_system, :fs_inotify, executable_file:` at a small geex wrapper that runs
-  `inotifywait "$@"` with stderr to geex's log, set at run time so a release finds its own copy.
-  That keeps any future message from reaching the screen. (b) Don't start a watch on a missing
-  folder: Tree.Watcher starts no worker for `[]`, and Reconcile skips a folder that isn't there
-  (one debug line). Add a test that starts each watcher on a missing folder and checks that no
-  worker starts.
+- **Fix:** (a) in the terminal UI, `Geex.redirect_logs_to_file/0` sets
+  `config :file_system, :fs_inotify, executable_file:` to `exec 2>>'LOG'; 'INOTIFYWAIT'`
+  (`Geex.inotifywait_command/2`). The library puts that into its `sh -c` command, so the shell's
+  stderr, and its children's, goes to the log: `inotifywait`'s complaints and the shell's own
+  `kill` message. `$!` is still `inotifywait`, so the library's kill still reaches it. That is
+  smaller than the wrapper script first recommended, and a wrapper couldn't have caught the
+  shell's own message. (b) `Geex.Tree.Watcher` starts no worker when there's nothing to watch,
+  and stops the one it had; `Geex.Reconcile` skips an open file's folder that isn't there (a
+  debug line each).
 - **Ruled out:** the TypeScript background branch (the same on 0.8.0, and the branch touches
   no watcher); the renderer (it draws what it intends; the outside bytes are what it can't see).
 

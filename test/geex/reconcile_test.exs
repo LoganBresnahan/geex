@@ -578,6 +578,41 @@ defmodule Geex.ReconcileTest do
       assert log =~ "cannot watch"
     end
 
+    # BUG-30: `inotifywait` given a folder that isn't there only complains, on the terminal, and
+    # stops. Skipped, the folder is watched by the next open of a file there once it exists.
+    test "watch/2 starts no watcher for a folder that isn't there, until it is" do
+      test_pid = self()
+
+      recon =
+        start_supervised!(
+          {Reconcile,
+           name: :"recon_#{System.unique_integer([:positive])}",
+           start_watcher: fn dir ->
+             send(test_pid, {:started, dir})
+             :ignore
+           end}
+        )
+
+      later = Path.join(System.tmp_dir!(), "geex_recon_later_#{Geex.Fixtures.uniq()}")
+      on_exit(fn -> File.rm_rf(later) end)
+      path = Path.join(later, "new.txt")
+
+      log =
+        capture_log(fn ->
+          assert Reconcile.watch(recon, path) == :ok
+          :sys.get_state(recon)
+        end)
+
+      refute_received {:started, _}
+      assert :sys.get_state(recon).watched == MapSet.new()
+      refute log =~ "cannot watch"
+
+      File.mkdir_p!(later)
+      assert Reconcile.watch(recon, path) == :ok
+      :sys.get_state(recon)
+      assert_received {:started, ^later}
+    end
+
     test "watch/2 records the directory once when the backend starts" do
       test_pid = self()
 

@@ -111,6 +111,28 @@ defmodule Geex.Tree.WatcherTest do
     refute_receive {:geex_tree_changed, _}, 60
   end
 
+  # BUG-30: `inotifywait` given no folder only complains, on the terminal, and stops.
+  test "a root that isn't there starts no watch until it is; one that goes stops its watch",
+       %{root: root} do
+    w = start(start_worker: stub(self()))
+    later = Path.join(root, "later")
+
+    Watcher.watch(w, later, ["."], self())
+    assert %{worker: nil} = :sys.get_state(w)
+    refute_received {:started, _, _}
+
+    File.mkdir_p!(later)
+    Watcher.watch(w, later, ["."], self())
+    assert_receive {:started, worker, [^later]}
+
+    File.rmdir!(later)
+    ref = Process.monitor(worker)
+    Watcher.watch(w, later, ["."], self())
+    assert_receive {:DOWN, ^ref, :process, ^worker, :shutdown}
+    assert %{worker: nil} = :sys.get_state(w)
+    refute_received {:started, _, _}
+  end
+
   test "without a backend it says so once and stays up", %{root: root} do
     w = start(start_worker: fn _dirs -> :ignore end)
     Watcher.watch(w, root, ["."], self())

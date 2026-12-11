@@ -1015,16 +1015,18 @@ is **FIXED** (2026-11-23, with item 24: the result lines are resolved off the lo
 (under load, stopping a `!` can KILL it before its TERM lands; seen in a test) and BUG-28 (keys
 typed during a stall arrive together; Esc then a letter reads as Alt+letter) are **open**.
 BUG-16 and BUG-18 to BUG-26, fixed since the 0.7.0 tag, are released in 0.8.0. BUG-29 (`Alt+Y`'s
-descriptions cut at 100 columns: four in General, most in Commands, widened 2026-12-11) and
-BUG-30 (`inotifywait`'s errors written to the terminal, scrambling the screen) are **open**,
-filed 2026-12-07 and 2026-12-08. BUG-31 (a test timing a long line's insert by the wall clock
+descriptions cut at 100 columns: four in General, most in Commands, widened 2026-12-11) is
+**open**, filed 2026-12-07. BUG-30 (`inotifywait`'s errors written to the terminal, scrambling the
+screen; filed 2026-12-08) is **FIXED** (2026-12-11: a watch's stderr goes to the log, and no watch
+starts on a folder that isn't there; ADR-0034's amendment). BUG-31 (a test timing a long line's insert by the wall clock
 failed CI under load, on a commit that only changed an image) is **FIXED** (2026-12-11: it counts
 the insert's reductions; ADR-0057 makes that the rule). BUG-32 (`frame_cost_test.exs`'s 150 ms
 clock bounds trip when the machine is busy) is **open**, filed 2026-12-11. BUG-33 (showing the
 edits pane moved some file panes' text and not others) is **FIXED** (2026-12-11, the maintainer's
 rule: a pane that changes size keeps its text until its cursor moves; ADR-0039's amendment).
-BUG-28 is **parked** (2026-12-11, the maintainer's word): its fix needs a keyboard protocol that
-tells Esc from Alt.
+BUG-34 (a file watch whose `inotifywait` exits at start is dead, and nothing says so; found fixing
+BUG-30) is **open**, filed 2026-12-11. BUG-28 is **parked** (2026-12-11, the maintainer's word; no
+fix is certain, the one candidate being a keyboard protocol that tells Esc from Alt).
 
 ---
 

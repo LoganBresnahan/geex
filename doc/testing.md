@@ -8090,3 +8090,49 @@ process and the others (BUG-32).
 tree, each a change in a pane's size through the same frame rule (`held?/3` doesn't know the
 cause), not driven one by one; the grid ruler (it shortens the text area inside a pane of the
 same size, so it still follows the cursor, as before).
+
+### 2026-12-11 — BUG-30: a file watch's stderr goes to the log; no watch on a folder that isn't there (ADR-0034)
+
+- **The fix:** in the terminal UI `Geex.redirect_logs_to_file/0` sets `file_system`'s
+  `executable_file` to `exec 2>>'LOG'; 'INOTIFYWAIT'` (`Geex.inotifywait_command/2`), which the
+  library puts into its `sh -c`, so the shell's stderr and `inotifywait`'s go to the log;
+  `Geex.Tree.Watcher` starts no worker when there's nothing to watch (and stops the one it had);
+  `Geex.Reconcile` skips an open file's folder that isn't there. ADR-0034's 2026-12-11 amendment.
+- **Found on the way:** a third message on the same path, the library shell's own
+  `kill: No such process` (seen in a probe: a watch on a missing folder, then the VM stopping),
+  which the redirect covers; and a watch whose `inotifywait` exits at start is never reported to
+  its watcher (probe: the shell alive, `inotifywait` a zombie, worker and backend alive, no
+  `:stop` after 2.5 s), filed as BUG-34. A stopped worker does take its backend, shell and
+  `inotifywait` with it (probe: `Process.exit(worker, :shutdown)` and `GenServer.stop/1` each left
+  no process).
+- **Tests:** `test/geex/inotifywait_test.exs` (new): the command's quoting (a space and a quote in
+  the log's path); with real `inotifywait` (`:inotify`), the complaint about a missing folder lands
+  in the log, and a watch through the command reports a change, has both its shell's and
+  `inotifywait`'s fd 2 on the log (`/proc/PID/fd/2`), and leaves no process once its worker
+  stops. `tree/watcher_test.exs`: a missing root starts no worker, one made later does, and a
+  root that goes stops its worker. `reconcile_test.exs`: a missing folder starts no watcher and
+  logs no "cannot watch", and once made it is watched.
+- **Mutation:** no redirect: all three new tests fail; the redirect on `inotifywait` only (not its
+  shell): the fd test fails; Tree.Watcher's empty case removed: its test fails; Reconcile's check
+  removed: its test fails. Each put back and compared byte for byte.
+- **Dogfood** (tmux 100×30, scratch `XDG_STATE_HOME`): the report's case, `Geex.run` on
+  `<scratch>/nodir/file.ts`, drew no message, started no watch for `nodir` (only the installed
+  packages' watch ran), and logged the two skips at debug. With a stand-in `inotifywait` first on
+  `PATH` (a line on stderr at each start; exits at once for a folder named `doomed`) and a file
+  in `proj/doomed/`: none of its five lines reached the screen, all five were in the log; on
+  quitting, the two failed watches' shells wrote `kill: No such process` to the log, the pane
+  after the exit held only the launcher's marker, and no watch process was left. Control, the
+  same with `FILESYSTEM_FSINOTIFY_EXECUTABLE_FILE` set (the library reads it first, so geex's
+  setting is skipped): the stand-in's lines landed in the frame and the renderer cut through them
+  (BUG-30 as reported). No error or crash line in the log over the three runs.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: three
+  runs failed only `frame_cost_test.exs` on its 150 ms clock bound (BUG-32; typing 180, 202, 181
+  ms) while the machine was slow for a while; the test alone failed in 6.0 s, passed in 2.2 s with
+  this change stashed, and passed three times in 2.2–2.5 s with it back. Then 1947 tests + 68
+  properties + 230 doctests, 0 failures, twice (59.9 s, 60.7 s).
+
+**Not checked:** the inotify limits (`max_user_watches`, `max_user_instances`), whose messages
+take the same path as the stand-in's; a folder removed between the watcher's check and the
+watch's start (BUG-34); the release (`rel/smoke.sh` counts `inotifywait` by program name and
+checks a SIGKILLed geex leaves none, and the command doesn't change either; not run, as no
+release was built); macOS, whose watcher isn't changed.
