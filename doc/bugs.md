@@ -7,6 +7,41 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
+## BUG-31 — Flaky: a timing check on a long line's insert failed CI on a commit that only changed an image  ✅ FIXED (2026-12-11)
+
+- **Status:** **FIXED** 2026-12-11: the check counts the insert's reductions, not its wall-clock
+  time. Was open from 2026-11-19, when CI first failed it on `9d4e496`, unrecorded; again on
+  2026-12-08 on `e9d02d8` (the README's new logo, no code), while `50e4757`, the same code, had
+  passed minutes before. Found 2026-12-11 by `/orient`: the session that pushed `e9d02d8` ended
+  while that CI run was still going, so main stayed red for three days. Test only: the check
+  came with `9c718bd` (2026-11-12).
+- **Symptom:** `test/geex/buffer/doc_split_test.exs`, "a long ASCII line is cut by its bytes: an
+  insert near its end is fast", failed on GitHub's runner, both times `20 ms` against
+  `assert ms < 20`, the least of three runs (seeds 8015 and 171835, `max_cases: 8`). Here the
+  insert takes about 1 ms.
+- **Verified cause (reproduced):** the check timed the insert by the wall clock, which counts the
+  time the test process waits for a scheduler as well as the work it does. The insert is about
+  8,000 reductions: a native scan of the 2.1 MB line for a byte that isn't ASCII
+  (`Geex.Ascii.prefix?/2`) and one copy. On one scheduler
+  (`ERL_FLAGS="+S 1:1"`) with busy processes beside it, the old measure went from 1 ms idle to
+  65 ms with 20 busy processes and 342 ms with 100, while the insert's reductions stayed at about
+  7,980. On CI, the suite's other async cases are those processes.
+- **Fix:** the test counts the insert's reductions (`Process.info(self(), :reductions)` before and
+  after) and holds them under 500,000. The byte cut costs about 8,000 (OTP 28), walking the line
+  with `String.split_at/2` about 6.3 million, an Elixir loop over its bytes at least one a byte.
+  With the cut forced onto the walk (a mutation, reverted), the test fails at 7,002,145.
+- **Not changed:** twelve other test files hold wall-clock checks (`:timer.tc`), and any whose
+  bound is tight against its work can fail the same way under load. They have: of the nine
+  failed CI runs since CI began (2026-10-19, 117 runs), four were wall-clock checks: this one
+  twice, `long_lines_test.exs` with `long_line_loop_test.exs` on 2026-11-12 (`Alt+\`, 112 ms and
+  62 ms; the bound raised to 250 in `8864273`), and `invalid_bytes_test.exs` on 2026-11-13
+  (313 ms against 300; made relative in `30bccc8`). The nearest twins: `invalid_bytes_test.exs`
+  times a `Doc.insert` on a 2 MB line against 20 ms too, and `long_lines_test.exs`'s `fast/2`
+  times BUG-12's 2 MB-line operations the same way (the least of three, bound 50 ms, 250 for the
+  bracket match).
+
+---
+
 ## BUG-30 — `inotifywait`'s errors are written to the terminal, under the renderer, and scramble the screen
 
 - **Status:** open. Seen 2026-12-08 by the maintainer, opening a file whose folder doesn't exist
@@ -45,19 +80,26 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
-## BUG-29 — At 100 columns, four of `Alt+Y` General's descriptions are cut short
+## BUG-29 — At 100 columns, `Alt+Y`'s descriptions are cut short: four in General, most in Commands
 
 - **Status:** open. Found 2026-12-07 by ts-verifier's check of ADR-0056 (the TypeScript row's
   description was cut in the live check; shortened there, it fits). Predates that branch.
+  Widened 2026-12-11 to the Commands tab (deferred in `50e4757`'s message, filed nowhere).
 - **Symptom:** in a 100-column terminal, the descriptions of "Tab size" (76 columns), "Indent
   with" (65), "Trim whitespace" (73) and "Alt+Shift+Q" (78) end mid-word; the rest fit.
+- **Also the Commands tab (2026-12-11, drawn with `Settings.draw/5`):** with the whole list
+  shown, its name column is 29 wide and its keys column 20, so each description starts at column
+  54 with 46 columns left, and 53 of its 86 rows end mid-word ("Move up a line; in a list, up a
+  row; in the co"). A search sizes the columns to the rows it leaves: "revert" leaves 60
+  columns, and 7 of its 8 rows are still cut.
 - **Cause (verified in `Geex.Loop.Settings.draw/5` and `column_widths/2`):** each column is as
   wide as its widest cell, so the label column is 17 ("Compiled grammars") and the value column
   15 ("follow the file"); with the row's one-column inset and the two-space separators, every
   description starts at column 37. The line is clipped at `w - 1`, which leaves a description 63
   columns at 100: the four above are longer.
-- **Recommended fix:** shorten those four descriptions to 63 columns or fewer (cheapest), or
-  wrap or cut the description column with "…" where it doesn't fit. Not on
+- **Recommended fix:** shorten those four descriptions to 63 columns or fewer (cheapest, but
+  General only: the Commands tab would need 53 descriptions cut to 46 columns), or wrap or cut
+  the description column with "…" where it doesn't fit (both tabs). Not on
   `typescript-backgrounds`.
 - **Ruled out:** the scratch paths of a dogfood run: the path rows are cut to fit (`left_cut`) and
   don't widen the value column.

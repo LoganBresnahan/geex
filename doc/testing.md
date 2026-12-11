@@ -7979,3 +7979,32 @@ the same purple).
 
 **Not checked:** GitHub's rendering of the README before the push; the macOS notes on a Mac; the
 new text live in a running geex (it was drawn through `Settings.draw/5`, not through the TUI).
+
+### 2026-12-11 — BUG-31: the long line's insert check counts reductions, not wall-clock time; BUG-29 widened to the Commands tab
+
+- **CI was red on main from 2026-12-08:** `e9d02d8` (the README's new logo, no code) failed
+  `doc_split_test.exs`'s "a long ASCII line is cut by its bytes: an insert near its end is fast",
+  20 ms against `assert ms < 20` on GitHub's runner (seed 171835); `50e4757`, the same code, had
+  passed. `/orient` found it three days later (BUG-31). It had failed the same way on 2026-11-19
+  (`9d4e496`, seed 8015), unrecorded. Of CI's nine failed runs since it began (2026-10-19, 117
+  runs), four were wall-clock checks: this one twice, `long_lines_test.exs` with
+  `long_line_loop_test.exs` (2026-11-12) and `invalid_bytes_test.exs` (2026-11-13), the last two
+  loosened right after (`8864273`, `30bccc8`).
+- **Cause, reproduced:** the check timed the insert by the wall clock, which counts waiting for a
+  scheduler. On one scheduler (`ERL_FLAGS="+S 1:1"`) with busy processes beside it, the old
+  measure went from 1 ms to 65 ms with 20 busy processes and 342 ms with 100, while the insert's
+  reductions stayed at about 7,980.
+- **Fix:** the test counts the insert's reductions and holds them under 500,000 (the byte cut about
+  8,000; a walk with `String.split_at/2` about 6.3 million). It passes alone, on one scheduler,
+  and in the full suite. Mutation: with `split_col/2` forced onto the walk it fails at 7,002,145
+  reductions; reverted, `git diff lib/` empty.
+- **BUG-29 widened to the Commands tab**, drawn with `Settings.draw/5` at 100 columns: with the
+  whole list, descriptions start at column 54 with 46 columns left, and 53 of 86 rows end
+  mid-word; a search for "revert" leaves 60 columns and 7 of its 8 rows cut. The HTML `<img>` that
+  `099cfe4` deferred needs no entry: ADR-0043's table draws raw HTML as written.
+- `mix compile --warnings-as-errors` clean; `mix test` 1939 tests + 68 properties + 230 doctests,
+  0 failures, twice.
+
+**Not checked:** the fix on GitHub's runner (CI runs it after a push). The wall-clock checks in
+twelve other test files are unchanged; the nearest are `invalid_bytes_test.exs`'s `Doc.insert`
+against 20 ms and `long_lines_test.exs`'s `fast/2` (BUG-31).

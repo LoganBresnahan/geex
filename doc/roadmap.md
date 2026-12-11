@@ -1014,9 +1014,12 @@ search's results can stat every result line in the key loop; found 2026-11-23 re
 is **FIXED** (2026-11-23, with item 24: the result lines are resolved off the loop). BUG-27
 (under load, stopping a `!` can KILL it before its TERM lands; seen in a test) and BUG-28 (keys
 typed during a stall arrive together; Esc then a letter reads as Alt+letter) are **open**.
-BUG-16 and BUG-18 to BUG-26, fixed since the 0.7.0 tag, are released in 0.8.0. BUG-29 (four of
-`Alt+Y` General's descriptions cut at 100 columns) and BUG-30 (`inotifywait`'s errors written to
-the terminal, scrambling the screen) are **open**, filed 2026-12-07 and 2026-12-08.
+BUG-16 and BUG-18 to BUG-26, fixed since the 0.7.0 tag, are released in 0.8.0. BUG-29 (`Alt+Y`'s
+descriptions cut at 100 columns: four in General, most in Commands, widened 2026-12-11) and
+BUG-30 (`inotifywait`'s errors written to the terminal, scrambling the screen) are **open**,
+filed 2026-12-07 and 2026-12-08. BUG-31 (a test timing a long line's insert by the wall clock
+failed CI under load, on a commit that only changed an image) is **FIXED** (2026-12-11: it counts
+the insert's reductions).
 
 ---
 
