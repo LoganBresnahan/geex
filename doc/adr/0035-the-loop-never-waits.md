@@ -446,3 +446,21 @@ save and the buffer's own save answering `:not_regular`, the edit kept),
 `test/support/fifo.ex` (a FIFO, and the writer that ends a read left waiting on it).
 
 **See** `lib/geex/disk.ex`, [bugs.md](../bugs.md) BUG-22 and BUG-23.
+
+## Amendment (2026-12-11): the frame guard counts work; a typed character's frame waits on the file (BUG-32, BUG-35)
+
+**The guard counts work.** The 2026-10-18 amendment's guard timed each frame against 150 ms; it
+tripped whenever the machine was slow (BUG-32), and never saw two regressions: every span taken
+from the highlighter, and a look-up widened by a long declaration. `frame_cost_test.exs` now
+counts reductions ([ADR-0057](0057-time-count-work-not-the-clock.md)'s 2026-12-11 amendment): the
+loop's own work, the highlighter's look-up, and what a typed character's frame waits for. Its
+Elixir file is loop.ex copied to 900 KB and cut at a line end, so its size stays put as loop.ex
+grows (the guard's "~420 KB" had become 943 KB).
+
+**Measured on the way:** a frame's own work is two thirds bookkeeping over the file's lines
+(`max_line_width/2` lists and sorts every line's length each frame: 0.7 million of 1.2 million
+reductions on that file), left by this ADR as cheap. And a typed character's frame waits on work
+that grows with the file, against the rule: the reactor shifts every span (`Span.shift_all/2`) and
+the frame's `render/3` sorts a new index for the shifted overlay (`SpanIndex.build/1`), about 4
+million reductions on that file; the buffer's insert costs about half a reduction per byte of the
+file. Filed as BUG-35; the guard's typing bound is a ratchet until it is fixed.

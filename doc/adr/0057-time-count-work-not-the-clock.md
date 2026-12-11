@@ -113,3 +113,26 @@ six sleeps that stand in for an event, move to §1–§4 when a change touches t
 
 - [bugs.md](../bugs.md) BUG-31; [testing.md](../testing.md), the 2026-12-11 entries.
 - captAInHook's `CLAUDE.md` (invariant 2) and `doc/platform.md` § Wall-clock steps.
+
+## Amendment — 2026-12-11, later the same day: a call's work counted in the process that did it (BUG-32)
+
+`frame_cost_test.exs` moved off the clock, first as §2 said. Measuring how a frame's work splits
+between processes, BUG-32's open question, showed that most of what its 150 ms bound guarded can
+be counted:
+
+- **The loop's own work** is the test process's: `Geex.Cost.reductions/1`.
+- **A call's work in another process is counted in that process.** `Geex.Cost.reductions/2`
+  reads each named process's reductions around the call. That is the call's cost only when the
+  process does nothing else meanwhile, so the test takes the least of several runs. It doesn't
+  reach a NIF's own work or an outside program's: those are still checked by what they did, or on
+  the clock with room (§2).
+- The frame test counts the loop's work, the highlighter's look-up for a repaint and a Down, and
+  what a typed character's frame waits for in the highlighter and the buffer; the test gives each
+  number, measured, and the regression each bound catches. Two of those regressions never reached
+  the clock bound: every span taken from the highlighter (4.8 million reductions against 1.2
+  million, 105 ms against 150) and a look-up widened by a long declaration (90,000 against 1,000,
+  13 ms). Under 24 CPU burners (load 32 on 8 cores) the old test failed both its cases in three
+  runs of three, and the new one passed every time.
+- What a typed character's frame waits for grows with the file (BUG-35). Its bound is a ratchet,
+  set at about 2.7 times today's count, until that is fixed.
+- Ten test files still hold a clock check (§7).

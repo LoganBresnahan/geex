@@ -6,9 +6,10 @@ defmodule Geex.Cost do
   whenever the machine is busy (BUG-31: a 1 ms insert read 20 ms on CI). Reductions count only
   the work, and give the same answer under any load.
 
-  They count this process's work only: what a call hands to another process, a NIF or an outside
-  program isn't in them. Check that by what it did, or on the clock with room to spare
-  (ADR-0057 §2). Reductions are OTP's own accounting and can shift between releases, so a bound
+  `reductions/1` counts this process's work only. What a call hands to another process is
+  counted there by `reductions/2`, for a process that does nothing else meanwhile; a NIF's or an
+  outside program's work isn't in any count. Check that by what it did, or on the clock with
+  room to spare (ADR-0057 §2 and its amendment). Reductions are OTP's own accounting and can shift between releases, so a bound
   sits far from both the measured cost and the regression's, each noted beside it.
   """
 
@@ -19,5 +20,25 @@ defmodule Geex.Cost do
     result = fun.()
     {:reductions, after_call} = Process.info(self(), :reductions)
     {after_call - before, result}
+  end
+
+  @doc """
+  The reductions `fun` costs this process and each of `others` while it runs, and what it
+  returned: `{mine, theirs, result}`, `theirs` in the order of `others`. Another process's count
+  is all the work it did meanwhile, so it is a call's cost there only when that process does
+  nothing else (ADR-0057 §2's 2026-12-11 amendment).
+  """
+  @spec reductions((-> result), [pid()]) :: {non_neg_integer(), [non_neg_integer()], result}
+        when result: term()
+  def reductions(fun, others) when is_function(fun, 0) and is_list(others) do
+    before = Enum.map(others, &count/1)
+    {mine, result} = reductions(fun)
+    theirs = others |> Enum.map(&count/1) |> Enum.zip_with(before, &(&1 - &2))
+    {mine, theirs, result}
+  end
+
+  defp count(pid) do
+    {:reductions, n} = Process.info(pid, :reductions)
+    n
   end
 end

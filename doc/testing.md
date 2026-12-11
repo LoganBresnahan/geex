@@ -50,8 +50,10 @@ four were clock checks that read the waiting as cost. So:
 
 - **A cost check counts work.** For work in the test's own process, `Geex.Cost.reductions/1`,
   with the bound far from both the measured cost and the regression's, each noted beside it.
-- **Work elsewhere** (another process, a NIF, a program) is checked by what it did (rows painted,
-  calls made), or on the clock with room many times the work, in a sync module.
+- **Work elsewhere:** another process's is counted there, `Geex.Cost.reductions/2` around the
+  call, the least of several runs (`frame_cost_test.exs`); a NIF's or a program's is checked by
+  what it did (rows painted, calls made), or on the clock with room many times the work, in a
+  sync module.
 - **Wait for the event:** `assert_receive` (1 s here) or a condition polled to a deadline;
   `refute_receive` for "nothing came"; never a fixed `Process.sleep`.
 - **Drive geex's timers:** shrink a duration through config (reconcile's quiet period is 0 under
@@ -8136,3 +8138,39 @@ take the same path as the stand-in's; a folder removed between the watcher's che
 watch's start (BUG-34); the release (`rel/smoke.sh` counts `inotifywait` by program name and
 checks a SIGKILLed geex leaves none, and the command doesn't change either; not run, as no
 release was built); macOS, whose watcher isn't changed.
+
+### 2026-12-11 — BUG-32: `frame_cost_test.exs` counts reductions; BUG-35 found (ADR-0057, ADR-0035)
+
+- **The split, measured** (a temporary probe, deleted: each process's reductions around the call,
+  on the test's files, the machine idle): a repaint, a Down and a typed character each cost the
+  loop 1.1–1.2 million reductions on the 943 KB Elixir file (0.72–0.76 million on the 444 KB
+  TypeScript one); the frame waits for the highlighter's look-up (1,000–1,800) and the buffer
+  (20,000–90,000); a typed character's frame also waits for 4.15–4.28 million in the highlighter
+  (2.46–2.55 million on TypeScript) and 450,000 in the buffer (186,000), where `SpanIndex.build/1`
+  of 185,040 spans alone costs 2.67 million. Two thirds of the loop's work is bookkeeping over
+  the lines: `max_line_width/2` 691,000, `Paint.visible_lines/3` 72,000 (on the 900 KB input).
+  Filed: BUG-35.
+- **The regressions, brought back one at a time** (the least of five, the new test's own
+  counts): the paint walking every grapheme, 13.6 million (Elixir) and 6.7 million (TypeScript);
+  every span taken from the highlighter, 4.8 and 3.1 million in the loop, 444,000 and 276,000 in
+  the highlighter; the long declaration widening every look-up (ranges indexed with the spans),
+  about 90,000 in the highlighter; every line's width measured, 2.4 million (under the bound,
+  too close to tell apart). On the clock, every span read 105 ms and the widened look-up 13 ms,
+  under the old 150 ms bound: the old test never caught either. Each change was put back and
+  compared byte for byte.
+- **The test:** bounds per file on the loop's work (3 million Elixir, 2 million TypeScript), the
+  highlighter's look-up for a repaint and a Down (20,000), and a typed character's wait in the
+  highlighter and the buffer (12 and 7 million, a ratchet for BUG-35); the least of five runs, with
+  `Geex.Cost.reductions/2` (new). The Elixir file is loop.ex copied to 900 KB and cut at a line
+  end (23,456 lines, 176,000 spans), as the old "three copies" had grown from 420 KB to 943 KB.
+  Alone: 2.1–2.3 s, three runs.
+- **Under load:** the old test (a renamed copy from `HEAD`, deleted after) and the new one side by
+  side. With 8 CPU burners both passed three runs of three; with 24 (load 32 on 8 cores) the old
+  one failed both its cases in every run (Down 175–193 ms, typing 187–272 ms, TypeScript typing
+  187–240 ms against 150) and the new one passed every run.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`; `mix test` 1947
+  tests + 68 properties + 230 doctests, 0 failures, twice (58.6 s, 58.3 s).
+
+**Not checked:** the new test on GitHub's runner (CI runs it after a push); reductions under
+another OTP release (each bound sits at least 1.6 times from both sides). The ten other test
+files with a clock check are unchanged (ADR-0057 §7).

@@ -1021,11 +1021,13 @@ screen; filed 2026-12-08) is **FIXED** (2026-12-11: a watch's stderr goes to the
 starts on a folder that isn't there; ADR-0034's amendment). BUG-31 (a test timing a long line's insert by the wall clock
 failed CI under load, on a commit that only changed an image) is **FIXED** (2026-12-11: it counts
 the insert's reductions; ADR-0057 makes that the rule). BUG-32 (`frame_cost_test.exs`'s 150 ms
-clock bounds trip when the machine is busy) is **open**, filed 2026-12-11. BUG-33 (showing the
+clock bounds trip when the machine is busy) is **FIXED** (2026-12-11: it counts reductions, in each
+process a frame waits on; ADR-0057's amendment). BUG-33 (showing the
 edits pane moved some file panes' text and not others) is **FIXED** (2026-12-11, the maintainer's
 rule: a pane that changes size keeps its text until its cursor moves; ADR-0039's amendment).
 BUG-34 (a file watch whose `inotifywait` exits at start is dead, and nothing says so; found fixing
-BUG-30) is **open**, filed 2026-12-11. BUG-28 is **parked** (2026-12-11, the maintainer's word; no
+BUG-30) and BUG-35 (a typed character's frame waits on work that grows with the file; found
+measuring BUG-32) are **open**, filed 2026-12-11. BUG-28 is **parked** (2026-12-11, the maintainer's word; no
 fix is certain, the one candidate being a keyboard protocol that tells Esc from Alt).
 
 ---

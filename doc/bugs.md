@@ -7,6 +7,31 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
+## BUG-35 — A typed character's frame waits on work that grows with the file
+
+- **Status:** open. Found 2026-12-11 measuring BUG-32. Pre-existing: the cost is ADR-0022's
+  shifted overlay and ADR-0035's index, which grow with the file's spans.
+- **Symptom:** on a big highlighted file each typed character's frame takes longer than a repaint
+  or a Down, more the bigger the file: on `frame_cost_test.exs`'s 943 KB Elixir file (185,040
+  spans), 68–100 ms against 25–44 ms; on its 444 KB TypeScript file (108,007 spans), 48–68 ms
+  against 13–20 ms (2026-12-11, the machine idle). ADR-0035's rule is that a key costs the screen.
+- **Cause (verified, each process's reductions counted around the call):** inserting a character
+  sends the reactor the buffer's change, and it shifts every span of its overlay
+  (`shift_overlay/3`, `Span.shift_all/2`). The frame's `Reactor.render/3` then finds no index for
+  the shifted overlay's version and builds one (`SpanIndex.build/1`, a sort of every span). The
+  loop waits for both, as `render/3` is a call: about 4.2 million reductions in the reactor on
+  the Elixir file (the index build alone 2.67 million), about 2.5 million on the TypeScript file,
+  where a repaint's look-up costs 1–2 thousand. The buffer's insert also grows with the file:
+  about 450,000 reductions on the 943 KB file and 186,000 on the 444 KB one (cause not traced).
+- **Recommended fix:** don't rebuild the index for an edit: an insert or a delete keeps the
+  spans' order, so the index can be shifted with the overlay in one pass, or better, the edit kept
+  as an offset applied at look-up time, so a key costs a look-up. Trace the buffer's per-byte
+  cost. Then tighten `frame_cost_test.exs`'s typing bound to what a repaint costs.
+- **Ruled out:** the loop's own work (about the same for a repaint, a Down and a typed character:
+  1.1–1.2 million reductions); the renderer (it runs after the frame, not inside it).
+
+---
+
 ## BUG-34 — A file watch whose `inotifywait` exits at start is dead, and nothing says so
 
 - **Status:** open. Found 2026-12-11 while fixing BUG-30. Pre-existing (the `file_system`
@@ -78,9 +103,11 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
-## BUG-32 — `frame_cost_test.exs`'s 150 ms clock bounds trip when the machine is busy
+## BUG-32 — `frame_cost_test.exs`'s 150 ms clock bounds trip when the machine is busy  ✅ FIXED (2026-12-11)
 
-- **Status:** open. Test only; never seen on CI. "A key and its frame on a big highlighted file
+- **Status:** fixed 2026-12-11: the test counts reductions, not milliseconds (ADR-0057's and
+  ADR-0035's 2026-12-11 amendments; verification in testing.md). Measuring the split found
+  BUG-35. Test only; never seen on CI. "A key and its frame on a big highlighted file
   cost the screen, not the file" failed once in a full local run on 2026-12-11, while ADR-0057 was
   being checked: that run took 85 s against the day's other runs' 59–61 s, and the test passed
   alone straight after (3.2 s). Which assertion failed wasn't kept: the run's output was cut to
@@ -101,12 +128,16 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
   five runs by the wall clock, which counts waiting for a scheduler as well as work (BUG-31's
   mechanism, reproduced there). Unloaded, a frame costs about 45 ms (the test's comment, measured
   2026-11-23), so 150 ms leaves about three times the work.
-- **Recommended fix (ADR-0057 §1–§2):** count the work. The test drives `Loop.handle_info/2` in
-  its own process, so the paint it guards ("the screen, not the file") is in its reductions. What
-  a frame hands to the buffer, the session and the highlighter isn't; that is checked by what it
-  did (the spans read for the rows shown), or by a clock bound with far more room. How the work
-  splits between the processes hasn't been measured. Raising the bound would only make it fail
-  less often (ADR-0057 §6).
+- **Fix:** the split, measured (each process's reductions around the call): a frame's own work
+  is the test process's, about 1.2 million reductions on the Elixir file; it waits for the
+  highlighter's look-up (1–2 thousand) and the buffer (40–90 thousand); and a typed character's
+  frame also waits for about 4 million in the highlighter (BUG-35). The test now counts, the
+  least of five runs, the loop's work (bound 3 million; 2 million on the TypeScript file), the
+  highlighter's look-up for a repaint and a Down (20,000), and a typed character's wait in the
+  highlighter and the buffer (a ratchet: 12 million and 7 million), with `Geex.Cost.reductions/2`.
+  Two regressions the clock never caught now fail it: every span taken from the highlighter, and
+  a look-up widened by a long declaration. Its Elixir file is fixed at 900 KB (loop.ex copied
+  and cut), as loop.ex had grown it from 420 KB to 943 KB.
 - **Ruled out:** the change being checked when it failed: it touched three other tests, a test
   helper and docs, not this test or the code it runs, and the next two full runs were green.
 
