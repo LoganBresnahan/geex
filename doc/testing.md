@@ -8594,3 +8594,23 @@ real run (the next push).
 
 **Not checked:**
 - live: nothing a person or an agent sees changed.
+
+### 2026-12-11 — A tree `Doc`, measured and decided (roadmap item 26.2, ADR-0058; docs only)
+
+- **What a tree would save** (prefixes of `loop.ex`, repeated to size; medians): a character typed
+  mid-file in 900 KB costs the buffer about 1.2 ms, 0.75 of it joining the text.
+- **Found: BUG-41.** One undo replays every recorded command. On a real `Geex.Buffer`, 5,000
+  characters typed through `Buffer.dispatch/3`, then `Buffer.undo/1` twice: 32.0 and 30.1 ms on 20
+  KB, 2,247 and 1,991 ms on 320 KB, and on 900 KB both calls timed out at 5 s. Once the buffer
+  answered again its text was one byte shorter: the undo lands after the loop has given up on it.
+- **Reopening** (`Ledger.Restore.restore/1` on entries made by `Ledger.Codec`, no ledger of the
+  maintainer's read; only the sizes of the files in the ledger directory were listed): 5,000
+  edits take 146 ms, 579 ms, 2,087 ms and 6,559 ms on 20, 100, 320 and 900 KB, decoding about 25
+  ms of each.
+- **The prototype** (in the scratchpad, not committed): pieces of 32, 64, 128 and 256 lines, a
+  blame in runs, 1,000 and 5,000 inserts replayed on 20, 320 and 900 KB. The text and the blame
+  are the list version's every time. ADR-0058 has the numbers for 64.
+
+**Not checked:**
+- the prototype on deletes, replaces across pieces, negative rows or a text that isn't UTF-8:
+  `doc_walks_test.exs` is for the real one.

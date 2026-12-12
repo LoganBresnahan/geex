@@ -1,0 +1,127 @@
+# ADR-0058: The document in pieces, and undo from a kept state
+
+- **Status:** Accepted 2026-12-11 (the maintainer's go for a tree-based `Doc`, with leave to
+  accept the ADR); to be built as item 26.7 of the [roadmap](../roadmap.md)
+- **Date:** 2026-12-11
+- **Amends:** [ADR-0031](0031-undo-redo-history-operations.md) §2 (an undo replays from the base),
+  [ADR-0032](0032-listener-first-agent-integration.md)'s step-e amendment (a blame is one entry per
+  line)
+- **Relates to:** [ADR-0014](0014-editor-state-and-dispatch-ownership.md) (the pure core),
+  [ADR-0033](0033-durable-ledger.md) (a reopened file replays its ledger),
+  [ADR-0035](0035-the-loop-never-waits.md) (the key loop never waits on work that grows with the
+  file or its history)
+
+## Context
+
+`Geex.Buffer.Doc` is a list of lines, and a `Geex.Blame` a list of writers, one per line. BUG-39
+made an edit walk those lists once, to its row. A tree was left as the rest of the fix. Measured
+before deciding, the typing it was meant for is the smaller half.
+
+**A keystroke.** One character typed in the middle of a 900 KB file (23,453 lines) costs the
+buffer about 1.2 ms: the insert 0.08, its byte offset 0.09, its blame 0.12, and joining the lines
+into the text the frame draws 0.75.
+
+**An undo.** ADR-0031 replays the base and every command but the last, "acceptable for v1", with a
+stack of past states as the fix "if profiling ever shows it bites". It does. Every character typed
+is a command, a ledger keeps them across restarts, and nothing drops old ones unless someone runs
+`mix geex.ledger compact`. The key loop waits for the answer. One undo after 5,000 typed
+characters, on a real `Geex.Buffer`:
+
+| file | one undo |
+| --- | --- |
+| 20 KB | 32 ms |
+| 320 KB (geex's own `loop.ex` is 310) | 2.2 s |
+| 900 KB | more than 5 s: the call times out, and the loop shows nothing |
+
+A 5,000-edit ledger of a 100 KB file is 1.2 MB, and the largest ledger on the maintainer's machine
+is that size. This is BUG-41.
+
+**Reopening.** The buffer replays the whole ledger as it starts: 5,000 edits take 0.15 s on a 20
+KB file, 0.6 s on 100 KB, 2.1 s on 320 KB and 6.6 s on 900 KB, of which decoding the lines is
+0.03 s.
+
+All three are one cost, a command's, which grows with the file. An undo and a reopening pay it
+once for each command in the history.
+
+## Decision
+
+1. **A `Doc` is a list of pieces.** A piece is a run of whole lines kept as one binary, with its
+   line count. A new text is cut at line ends into pieces of about 64 lines, or 8 KB where the
+   lines are long; a line is never split between two. An edit finds its piece by the counts,
+   rebuilds that piece (cut again when it has grown past twice the size) and shares the others. The
+   text is the pieces joined. A `Doc` keeps its line count as it keeps its byte size.
+
+   This is a tree one level deep. On the 900 KB file it has 367 pieces, which are walked in two or
+   three microseconds.
+
+2. **Everything else asks `Doc`.** No module outside it reads its fields. One that needs a line,
+   a range or a count asks for that, and one that needs every line asks for the list, which is
+   made then.
+
+3. **A blame is a list of runs**, `{lines, writer}`, neighbours with the same writer joined. The
+   lines a command changed are found as now, by the longest prefix and then the longest suffix of
+   lines the two documents share, with a piece both hold passed over whole. The rule for whose a
+   line is doesn't change. A ledger's checkpoint keeps its one entry per line on disk, and one
+   whose blame doesn't match its text's line count is brought to that count as it is read.
+
+4. **The history keeps a state every 100 commands**: the document and the blame as they stood
+   then. An undo replays from the newest one at or before where it is going, at most 99 commands,
+   and so does what a per-agent revert replays. These states are a cache. Replaying from the base
+   gives the same values, and a property holds the two together.
+
+5. **Undo and redo answer the loop with a view**, as its edits do (BUG-38): not every line, the
+   blame and the history.
+
+6. **What a command makes doesn't change**: the same text, coordinates, errors and blame for every
+   input, negative rows included. `doc_walks_test.exs` holds the new `Doc` to the list functions it
+   replaces. The cassette's golden stays as recorded (invariant 3).
+
+## Consequences
+
+Measured on a prototype, which gives the same text and the same blame as today's code after
+5,000 replayed edits on each file (medians, mid-file):
+
+| | lists | pieces of 64 lines |
+| --- | --- | --- |
+| an insert, 900 KB | 84 µs | 3 µs |
+| its byte offset | 86 µs | 2.4 µs |
+| its blame | 122 µs | 11 µs |
+| the text joined | 745 µs | 48 µs |
+| 5,000 commands replayed, 900 KB | 1,570 ms | 81 ms |
+| the same, 320 KB | 438 ms | 64 ms |
+| the same, 20 KB | 28 ms | 55 ms |
+| the document in memory, 900 KB | 182,000 words | 4,800 words |
+
+- With a state kept every 100 commands, an undo replays about a millisecond's work whatever the
+  file and however long its history.
+- Reopening still replays every command. It stops growing with the file: about 0.1 s for 5,000
+  edits. It still grows with the history; compacting on idle is the roadmap's, undecided.
+- On a small file one command's replay costs more than the lists' (11 µs against 6 on 20 KB),
+  nearly all of it comparing the edited piece line by line for the blame. The bytes the two
+  pieces share, which the BEAM compares natively, should find the same lines; settled, with the
+  piece size, when it is built.
+- Two `Doc`s with the same text can be cut differently. How one is cut follows from the text it
+  was loaded from and the commands applied since, so a replay still makes an equal value;
+  anything else compares texts.
+- An edited piece is a new binary of a few KB, where the list shared each line. The kept states
+  hold about one such piece for each piece edited since the last.
+
+## Alternatives
+
+- **Kept states on the lists.** This bounds an undo too, at about 30 ms on the 900 KB file, but
+  each state copies the list down to its last edited row (up to 0.75 MB there), and a reopening is
+  no faster.
+- **A balanced tree** (weight-balanced, or a finger tree). Every operation walks one path, and the
+  2–3 µs spent walking 367 pieces become less than one. That difference shows past about 100,000
+  lines, where the rest of geex costs far more; it isn't worth a rebalancing proof in the core
+  every command runs on. Pieces become its leaves if it ever is.
+- **A list opened at the last edit** (a zipper). Typing in one place costs nothing, but a jump
+  costs what it does today, and the text is still joined line by line.
+- **Keystrokes recorded a word at a time** (ADR-0031's deferred coalescing). Fewer commands to
+  replay, but it changes what an undo takes back and what the ledger records. A question of its
+  own.
+
+## See
+
+[bugs.md](../bugs.md) BUG-39 and BUG-41; `lib/geex/buffer/doc.ex`, `blame.ex`, `history.ex`;
+`test/geex/buffer/doc_walks_test.exs`.

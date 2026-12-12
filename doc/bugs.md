@@ -7,6 +7,33 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
+## BUG-41 — One undo replays every edit the file has recorded, and the key loop waits for it
+
+- **Status:** open, the fix decided
+  ([ADR-0058](adr/0058-the-document-in-pieces-undo-from-a-kept-state.md), roadmap item 26.7). Found
+  2026-12-11 measuring what a tree `Doc` would save. Pre-existing since undo was built: ADR-0031 §2
+  accepted the replay for v1 and named a stack of past states as the fix "if profiling ever shows
+  it bites".
+- **Symptom:** `Alt+Z` gets slower the more has been typed into the file, in this session or an
+  earlier one, and the larger the file is; the editor takes no key meanwhile. After 5,000 typed
+  characters one undo takes 32 ms on a 20 KB file and 2.2 s on a 320 KB one. On a 900 KB file it
+  passes 5 s: nothing happens on screen, and the undo lands when the buffer gets to it, without
+  the cursor moving to it.
+- **Cause (verified: timed on a real `Geex.Buffer`, the text typed through `Buffer.dispatch/3`):**
+  `History.undo_step/1` rebuilds the document and the blame by replaying the base and every
+  remaining command (`Blame.replay/3`), and a command's cost grows with the file's lines (BUG-39):
+  about 0.3 ms each on the 900 KB file, with the lists' garbage to collect besides. A history is
+  never trimmed by itself: the ledger keeps every command across restarts until
+  `mix geex.ledger compact`. The loop calls `Buffer.undo/1` and waits (`Loop.safe_undo/0`); past the
+  call's 5 s it catches the exit and changes nothing. `redo` applies one step and is quick.
+- **The same cost on opening:** `Buffer.init/1` replays the file's ledger: 5,000 edits take 0.15 s
+  on a 20 KB file, 0.6 s on 100 KB, 2.1 s on 320 KB and 6.6 s on 900 KB.
+- **Recommended fix:** ADR-0058: the document in pieces and the blame in runs, so a command costs
+  about the same on any file, and a state kept every 100 commands, so an undo replays at most 99.
+- **Ruled out:** the ledger's decoding (25 ms of a 5,000-edit reopening).
+
+---
+
 ## BUG-40 — Each frame measures every line of the file for the horizontal scroll bar
 
 - **Status:** open. Found 2026-12-11 measuring BUG-39's fix. Pre-existing: ADR-0035's first
@@ -35,8 +62,8 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 ## BUG-39 — An insert costs the buffer work that grows with the file's lines  (partly fixed 2026-12-11)
 
 - **Status:** partly fixed 2026-12-11, the day it was found: the smaller steps below
-  (ADR-0035's last 2026-12-11 amendment; verification in testing.md). Open for the rest, a tree
-  `Doc`, which needs an ADR. Found tracing BUG-35's buffer half. Pre-existing: the buffer's text
+  (ADR-0035's last 2026-12-11 amendment; verification in testing.md). Open for the rest, decided in
+  [ADR-0058](adr/0058-the-document-in-pieces-undo-from-a-kept-state.md): a `Doc` in pieces. Found tracing BUG-35's buffer half. Pre-existing: the buffer's text
   is a list of lines (`Geex.Buffer.Doc`), and an insert walks it.
 - **Symptom:** a key on a big file takes longer the more lines the file has, before its frame
   starts. On `frame_cost_test.exs`'s 900 KB Elixir file (23,451 lines) a typed character costs the
@@ -58,10 +85,10 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
   510,057 to 203,078 on the last row). `frame_cost_test.exs` bounds it at 160,000, where one walk
   of every line per edit again fails, and `doc_walks_test.exs` holds the new walks to the list
   functions they replaced, on every input.
-- **Left (recommended fix):** a `Doc` that keeps its lines in a tree holding each part's byte size
-  and line count, so an offset, an insert and a read each walk one path rather than the list down
-  to their row. `Doc` is the pure core every command runs on, so that needs an ADR (not written).
-  The footprint's offset could also come from the walk the insert makes anyway, saving one walk.
+- **Left (recommended fix):** a `Doc` that keeps its lines in pieces, each with its line count, so
+  an offset, an insert and a read pass over whole pieces rather than the list down to their row
+  (ADR-0058, roadmap item 26.7). About 1.2 ms of a typed character on that file. The footprint's
+  offset could also come from the walk the insert makes anyway, saving one walk.
 - **Ruled out:** the highlighter (BUG-35, fixed: its part of a key is about 14,000 reductions).
 
 ---

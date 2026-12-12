@@ -551,7 +551,8 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
      2026-11-15, main and `save-off-loop` alike). `Session.snapshot/0` is 21 ms of it; the rest
      isn't traced yet. It is most of what a key typed during a big save waits for.
    - **Opening a file** replays its ledger in `Buffer.init/1`: 9 ms at 1,000 entries, 137 ms at
-     10,000. `geex a b c` could also start its buffers in parallel.
+     10,000. It grows with the file too (measured 2026-12-11: 5,000 edits take 2.1 s on a 320 KB
+     file), which ADR-0058 ends (item 26.7). `geex a b c` could also start its buffers in parallel.
    - **Reconcile, one file at a time.** It never blocks typing; parallel would only land a big
      rewrite's "behind" marks sooner.
    Cheap on the rule, not decided: **project search** (files in parallel, results streamed into a
@@ -982,14 +983,17 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
    1. **The pure core reaches no process** — **built 2026-12-11**
       ([adr/0014](adr/0014-editor-state-and-dispatch-ownership.md)'s amendment): `Geex.Runner`
       is the pure half of `Geex.Dispatch`, and a test reads the compiled code to hold it.
-   2. **A tree-based `Doc`, decided** (an ADR): the edits whose cost still grows with the file's
-      lines (BUG-39).
+   2. **A tree-based `Doc`, decided 2026-12-11**
+      ([adr/0058](adr/0058-the-document-in-pieces-undo-from-a-kept-state.md)): the document in
+      pieces of whole lines, the blame in runs, and a state kept every 100 commands. Measuring it
+      found BUG-41, which matters more than the typing it was for: one undo replays every edit the
+      file has recorded, 2.2 s after 5,000 on a 320 KB file, while the key loop waits.
    3. **A struct for the loop's state**, so the compiler catches a misspelled field.
    4. **The frame drawn outside `loop.ex`**, as a pure module: what's on screen from the state.
    5. **BUG-40**, in that module: the horizontal bar's width without measuring every line.
    6. **What BUG-34 left**: the user's own `inotifywait` path, a test's fixed sleep, and the
       processes a killed watch reader leaves.
-   7. **The tree-based `Doc`, built.**
+   7. **The tree-based `Doc`, built** (ADR-0058), fixing BUG-41 and the rest of BUG-39.
    8. **The docs tidied**: fixed bugs in an archive of their own, this file's bug paragraph
       shortened.
 
@@ -1055,7 +1059,8 @@ change; ADR-0035's amendment), and BUG-39 (an insert costs the buffer work that 
 file's lines) is **partly fixed** (2026-12-11: an edit walks to its row, not the file, and a Doc
 keeps its byte size; ADR-0035's amendment; a tree `Doc` for the rest needs an ADR). Found
 measuring that, **open**: BUG-40 (each frame measures every line of the file for the horizontal
-scroll bar, half a repaint on a 900 KB file). BUG-34 (a file watch whose
+scroll bar, half a repaint on a 900 KB file). Found deciding the tree, **open**: BUG-41 (one undo
+replays every edit the file has recorded, and the key loop waits for it; ADR-0058 is the fix). BUG-34 (a file watch whose
 `inotifywait` exits at start is dead, and nothing says so; found fixing BUG-30) is **FIXED**
 (2026-12-11: on Linux geex runs `inotifywait` itself, under a shell that ends with it, so the
 watchers hear `:stop`; ADR-0034's amendment). BUG-36 (`long_line_loop_test.exs`'s non-ASCII
