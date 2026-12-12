@@ -467,10 +467,38 @@ defmodule Geex.Buffer.DocWalksTest do
       assert Blame.entries(blame) ==
                Was.step(entries, Doc.lines(before), Doc.lines(later), writer)
 
-      # Its runs are as few as they can be: none empty, no two neighbours alike.
-      assert Enum.all?(blame, fn {lines, _} -> lines > 0 end)
-      assert blame == Enum.dedup_by(blame, &elem(&1, 1))
+      assert_fewest(Blame.runs(blame))
     end
+  end
+
+  # A blame is open at the line of the last command (BUG-52), and the next can be above or below it.
+  property "a blame taken along any edits, and read anywhere, is what it was" do
+    check all(
+            doc <- doc(),
+            edits <-
+              list_of({pair(), pair(), Gen.text(max_lines: 3), Gen.actor()}, max_length: 12),
+            {from, n} <- {integer(0..12), integer(0..12)}
+          ) do
+      start = {doc, Blame.new(doc), List.duplicate(nil, Doc.line_count(doc))}
+
+      Enum.reduce(edits, start, fn {a, b, text, actor}, {doc, blame, entries} ->
+        {:ok, later} = Doc.replace(doc, Enum.min_max([at(doc, a), at(doc, b)]), text)
+        writer = {actor, nil}
+        blame = Blame.step(blame, doc, later, writer)
+        entries = Was.step(entries, Doc.lines(doc), Doc.lines(later), writer)
+
+        assert Blame.entries(blame) == entries
+        assert Blame.entries(blame, from, n) == Enum.slice(entries, from, n)
+        assert_fewest(Blame.runs(blame))
+        {later, blame, entries}
+      end)
+    end
+  end
+
+  # Runs as few as they can be: none empty, no two neighbours alike.
+  defp assert_fewest(runs) do
+    assert Enum.all?(runs, fn {lines, _} -> lines > 0 end)
+    assert runs == Enum.dedup_by(runs, &elem(&1, 1))
   end
 
   test "byte_offset/2 clamps a row past the end to the last line, and keeps the column" do

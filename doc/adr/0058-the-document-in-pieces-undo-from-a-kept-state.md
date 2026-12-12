@@ -144,7 +144,7 @@ Measured on a prototype, which gives the same text and the same blame as today's
 - **The lines two documents share** are found from the bytes they share, natively (`Doc.shared/2`).
   That takes the cost a small file would have paid: a typed character there costs what it did.
 - **A blame's runs are always as few as they can be**, so two blames with the same writers are
-  equal. `Geex.Buffer.blame/3`, a snapshot and a ledger's checkpoint give one entry per line.
+  equal (2026-12-12: have the same `runs/1`, the sixth amendment). `Geex.Buffer.blame/3`, a snapshot and a ledger's checkpoint give one entry per line.
 
 Measured on the code before and after, the same day (medians, mid-file, an idle machine):
 
@@ -294,3 +294,24 @@ that reads a damaged ledger wrong.
 
 The reference a kept state is held to, every command replayed over the base, is now in the tests
 (`test/support/blame_reference.ex`): nothing in `lib/` replays that way.
+
+## Amendment (2026-12-12, sixth): a blame is open where the last command changed it (BUG-52)
+
+§3 made a blame's size follow how often the writer changes down the file, and a command still walked
+and copied every run above its line. A formatter that changes every other line leaves a run for each
+line, and then a change of thousands of hunks costs their number squared: 3.6 s to take back 8,000.
+
+- **A blame has a line it is open at,** with the runs above that line, nearest first, and the runs
+  from it on. A command moves what is between its line and that one from one side to the other, and
+  leaves the blame open at its own. Commands come near each other, a change's hunks from the bottom
+  up and typing on one line, so that is nearly nothing.
+- **Where it is open is the module's own business.** `Geex.Blame.t` is opaque. `runs/1` gives the runs
+  from the top, as few as they can be, and those of two blames are equal just when their lines have
+  the same writers. Comparing two blames compares that, where the same commands didn't make both.
+- **The kept states share more:** two with typing between them have the runs above it in common as
+  well as those below.
+
+Taking back a change of 4,000 hunks in 8,000 lines, in the buffer: 540 ms → 93; 8,000 in 16,000,
+3.6 s → 0.39. A test counts the 4,000 commands' steps, 3 million reductions and 68 million before,
+and another the whole of taking such a change in and back, 17 million and 1,420 (81 with BUG-51's fix
+alone).

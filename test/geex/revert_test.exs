@@ -2,7 +2,7 @@ defmodule Geex.RevertTest do
   use ExUnit.Case, async: true
   doctest Geex.Revert
 
-  alias Geex.{Blame, Buffer, Command, History, Reconcile, Revert}
+  alias Geex.{Blame, Buffer, Command, Cost, History, Reconcile, Revert}
   alias Geex.Buffer.Doc
   alias Geex.Command.Meta
   alias Geex.Commands.Insert
@@ -155,6 +155,27 @@ defmodule Geex.RevertTest do
   test "the typed verbs" do
     assert Verbs.parse("revert") == {:action, :revert_hunk}
     assert Verbs.parse("revert-call") == {:action, :revert_call}
+  end
+
+  # BUG-51 and BUG-52, in reductions: 17 million. It was 81 with the blame walked from the top for
+  # each hunk, and 1,420, or 90 s, with the shortest diff besides.
+  test "a change of 4,000 hunks is taken in and taken back for about what its lines cost" do
+    text = fn mark ->
+      Enum.map_join(
+        1..8_000,
+        "\n",
+        &if(rem(&1, 2) == 0, do: "line #{&1}#{mark}", else: "line #{&1}")
+      )
+    end
+
+    {was, now, h} = {text.(""), text.("!"), History.new(text.(""))}
+
+    {reductions, {h, _commands, info}} =
+      Cost.reductions(fn -> h |> outside(now) |> apply_plan(1, :call) end)
+
+    assert info.hunks == 4_000
+    assert History.text(h) == was
+    assert reductions < 40_000_000, "#{reductions} reductions"
   end
 
   describe "through the buffer" do

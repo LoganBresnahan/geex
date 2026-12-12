@@ -162,12 +162,12 @@ defmodule Geex.HistoryTest do
       {:ok, h} = History.dispatch(h, replace(1, "B", :external, 7))
       agent = {:agent, %{harness: "claude-code", session: "s1"}}
       h = History.attest(h, 7, agent)
-      assert h.blame == [{2, {agent, 7}}]
+      assert Blame.runs(h.blame) == [{2, {agent, 7}}]
 
       {:ok, h} = History.dispatch(h, insert(1, 1, "!"))
       {:ok, h, _} = History.undo(h)
-      assert h.blame == [{2, {agent, 7}}]
-      assert h.base_blame == [{2, {agent, 7}}]
+      assert Blame.runs(h.blame) == [{2, {agent, 7}}]
+      assert Blame.runs(h.base_blame) == [{2, {agent, 7}}]
       refute History.unattested?(h, 7)
     end
 
@@ -193,8 +193,8 @@ defmodule Geex.HistoryTest do
             {[you, you, you, you], [{3, nil}]}
           ] do
         h = History.from_checkpoint("a\nb\nc", entries, "a\nb\nc", 1)
-        assert h.blame == blame
-        assert h.base_blame == blame
+        assert Blame.runs(h.blame) == blame
+        assert Blame.runs(h.base_blame) == blame
       end
     end
 
@@ -378,7 +378,7 @@ defmodule Geex.HistoryTest do
       final = Enum.reduce(ops, History.new(base), &run_op/2)
       writers = MapSet.new(final.commands, &Blame.writer/1)
 
-      for {_lines, writer} <- final.blame,
+      for {_lines, writer} <- Blame.runs(final.blame),
           writer != nil,
           do: assert(writer in writers, "#{inspect(writer)} wrote no recorded command")
 
@@ -432,7 +432,9 @@ defmodule Geex.HistoryTest do
       assert ours != []
       assert Enum.all?(ours, &(&1.meta.actor == agent))
       refute History.unattested?(h, group)
-      for {_lines, {_actor, ^group} = writer} <- h.blame, do: assert(writer == {agent, group})
+
+      for {_lines, {_actor, ^group} = writer} <- Blame.runs(h.blame),
+          do: assert(writer == {agent, group})
     end
   end
 
@@ -492,7 +494,10 @@ defmodule Geex.HistoryTest do
         h = Enum.reduce(steps, History.attest(restored, group, agent), &run_op/2)
 
         assert h == History.attest(Enum.reduce(steps, restored, &run_op/2), group, agent)
-        for {_lines, {_actor, ^group} = writer} <- h.blame, do: assert(writer == {agent, group})
+
+        for {_lines, {_actor, ^group} = writer} <- Blame.runs(h.blame),
+            do: assert(writer == {agent, group})
+
         refute History.unattested?(h, group)
       end
     end

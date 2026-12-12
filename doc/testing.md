@@ -9122,3 +9122,20 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
   tests + 104 properties + 257 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
 - **Not tested:** a save while behind and a reopened file, live, on such a rewrite; they take the same
   diff.
+
+### 2026-12-12 — A blame open where the last command changed it (BUG-52, ADR-0058's sixth amendment)
+
+- **What it costs:** the 4,000 commands of a change going up a file with a run for each of its 8,000
+  lines step its blame in 3 million reductions (25 ms), and in 68 million before (526 ms). Taking
+  such a change in and back, the diffs and all, is 17 million (0.16 s), and was 81 with BUG-51's fix
+  alone and 1,420 (91 s) without.
+- **Held to the old rule:** a property takes a blame along up to 12 edits anywhere in a file and
+  compares it, whole and read from any line, with the one on a plain list of entries from before
+  BUG-39. The kept states' and the attestations' properties hold as they were.
+- **Mutations:** 15 planted in a scratch copy, all caught, one of them after the doctest of a blame's
+  size was given one open in its middle.
+- **Live** in tmux: `revert-call` of 4,000 hunks in 8,000 lines is made in 155 ms, was 864. The
+  scripted session's 56 screens are the same as before, and so are the 12 of an agent's attested
+  edit, its marks and its revert, but for the time of day.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2059
+  tests + 105 properties + 257 doctests, 0 failures, twice, the second with `--warnings-as-errors`.

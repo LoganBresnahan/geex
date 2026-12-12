@@ -3,7 +3,7 @@ defmodule Geex.BlameTest do
   use ExUnitProperties
   doctest Geex.Blame
 
-  alias Geex.{Blame, BlameReference, Buffer, Command, EditorState, Gen, Reconcile}
+  alias Geex.{Blame, BlameReference, Buffer, Command, Cost, EditorState, Gen, Reconcile}
   alias Geex.Buffer.Doc
   alias Geex.Command.Meta
   alias Geex.Commands.{Insert, Replace}
@@ -61,10 +61,39 @@ defmodule Geex.BlameTest do
       w = {:human, nil}
       doc = Doc.new("a\nb\nc")
       {:ok, later} = Doc.insert(doc, {1, 1}, "!")
-      assert Blame.step([{1, w}, {1, nil}, {1, w}], doc, later, w) == [{3, w}]
+      blame = Blame.from_entries([w, nil, w], 3)
+      assert blame |> Blame.step(doc, later, w) |> Blame.runs() == [{3, w}]
 
-      blame = [{1, {:external, 7}}, {2, {agent("s9"), 7}}, {1, {:external, 8}}]
-      assert Blame.relabel(blame, 7, agent("s9")) == [{3, {agent("s9"), 7}}, {1, {:external, 8}}]
+      {was, agent} = {{:external, 7}, {agent("s9"), 7}}
+      blame = Blame.from_entries([was, agent, agent, {:external, 8}], 4)
+
+      assert blame |> Blame.relabel(7, agent("s9")) |> Blame.runs() ==
+               [{3, agent}, {1, {:external, 8}}]
+    end
+
+    # BUG-52, in reductions: 3 million for 4,000 commands going up a file with a run for each of its
+    # 8,000 lines, and 68 with the runs above each walked and copied.
+    test "a command costs the runs between its line and the last one's" do
+      blame = 1..8_000 |> Enum.map(&{:external, &1}) |> Blame.from_entries(8_000)
+      doc = Doc.new(Enum.map_join(1..8_000, "\n", &"line #{&1}"))
+
+      {docs, _} =
+        Enum.map_reduce(7_999..1//-2, doc, fn line, doc ->
+          {:ok, later} = Doc.insert(doc, {line, 0}, "x")
+          {{doc, later}, later}
+        end)
+
+      {reductions, blame} =
+        Cost.reductions(fn ->
+          Enum.reduce(docs, blame, fn {before, later}, blame ->
+            Blame.step(blame, before, later, {:human, nil})
+          end)
+        end)
+
+      assert Blame.entries(blame, 0, 4) ==
+               [{:external, 1}, {:human, nil}, {:external, 3}, {:human, nil}]
+
+      assert reductions < 12_000_000, "#{reductions} reductions"
     end
   end
 
@@ -191,19 +220,21 @@ defmodule Geex.BlameTest do
 
       {:ok, _editor, expected} = BlameReference.replay(start, relabelled)
       assert Blame.relabel(blame, group, actor) == expected
+      assert Blame.runs(Blame.relabel(blame, group, actor)) == Blame.runs(expected)
     end
   end
 
   # The history relabels each state it keeps (ADR-0058 §4), and an attestation comes with every
   # write an agent makes: a copy of each blame was 4 MB for 60 states of 2,000 runs.
-  test "relabel/3 shares every run after the last it changes, and a blame with none is itself" do
-    blame = Enum.flat_map(1..100, &[{1, {:external, &1}}, {2, {:human, nil}}])
-    assert :erts_debug.same(Blame.relabel(blame, 101, agent("s1")), blame)
+  test "relabel/3 copies the runs up to the last it changes, and a blame with none is itself" do
+    entries = Enum.flat_map(1..1_000, &[{:external, &1}, {:human, nil}, {:human, nil}])
+    blame = Blame.from_entries(entries, 3_000)
+    assert :erts_debug.same(Blame.relabel(blame, 1_001, agent("s1")), blame)
 
     relabelled = Blame.relabel(blame, 7, agent("s1"))
-    assert Enum.at(relabelled, 12) == {1, {agent("s1"), 7}}
-    assert List.replace_at(relabelled, 12, {1, {:external, 7}}) == blame
-    assert :erts_debug.same(Enum.drop(relabelled, 13), Enum.drop(blame, 13))
+    assert Blame.entries(relabelled) == List.replace_at(entries, 18, {agent("s1"), 7})
+    # A word for each thing the two hold between them: under 100 more than for one.
+    assert :erts_debug.size({blame, relabelled}) < :erts_debug.size(blame) + 100
   end
 
   # Valid inserts against the document as it evolves: each op's line and column are seeds taken

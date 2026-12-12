@@ -731,8 +731,9 @@ formatter does to a file.
 370 a line for four kinds of big change, one of them made to need a split for each line, under a
 bound of 1,000. The shortest way took 20,000 for every other line of 8,000.
 
-**Left.** The last number in the table: each command walks the blame's runs above its line, and after
-one such change there are thousands of them ([bugs.md](../bugs.md) BUG-52).
+**Left,** and fixed the same day: the last number in the table. Each command walked the blame's runs
+above its line, and after one such change there are thousands of them (BUG-52,
+[ADR-0058](0058-the-document-in-pieces-undo-from-a-kept-state.md)'s sixth amendment).
 
 **See** `lib/geex/edit/line_match.ex`, `lib/geex/edit/merge.ex`, [bugs-fixed.md](../bugs-fixed.md)
 BUG-51.

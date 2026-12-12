@@ -77,7 +77,7 @@ defmodule Geex.LedgerAdminTest do
       buf = open(ctx)
       h = live(buf)
       assert History.text(h) == History.text(before)
-      assert h.blame == before.blame
+      assert Blame.runs(h.blame) == Blame.runs(before.blame)
       assert h.synced == before.synced
       assert Buffer.snapshot(buf).dirty
       assert [{{:agent, %{session: "s1"}}, 1}] = Blame.entries(h.blame, 1, 1)

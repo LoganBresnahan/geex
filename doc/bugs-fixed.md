@@ -8,6 +8,22 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-52 — A change of thousands of hunks is slow in a file whose lines alternate between writers  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, timing BUG-51's fix. In
+  every release, behind BUG-51.
+- **Symptom:** a rewrite of every other line of an 8,000-line file is taken in at once, but taking it
+  back holds the editor 0.5 s, and 3.6 s for twice the lines. So does taking in the next such rewrite.
+- **Cause (verified):** `Geex.Blame` was a list of runs of lines, read from the top. After the first
+  rewrite there is a run for each line, and every command of the next walked and copied all the runs
+  above its own.
+- **Fix:** a blame is open at the line the last command changed, the runs above it nearest first and
+  the runs below, so a command costs the runs between its line and the last one's
+  ([ADR-0058](adr/0058-the-document-in-pieces-undo-from-a-kept-state.md)'s sixth amendment). Those
+  two take 0.1 and 0.4 s.
+
+---
+
 ## BUG-51 — Taking in a big outside rewrite stalls the editor, and taking it back fails  ✅ FIXED (2026-12-12)
 
 - **Status:** fixed 2026-12-12 (verification in testing.md). Found timing an undo that had run out of

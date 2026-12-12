@@ -12,19 +12,6 @@ what was ruled out.
 
 ---
 
-## BUG-52 — A change of thousands of hunks is slow in a file whose lines alternate between writers
-
-- **Status:** open, found 2026-12-12 timing BUG-51's fix.
-- **Symptom:** a rewrite of every other line of an 8,000-line file is taken in at once, but taking it
-  back holds the editor 0.5 s, and 3.6 s for twice the lines. So does taking in the next such rewrite.
-- **Cause (verified):** `Geex.Blame` is a list of runs of lines read from the top. After the first
-  rewrite there is a run for each line, and every command of the second walks and copies all the runs
-  above its own.
-- **Recommended fix:** keep the blame open where the last command changed it, the runs above nearest
-  first and the runs below, so that the next command walks only what is between the two.
-
----
-
 ## BUG-28 — Keys typed while the screen was stalled arrive together, and Esc then a letter reads as Alt+letter
 
 - **Status:** parked (2026-12-11, at the maintainer's word; to revisit if it shows outside a

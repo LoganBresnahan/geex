@@ -83,7 +83,7 @@ defmodule Geex.Ledger.Compact do
 
     cond do
       History.text(restored) != History.text(live) -> {:error, "text differs"}
-      restored.blame != live.blame -> {:error, "blame differs"}
+      Blame.runs(restored.blame) != Blame.runs(live.blame) -> {:error, "blame differs"}
       restored.synced != live.synced -> {:error, "synced text differs"}
       restored.next_group != live.next_group -> {:error, "group counter differs"}
       kept != newest -> {:error, "kept commands differ"}

@@ -134,8 +134,8 @@ defmodule Geex.History do
       iex> {:ok, c} = Geex.Commands.Insert.parse(%{line: 0, col: 0, text: "x"})
       iex> {:ok, h} = Geex.History.dispatch(h, Geex.Command.put_meta(c, Geex.Command.Meta.human()))
       iex> {:ok, editor, blame} = Geex.History.state_after(h, 0)
-      iex> {Geex.EditorState.text(editor), blame}
-      {"ab", [{1, nil}]}
+      iex> {Geex.EditorState.text(editor), Geex.Blame.entries(blame)}
+      {"ab", [nil]}
   """
   @spec state_after(t(), non_neg_integer()) ::
           {:ok, EditorState.t(), Blame.t()} | {:error, term()}
