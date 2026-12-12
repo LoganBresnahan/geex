@@ -517,7 +517,7 @@ defmodule Geex.Loop.SearchLoopTest do
       {state, _buf} = open(dir, "a.txt", "ab ab\n")
       state = %{state | theme: Geex.Fixtures.birds()}
       state = state |> key({:alt, ?q}) |> type("ab") |> key({:key, :enter}) |> repaint()
-      gw = Viewport.gutter_width("ab ab\n")
+      gw = Viewport.gutter_width(2)
       # The second match (not selected) wears the search colour; the first is the selection.
       assert cell(gw + 3, 1).bg == state.theme.palette.search
       assert cell(gw, 1).bg == state.theme.palette.selection
@@ -533,7 +533,7 @@ defmodule Geex.Loop.SearchLoopTest do
       state = state |> key({:alt, ?q}) |> type("ab") |> answers()
       # "abx" is searching; "ab"'s answer is still kept.
       state = state |> type("x") |> repaint()
-      gw = Viewport.gutter_width("ab ab\n")
+      gw = Viewport.gutter_width(2)
       assert cell(gw + 3, 1).bg != state.theme.palette.search
       _ = answers(state)
     end
@@ -544,7 +544,7 @@ defmodule Geex.Loop.SearchLoopTest do
       {state, _buf} = open(dir, "a.txt", "ab ab\n")
       assert state.theme.palette.search == nil
       _state = state |> key({:alt, ?q}) |> type("ab") |> key({:key, :enter}) |> repaint()
-      gw = Viewport.gutter_width("ab ab\n")
+      gw = Viewport.gutter_width(2)
       assert :underline in cell(gw + 3, 1).attrs
     end
 
@@ -553,7 +553,7 @@ defmodule Geex.Loop.SearchLoopTest do
       state = %{state | theme: Geex.Fixtures.birds()}
       state = state |> key({:alt, ?q}) |> type("ab") |> key({:key, :enter})
       state = %{state | selection: nil} |> key({:alt, ?;}) |> type(" ab") |> repaint()
-      gw = Viewport.gutter_width("ab ab\n")
+      gw = Viewport.gutter_width(2)
       assert cell(gw + 3, 1).bg == state.theme.palette.search
     end
 

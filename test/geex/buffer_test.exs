@@ -117,10 +117,13 @@ defmodule Geex.BufferTest do
   # BUG-38: what a key reads and a frame draws, without the lines, blame and history a snapshot
   # copies.
   describe "view/2, blame/3 and a dispatch's view (BUG-38)" do
-    test "view/2 is the snapshot's text, seq, path, dirty and behind", %{buf: buf} do
+    test "view/2 is the snapshot's text, seq, path, dirty and behind, and the text as a Doc",
+         %{buf: buf} do
       {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "ab\r\ncd"))
       snap = Buffer.snapshot(buf)
-      assert Buffer.view(buf) == Map.take(snap, [:path, :text, :seq, :dirty, :behind])
+      {doc, view} = Map.pop!(Buffer.view(buf), :doc)
+      assert view == Map.take(snap, [:path, :text, :seq, :dirty, :behind])
+      assert Geex.Buffer.Doc.text(doc) == snap.text
     end
 
     test "with a cursor, view/2 and snapshot/2 clamp it to the text, before a CRLF line's \\r",

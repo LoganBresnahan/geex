@@ -2,6 +2,7 @@ defmodule Geex.Highlight.PaintTest do
   use ExUnit.Case, async: true
 
   alias Geex.{Highlight, Renderer, Screen}
+  alias Geex.Buffer.Doc
   alias Geex.Highlight.{Paint, Span}
 
   doctest Paint
@@ -15,7 +16,7 @@ defmodule Geex.Highlight.PaintTest do
       text = "def x\nend"
       spans = [%Span{start_byte: 0, end_byte: 3, capture: "keyword"}]
 
-      screen = Paint.to_screen(text, spans, theme(), 10, 5)
+      screen = Paint.to_screen(Doc.new(text), spans, theme(), 10, 5)
 
       # "def" is keyword-red on row 0.
       assert %{char: "d", fg: @keyword_red} = Screen.get_cell(screen, 0, 0)
@@ -29,7 +30,7 @@ defmodule Geex.Highlight.PaintTest do
 
     test "scroll drops earlier rows (the first visible line moves to the top)" do
       text = "row0\nrow1\nrow2"
-      screen = Paint.to_screen(text, [], theme(), 10, 5, 1)
+      screen = Paint.to_screen(Doc.new(text), [], theme(), 10, 5, 1)
 
       assert %{char: "r"} = Screen.get_cell(screen, 0, 0)
       assert %{char: "1"} = Screen.get_cell(screen, 3, 0)
@@ -39,7 +40,7 @@ defmodule Geex.Highlight.PaintTest do
       text = "aé"
       # é occupies bytes 1..2; style it.
       spans = [%Span{start_byte: 1, end_byte: 3, capture: "keyword"}]
-      screen = Paint.to_screen(text, spans, theme(), 5, 1)
+      screen = Paint.to_screen(Doc.new(text), spans, theme(), 5, 1)
 
       assert %{char: "a"} = Screen.get_cell(screen, 0, 0)
       assert %{char: "é", fg: @keyword_red} = Screen.get_cell(screen, 1, 0)
@@ -49,13 +50,13 @@ defmodule Geex.Highlight.PaintTest do
       text = "aé"
       # span covers only byte 2 (the interior byte of é at bytes 1..2)
       spans = [%Span{start_byte: 2, end_byte: 3, capture: "keyword"}]
-      screen = Paint.to_screen(text, spans, theme(), 5, 1)
+      screen = Paint.to_screen(Doc.new(text), spans, theme(), 5, 1)
 
       assert %{char: "é", fg: @keyword_red} = Screen.get_cell(screen, 1, 0)
     end
 
     test "CRLF terminates the line and is not drawn as a cell" do
-      screen = Paint.to_screen("ab\r\ncd", [], theme(), 10, 5)
+      screen = Paint.to_screen(Doc.new("ab\r\ncd"), [], theme(), 10, 5)
 
       assert %{char: "a"} = Screen.get_cell(screen, 0, 0)
       assert %{char: "b"} = Screen.get_cell(screen, 1, 0)
@@ -69,7 +70,7 @@ defmodule Geex.Highlight.PaintTest do
       # "中x" — U+4E2D (3 bytes, wide) then "x". The span colours the wide glyph.
       text = "\u{4E2D}x"
       spans = [%Span{start_byte: 0, end_byte: 3, capture: "keyword"}]
-      screen = Paint.to_screen(text, spans, theme(), 10, 1)
+      screen = Paint.to_screen(Doc.new(text), spans, theme(), 10, 1)
 
       assert %{char: "\u{4E2D}", fg: @keyword_red} = Screen.get_cell(screen, 0, 0)
       # Column 1 is the continuation: empty char, carrying the wide glyph's style
@@ -81,7 +82,7 @@ defmodule Geex.Highlight.PaintTest do
 
     test "horizontal scroll drops graphemes past the left edge" do
       # "abc" scrolled right by 1 column → "a" is off-screen, "b" leads.
-      screen = Paint.to_screen("abc", [], theme(), 6, 1, 0, 0, 1)
+      screen = Paint.to_screen(Doc.new("abc"), [], theme(), 6, 1, 0, 0, 1)
       assert Screen.get_cell(screen, 0, 0).char == "b"
       assert Screen.get_cell(screen, 1, 0).char == "c"
     end
@@ -89,7 +90,7 @@ defmodule Geex.Highlight.PaintTest do
     test "a wide glyph straddling the left edge shows a blank in its visible column" do
       # "中文": each is width 2. hscroll 1 scrolls off 中's left half; its right half
       # (column 0) becomes a blank, and 文 follows at columns 1–2.
-      screen = Paint.to_screen("\u{4E2D}\u{6587}", [], theme(), 6, 1, 0, 0, 1)
+      screen = Paint.to_screen(Doc.new("\u{4E2D}\u{6587}"), [], theme(), 6, 1, 0, 0, 1)
       assert Screen.get_cell(screen, 0, 0).char == " "
       assert Screen.get_cell(screen, 1, 0).char == "\u{6587}"
       assert Screen.get_cell(screen, 2, 0).char == ""
@@ -101,7 +102,7 @@ defmodule Geex.Highlight.PaintTest do
 
     test "cells inside the selection get the palette selection bg; outside keep the editor bg" do
       sel = Selection.new({0, 1}) |> Selection.extend({0, 4})
-      screen = Paint.to_screen("hello", [], theme(), 10, 1, 0, 0, 0, sel)
+      screen = Paint.to_screen(Doc.new("hello"), [], theme(), 10, 1, 0, 0, 0, sel)
       sel_bg = theme().palette.selection
       bg = theme().palette.bg
 
@@ -116,7 +117,7 @@ defmodule Geex.Highlight.PaintTest do
       src = "def f\nx = 1"
       {:ok, spans} = Highlight.spans(src, "elixir")
       sel = Selection.new({0, 0}) |> Selection.extend({1, 1})
-      screen = Paint.to_screen(src, spans, theme(), 20, 2, 0, 0, 0, sel)
+      screen = Paint.to_screen(Doc.new(src), spans, theme(), 20, 2, 0, 0, 0, sel)
 
       # "def" keyword keeps its red fg AND gains the selection bg
       assert %{fg: @keyword_red, bg: sel_bg} = Screen.get_cell(screen, 0, 0)
@@ -127,7 +128,7 @@ defmodule Geex.Highlight.PaintTest do
     end
 
     test "no selection (nil) leaves backgrounds at the editor bg" do
-      screen = Paint.to_screen("hi", [], theme(), 5, 1, 0, 0, 0, nil)
+      screen = Paint.to_screen(Doc.new("hi"), [], theme(), 5, 1, 0, 0, 0, nil)
       assert Screen.get_cell(screen, 0, 0).bg == theme().palette.bg
     end
 
@@ -136,7 +137,7 @@ defmodule Geex.Highlight.PaintTest do
       # line 0's trailing run to the right edge; line 1's newline is *not* selected, so "cd"
       # ends without a trailing fill.
       sel = Selection.new({0, 0}) |> Selection.extend({1, 1})
-      screen = Paint.to_screen("ab\ncd", [], theme(), 10, 2, 0, 0, 0, sel)
+      screen = Paint.to_screen(Doc.new("ab\ncd"), [], theme(), 10, 2, 0, 0, 0, sel)
       sel_bg = theme().palette.selection
       bg = theme().palette.bg
 
@@ -155,7 +156,7 @@ defmodule Geex.Highlight.PaintTest do
       # "ab\r\ncd": Doc splits on \n only, so line 0 is "ab\r" (graphemes a,b,\r — len 3). A
       # selection {0,0}..{1,0} covers "ab", the zero-width \r, and the newline.
       sel = Selection.new({0, 0}) |> Selection.extend({1, 0})
-      screen = Paint.to_screen("ab\r\ncd", [], theme(), 10, 2, 0, 0, 0, sel)
+      screen = Paint.to_screen(Doc.new("ab\r\ncd"), [], theme(), 10, 2, 0, 0, 0, sel)
       sel_bg = theme().palette.selection
 
       assert Screen.get_cell(screen, 0, 0).bg == sel_bg
@@ -174,7 +175,7 @@ defmodule Geex.Highlight.PaintTest do
       src = "def f, do: :ok\n"
       {:ok, spans} = Highlight.spans(src, "elixir")
 
-      screen = Paint.to_screen(src, spans, theme(), 40, 3)
+      screen = Paint.to_screen(Doc.new(src), spans, theme(), 40, 3)
       assert %{char: "d", fg: @keyword_red} = Screen.get_cell(screen, 0, 0)
 
       out = IO.iodata_to_binary(Renderer.diff(Screen.new(40, 3), screen))

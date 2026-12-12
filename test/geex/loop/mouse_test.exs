@@ -7,6 +7,7 @@ defmodule Geex.Loop.MouseTest do
   doctest Geex.TerminalIO
 
   alias Geex.{Clipboard, Loop, Selection, Session}
+  alias Geex.Buffer.Doc
   alias Geex.Loop.{Mouse, Panes}
 
   setup do
@@ -288,20 +289,35 @@ defmodule Geex.Loop.MouseTest do
     end
   end
 
-  test "Mouse.text_pos/4 counts the horizontal scroll" do
+  test "Mouse.text_pos/5: below the text is its end, and past a CRLF line's end is before its \\r" do
+    rect = %Geex.Rect{x: 0, y: 0, w: 20, h: 8}
+
+    for text <- ["one\r\nsecond", "one\r\nsecond\r"], doc = Doc.new(text) do
+      assert {{0, 3}, _} = Mouse.text_pos(doc, rect, {0, 0}, {15, 1}, 2)
+      assert {{1, 6}, _} = Mouse.text_pos(doc, rect, {0, 0}, {15, 2}, 2)
+      # Two rows below the last line, over its start, its middle and past its end.
+      for x <- [4, 7, 15],
+          do: assert({{1, 6}, _} = Mouse.text_pos(doc, rect, {0, 0}, {x, 4}, 2))
+    end
+  end
+
+  test "Mouse.text_pos/5 counts the horizontal scroll" do
     rect = %Geex.Rect{x: 0, y: 0, w: 20, h: 6}
-    assert {{0, 12}, {0, 0}} = Mouse.text_pos("0123456789abcdef", rect, {0, 10}, {4 + 2, 1}, 2)
+
+    assert {{0, 12}, {0, 0}} =
+             Mouse.text_pos(Doc.new("0123456789abcdef"), rect, {0, 10}, {4 + 2, 1}, 2)
+
     # Right of the pane: the pointer is past its edge.
-    assert {_pos, {1, 0}} = Mouse.text_pos("x", rect, {0, 0}, {25, 1}, 2)
+    assert {_pos, {1, 0}} = Mouse.text_pos(Doc.new("x"), rect, {0, 0}, {25, 1}, 2)
     # Below the text rows (rows 1–4), on the scroll-bar row.
-    assert {_pos, {0, 1}} = Mouse.text_pos("x", rect, {0, 0}, {5, 5}, 2)
+    assert {_pos, {0, 1}} = Mouse.text_pos(Doc.new("x"), rect, {0, 0}, {5, 5}, 2)
 
     # Text taller than the rows has a scroll bar in the last column: a click there lands on the
     # last text column before it, not on text hidden under the bar.
     tall = Enum.map_join(1..10, "\n", fn _ -> String.duplicate("z", 40) end)
-    assert {{0, 14}, {1, 0}} = Mouse.text_pos(tall, rect, {0, 0}, {19, 1}, 2)
-    assert {{0, 14}, {1, 0}} = Mouse.text_pos(tall, rect, {0, 0}, {18, 1}, 2)
-    assert {{0, 13}, {0, 0}} = Mouse.text_pos(tall, rect, {0, 0}, {17, 1}, 2)
+    assert {{0, 14}, {1, 0}} = Mouse.text_pos(Doc.new(tall), rect, {0, 0}, {19, 1}, 2)
+    assert {{0, 14}, {1, 0}} = Mouse.text_pos(Doc.new(tall), rect, {0, 0}, {18, 1}, 2)
+    assert {{0, 13}, {0, 0}} = Mouse.text_pos(Doc.new(tall), rect, {0, 0}, {17, 1}, 2)
   end
 
   # The step 1 review's findings (ADR-0039).

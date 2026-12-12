@@ -11,6 +11,7 @@ defmodule Geex.Loop.TextPane do
   """
 
   alias Geex.{Cell, Rect, Screen, Selection, Theme}
+  alias Geex.Buffer.Doc
   alias Geex.Highlight.Paint
   alias Geex.Loop.{Extent, Panes, Reads, ScrollBar, State, Viewport}
 
@@ -33,7 +34,7 @@ defmodule Geex.Loop.TextPane do
   @spec draw(State.t(), Reads.t(), Rect.t(), Panes.source_tab(), map(), boolean()) ::
           {Screen.t(), Panes.source_tab(), {non_neg_integer(), non_neg_integer()} | :hidden}
   def draw(%State{theme: theme} = state, %Reads{} = reads, %Rect{} = rect, tab, view, current?) do
-    %{text: text, cursor: {line, _} = cursor} = view
+    %{doc: doc, cursor: {line, _} = cursor} = view
     %Extent{lines: total, widest: widest} = state.extents[tab.buffer]
     grid? = current? and state.minibuffer.mode == :grid
     top = if grid?, do: 1, else: 0
@@ -61,7 +62,7 @@ defmodule Geex.Loop.TextPane do
     # (ADR-0035), nor all of a long line's (BUG-13).
     {screen, {cx, cy}, hscroll} =
       paint(
-        text,
+        doc,
         &reads.spans.(tab.buffer, &1),
         theme,
         cursor,
@@ -167,7 +168,7 @@ defmodule Geex.Loop.TextPane do
   `nil`.
   """
   @spec paint(
-          String.t(),
+          Doc.t(),
           Paint.highlight() | ([{non_neg_integer(), non_neg_integer()}] -> Paint.highlight()),
           Theme.t(),
           {non_neg_integer(), non_neg_integer()},
@@ -182,7 +183,7 @@ defmodule Geex.Loop.TextPane do
         ) ::
           {Screen.t(), {non_neg_integer(), integer()}, non_neg_integer()}
   def paint(
-        text,
+        doc,
         spans,
         %Theme{} = theme,
         {cursor_line, _} = cursor,
@@ -195,16 +196,16 @@ defmodule Geex.Loop.TextPane do
         tab \\ 2,
         found \\ nil
       ) do
-    lines = Viewport.line_count(text)
+    lines = Doc.line_count(doc)
     gw = Viewport.gutter_width(lines)
     text_w = max(w - gw, 0)
-    {dcol, cy} = Viewport.cursor_xy(text, cursor, scroll, tab)
+    {dcol, cy} = Viewport.cursor_xy(doc, cursor, scroll, tab)
 
     hscroll =
       if follow?, do: Viewport.scroll_for(hscroll, dcol, text_w, @hscrolloff), else: hscroll
 
     screen =
-      text
+      doc
       |> Paint.to_screen(spans, theme, w, h, scroll, gw, hscroll, selection, tab, found)
       |> draw_gutter(lines, theme, h, scroll, gw, cursor_line)
       |> cursor_line_overlay(theme, w, cy, selection)

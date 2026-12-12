@@ -19,7 +19,8 @@ defmodule Geex.Buffer.Doc do
   a list of lines cost every line before it (BUG-39).
 
   Only this module knows of the pieces. Everything else asks for a line (`line/2`), some of them
-  (`lines/3`), all of them (`lines/1`) or the text (`text/1`). How a text is cut follows from the
+  (`lines/3`), all of them (`lines/1`) or the text (`text/1`), or works something out piece by
+  piece and keeps it through an edit (`by_piece/3`). How a text is cut follows from the
   text it was loaded from and the edits since, so replaying the same commands makes an equal
   `Doc`. Two that hold the same text may still be cut differently: compare their texts.
   """
@@ -303,6 +304,39 @@ defmodule Geex.Buffer.Doc do
   # `text` after the newline at byte `at`, and `text` before the newline its last `n` bytes follow.
   defp after_line(text, at), do: binary_part(text, at + 1, byte_size(text) - at - 1)
   defp before_line(text, n), do: binary_part(text, 0, byte_size(text) - n - 1)
+
+  @doc """
+  What `fun` answers for each piece of the text, a run of whole lines, in order: a list of
+  `{piece, answer}`. `last` is such a list for the document as it was before (`[]` for none): the
+  pieces both start with and both end with keep their answer, and `fun` is asked for the others.
+  So what depends on every line costs an edit the piece it is in (`Geex.Loop.Extent`).
+
+      iex> alias Geex.Buffer.Doc
+      iex> answers = fn doc, last -> Doc.by_piece(doc, last, &byte_size/1) end
+      iex> doc = Doc.new("ab\\ncd")
+      iex> was = answers.(doc, [])
+      iex> {:ok, doc} = Doc.insert(doc, {1, 2}, "e")
+      iex> Enum.map([was, answers.(doc, was)], fn [{_piece, bytes}] -> bytes end)
+      [5, 6]
+  """
+  @spec by_piece(t(), [{piece(), answer}], (String.t() -> answer)) :: [{piece(), answer}, ...]
+        when answer: term()
+  def by_piece(%__MODULE__{pieces: pieces}, last, fun) do
+    {first, pieces, last} = same(pieces, last, [])
+    {ending, changed, _gone} = same(Enum.reverse(pieces), Enum.reverse(last), [])
+
+    changed
+    |> Enum.reduce(ending, fn {_lines, text} = piece, after_it ->
+      [{piece, fun.(text)} | after_it]
+    end)
+    |> then(&:lists.reverse(first, &1))
+  end
+
+  # The answers of the pieces both lists start with, the last one first, and what each has after.
+  defp same([piece | pieces], [{piece, _answer} = known | last], acc),
+    do: same(pieces, last, [known | acc])
+
+  defp same(pieces, last, acc), do: {acc, pieces, last}
 
   # --- pieces ---
 

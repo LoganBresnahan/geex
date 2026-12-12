@@ -312,6 +312,32 @@ defmodule Geex.Buffer.DocWalksTest do
     end
   end
 
+  # What the extent of a file is kept by (`Geex.Loop.Extent`): an edit asks for the pieces it changed.
+  property "by_piece/3 answers for every piece, asking only for those between the shared ends" do
+    check all({a, b} <- two()) do
+      answer = fn text -> {:answer, text} end
+      last = Doc.by_piece(a, [], answer)
+      assert last == for({_lines, text} = piece <- a.pieces, do: {piece, answer.(text)})
+
+      asked = fn text ->
+        send(self(), {:asked, text})
+        answer.(text)
+      end
+
+      now = Doc.by_piece(b, last, asked)
+      assert now == Doc.by_piece(b, [], answer)
+
+      first = Enum.zip(a.pieces, b.pieces) |> Enum.take_while(fn {x, y} -> x == y end) |> length()
+      [left_a, left_b] = for d <- [a, b], do: d.pieces |> Enum.drop(first) |> Enum.reverse()
+      ending = Enum.zip(left_a, left_b) |> Enum.take_while(fn {x, y} -> x == y end) |> length()
+
+      for {_lines, text} <- left_b |> Enum.drop(ending) |> Enum.reverse(),
+          do: assert_received({:asked, ^text})
+
+      refute_received {:asked, _}
+    end
+  end
+
   property "Blame.step/4 is what it was, after an edit and between any two documents" do
     check all({before, later} <- two(), writers <- list_of(Gen.actor(), max_length: 3)) do
       lines = Doc.line_count(before)

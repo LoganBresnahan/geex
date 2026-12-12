@@ -11,6 +11,7 @@ defmodule Geex.Loop.Mouse do
   """
 
   alias Geex.{Rect, Width}
+  alias Geex.Buffer.Doc
   alias Geex.Loop.Viewport
 
   # Two presses closer than this, on the same cell, are a double-click.
@@ -19,38 +20,38 @@ defmodule Geex.Loop.Mouse do
   @type pos :: {non_neg_integer(), non_neg_integer()}
 
   @doc """
-  The caret at screen cell `{x, y}` in a file pane at `rect` showing `text` scrolled to
+  The caret at screen cell `{x, y}` in a file pane at `rect` showing `doc` scrolled to
   `{scroll, hscroll}`, and which way the pointer is at or past the text's edge: `{dx, dy}`, each
   `-1` (on the gutter or left of it, or above the text), `0`, or `1` (on the text's last column
   or past it, or below the text). A point outside the text lands on the nearest caret inside it.
 
       iex> rect = %Geex.Rect{x: 10, y: 0, w: 30, h: 10}
-      iex> text = "one\\n字字x\\nthree"
+      iex> doc = Geex.Buffer.Doc.new("one\\n字字x\\nthree")
       iex> # the gutter is 4 columns, so the text starts at x 14, on row 1 (under the tab bar)
-      iex> Geex.Loop.Mouse.text_pos(text, rect, {0, 0}, {16, 2}, 2)
+      iex> Geex.Loop.Mouse.text_pos(doc, rect, {0, 0}, {16, 2}, 2)
       {{1, 1}, {0, 0}}
-      iex> Geex.Loop.Mouse.text_pos(text, rect, {0, 0}, {17, 2}, 2)
+      iex> Geex.Loop.Mouse.text_pos(doc, rect, {0, 0}, {17, 2}, 2)
       {{1, 1}, {0, 0}}
-      iex> Geex.Loop.Mouse.text_pos(text, rect, {0, 0}, {35, 1}, 2)
+      iex> Geex.Loop.Mouse.text_pos(doc, rect, {0, 0}, {35, 1}, 2)
       {{0, 3}, {0, 0}}
-      iex> Geex.Loop.Mouse.text_pos(text, rect, {0, 0}, {12, 0}, 2)
+      iex> Geex.Loop.Mouse.text_pos(doc, rect, {0, 0}, {12, 0}, 2)
       {{0, 0}, {-1, -1}}
   """
   @spec text_pos(
-          String.t(),
+          Doc.t(),
           Rect.t(),
           {non_neg_integer(), non_neg_integer()},
           {integer(), integer()},
           pos_integer()
         ) ::
           {pos(), {-1 | 0 | 1, -1 | 0 | 1}}
-  def text_pos(text, %Rect{} = rect, {scroll, hscroll}, {x, y}, tab) do
-    lines = String.split(text, "\n")
-    gw = Viewport.gutter_width(length(lines))
+  def text_pos(doc, %Rect{} = rect, {scroll, hscroll}, {x, y}, tab) do
+    lines = Doc.line_count(doc)
+    gw = Viewport.gutter_width(lines)
     # The text rows: under the tab bar, above the scroll-bar row. The text columns: after the
     # gutter, before the vertical scroll bar when the text overflows the rows.
     rows = max(rect.h - 2, 1)
-    cols = max(rect.w - gw - if(length(lines) > rows, do: 1, else: 0), 1)
+    cols = max(rect.w - gw - if(lines > rows, do: 1, else: 0), 1)
     row = y - rect.y - 1
     col = x - rect.x - gw
 
@@ -60,17 +61,18 @@ defmodule Geex.Loop.Mouse do
     dx = if(col < 0, do: -1, else: if(col >= cols - 1, do: 1, else: 0))
     col = min(col, cols - 1)
 
-    line = scroll + (row |> max(0) |> min(rows - 1))
+    under = scroll + (row |> max(0) |> min(rows - 1))
+    line = min(under, lines - 1)
+    text_line = Doc.line(doc, line)
+    # A line's end, which a CRLF line's is before its `\r`: below the last line, and past any.
+    ending = text_line |> String.replace_suffix("\r", "") |> Geex.Text.length()
 
-    if line >= length(lines) do
-      last = length(lines) - 1
-      {{last, Geex.Text.length(String.replace_suffix(List.last(lines), "\r", ""))}, {dx, dy}}
-    else
-      text_line = Enum.at(lines, line)
-      g = Width.col_at_display(text_line, max(col, 0) + hscroll + 1, tab) - 1
-      # Past a CRLF line's end is before its `\r`.
-      {{line, min(g, Geex.Text.length(String.replace_suffix(text_line, "\r", "")))}, {dx, dy}}
-    end
+    g =
+      if under > line,
+        do: ending,
+        else: min(Width.col_at_display(text_line, max(col, 0) + hscroll + 1, tab) - 1, ending)
+
+    {{line, g}, {dx, dy}}
   end
 
   @doc """

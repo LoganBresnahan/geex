@@ -2,7 +2,7 @@
 
 - **Status:** Accepted 2026-12-11 (the maintainer's go for a tree-based `Doc`, with leave to
   accept the ADR), item 26.7 of the [roadmap](../roadmap.md). Built 2026-12-12 (the amendments
-  below)
+  below), but for the last one's "next"
 - **Date:** 2026-12-11
 - **Amends:** [ADR-0031](0031-undo-redo-history-operations.md) §2 (an undo replays from the base),
   [ADR-0032](0032-listener-first-agent-integration.md)'s step-e amendment (a blame is one entry per
@@ -188,3 +188,34 @@ this ADR and now):
 After 20,000 edits it is the same 2 ms. In the terminal, `Alt+Z` on the 900 KB file reaches the
 screen in 63 ms, where it took 1.8 s. The 50 states kept by 5,000 edits take about 440 KB there.
 Opening the file still replays every command (§ Consequences).
+
+---
+
+## Amendment (2026-12-12, third): a frame drawn from the pieces
+
+§2, for what the loop draws. A buffer's view (`Geex.Buffer.view/2`) carries its `Doc` beside the
+text, and a frame and the mouse ask that for the rows on screen, the byte the first of them starts
+at, the cursor's line and the line count. Each of those split or scanned the whole text.
+
+- **How far a file reaches is kept by its pieces.** `Doc.by_piece/3` gives what a function answers
+  for each piece of a text, and keeps an earlier call's answers for the pieces the two documents
+  start and end with. The widest line (`Geex.Loop.Extent`) is the widest of the pieces', so a
+  change measures the piece it is in. What a piece is stays the `Doc`'s own business.
+- **The view still has the text**, whole, for what reads all of it: a search, a replace's plan, a
+  hash. Its bytes are shared between processes; the pieces are copied with each view, 4,900 words
+  on the 900 KB file.
+- **A frame costs the same in a file of any size.** `size_cost_test.exs` draws one, and one after a
+  notch of the wheel, in a file of 1,000 lines and in one of 100,000: 166,000 reductions and
+  168,000, where the code before took 169,000 and 539,000.
+
+A frame on 900 KB, with the key before it (medians of 41, an idle machine):
+
+| | Elixir | Chinese |
+| --- | --- | --- |
+| a repaint | 7.1 → 3.6 ms | 7.6 → 6.8 ms |
+| a notch of the wheel | 7.2 → 3.5 ms | 7.2 → 6.9 ms |
+| `Down` | 11.8 → 7.6 ms | 8.0 → 7.2 ms |
+| a typed character | 13.7 → 8.1 ms | 33 → 6.4 ms |
+
+What a `Down` and a typed character still take over a repaint is the key's own work, which reads
+the text as a whole (`Geex.Loop.Keymap`). It is next.

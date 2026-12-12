@@ -3,44 +3,45 @@ defmodule Geex.Loop.ViewportTest do
 
   doctest Geex.Loop.Viewport
 
+  alias Geex.Buffer.Doc
   alias Geex.Loop.Viewport
 
   describe "cursor_xy/4 — width-correct cursor position" do
     test "ASCII: x is the grapheme count, y is the line minus scroll" do
-      assert Viewport.cursor_xy("hello", {0, 3}, 0) == {3, 0}
+      assert Viewport.cursor_xy(Doc.new("hello"), {0, 3}, 0) == {3, 0}
     end
 
     test "a wide glyph before the cursor shifts x by two" do
       # "a中" before the cursor occupies 1 + 2 = 3 columns (U+4E2D is wide).
-      assert Viewport.cursor_xy("a\u{4E2D}b", {0, 2}, 0) == {3, 0}
+      assert Viewport.cursor_xy(Doc.new("a\u{4E2D}b"), {0, 2}, 0) == {3, 0}
     end
 
     test "the cursor's line selects the line; col counts within it" do
-      assert Viewport.cursor_xy("ab\ncd", {1, 1}, 0) == {1, 1}
+      assert Viewport.cursor_xy(Doc.new("ab\ncd"), {1, 1}, 0) == {1, 1}
     end
 
     test "scroll lifts the row" do
-      assert Viewport.cursor_xy("a\nb\nc", {2, 0}, 1) == {0, 1}
+      assert Viewport.cursor_xy(Doc.new("a\nb\nc"), {2, 0}, 1) == {0, 1}
     end
 
     test "col past the line end clamps to the line width" do
-      assert Viewport.cursor_xy("ab", {0, 9}, 0) == {2, 0}
+      assert Viewport.cursor_xy(Doc.new("ab"), {0, 9}, 0) == {2, 0}
     end
 
     test "a line past the text end is empty (x = 0)" do
-      assert Viewport.cursor_xy("ab", {3, 0}, 0) == {0, 3}
+      assert Viewport.cursor_xy(Doc.new("ab"), {3, 0}, 0) == {0, 3}
     end
   end
 
   describe "gutter_width/1 — line-number gutter sizing" do
     test "a small file gets the two-digit minimum (4 columns)" do
-      assert Viewport.gutter_width("") == 4
-      assert Viewport.gutter_width("a\nb\nc") == 4
+      assert Viewport.gutter_width(1) == 4
+      assert Viewport.gutter_width(3) == 4
     end
 
     test "grows when the line count crosses a power of ten" do
-      assert Viewport.gutter_width(String.duplicate("x\n", 98) <> "x") == 4
-      assert Viewport.gutter_width(String.duplicate("x\n", 99) <> "x") == 5
+      assert Viewport.gutter_width(99) == 4
+      assert Viewport.gutter_width(100) == 5
     end
   end
 

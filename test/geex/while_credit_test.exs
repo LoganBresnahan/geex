@@ -8,6 +8,7 @@ defmodule Geex.WhileCreditTest do
   @moduletag :capture_log
 
   alias Geex.{Attest, Buffer, Edits, Reconcile, Screen}
+  alias Geex.Buffer.Doc
   alias Geex.Edits.Log
   alias Geex.Ledger.{Restore, Spool}
   alias Geex.Loop.{EditsPane, StatusLine, TextPane}
@@ -248,7 +249,7 @@ defmodule Geex.WhileCreditTest do
     assert entry.who == "claude-code/s1 (while Bash)"
 
     theme = Geex.Fixtures.birds()
-    {screen, _cursor, _h} = TextPane.paint("a\nb\nc", [], theme, {0, 0}, 30, 3, 0)
+    {screen, _cursor, _h} = TextPane.paint(Doc.new("a\nb\nc"), [], theme, {0, 0}, 30, 3, 0)
     blame = [{{:agent, bash}, 1}, {{:agent, who}, 2}, nil]
     marked = TextPane.agent_marks(screen, blame, 0, 3, theme)
     assert Screen.get_cell(marked, 0, 0).char == "╎"

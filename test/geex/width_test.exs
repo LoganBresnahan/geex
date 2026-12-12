@@ -5,6 +5,7 @@ defmodule Geex.WidthTest do
   doctest Geex.Width
 
   alias Geex.{Gen, Screen, Width}
+  alias Geex.Buffer.Doc
   alias Geex.Highlight.Paint
   alias Geex.Loop.Viewport
 
@@ -132,11 +133,11 @@ defmodule Geex.WidthTest do
       columns = model_columns(graphemes, tab)
 
       for {_g, col} <- Enum.with_index(graphemes), (col + 1) in columns do
-        {x, 0} = Viewport.cursor_xy(line, {0, col}, 0, tab)
+        {x, 0} = Viewport.cursor_xy(Doc.new(line), {0, col}, 0, tab)
         assert Width.col_at_display(line, x + 1, tab) == col + 1
       end
 
-      {end_x, 0} = Viewport.cursor_xy(line, {0, length(graphemes)}, 0, tab)
+      {end_x, 0} = Viewport.cursor_xy(Doc.new(line), {0, length(graphemes)}, 0, tab)
       assert end_x == length(columns)
       assert Width.col_at_display(line, end_x + 1, tab) == length(graphemes) + 1
     end
@@ -188,7 +189,7 @@ defmodule Geex.WidthTest do
       graphemes = Geex.Text.graphemes(line)
       width = Width.line(line, tab)
       w = x0 + width + 2
-      screen = Paint.to_screen(line, [], theme, w, 1, 0, x0, hscroll, nil, tab)
+      screen = Paint.to_screen(Doc.new(line), [], theme, w, 1, 0, x0, hscroll, nil, tab)
 
       for display_x <- (hscroll + 1)..(width + 2)//1 do
         gx = Width.col_at_display(line, display_x, tab)

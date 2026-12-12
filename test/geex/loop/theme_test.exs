@@ -103,7 +103,7 @@ defmodule Geex.Loop.ThemeTest do
     # Back to the editor, select all: the text is reversed.
     state = send_io(state, {:key, :esc}) |> send_io({:alt, ?a})
     {_state, screen} = frame(state)
-    gutter = Viewport.gutter_width("a.txt\n")
+    gutter = Viewport.gutter_width(2)
     assert :reverse in Screen.get_cell(screen, 30 + gutter, 1).attrs
   end
 

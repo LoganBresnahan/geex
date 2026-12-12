@@ -6,6 +6,7 @@ defmodule Geex.Loop.Viewport do
   they agree on what is where. How far the text reaches is `Geex.Loop.Extent`.
   """
 
+  alias Geex.Buffer.Doc
   alias Geex.Width
 
   @doc """
@@ -16,37 +17,27 @@ defmodule Geex.Loop.Viewport do
   (roadmap item 18.7).
   """
   @spec cursor_xy(
-          String.t(),
+          Doc.t(),
           {non_neg_integer(), non_neg_integer()},
           non_neg_integer(),
           pos_integer()
         ) :: {non_neg_integer(), integer()}
-  def cursor_xy(text, {line, col}, scroll, tab \\ 2) do
+  def cursor_xy(doc, {line, col}, scroll, tab \\ 2) do
     # Measured up to the cursor only, an ASCII run by its bytes (`Width.seek/3`, BUG-13).
-    {_byte, _col, x} = text |> line_at(line) |> Width.seek({:col, col}, tab)
+    {_byte, _col, x} = Width.seek(Doc.line(doc, line) || "", {:col, col}, tab)
     {x, line - scroll}
   end
 
   @doc """
-  The width in columns of the line-number gutter for a text, or for its count of lines: enough
-  digits for the highest line number (1-based), at least two, plus a one-column margin on each
-  side. Grows as the file crosses a power of ten, so the numbers stay right-aligned.
+  The width in columns of the line-number gutter for a text of `lines` lines: enough digits for
+  the highest line number (1-based), at least two, plus a one-column margin on each side. Grows as
+  the file crosses a power of ten, so the numbers stay right-aligned.
 
       iex> Enum.map([1, 99, 100, 1000], &Geex.Loop.Viewport.gutter_width/1)
       [4, 4, 5, 6]
-      iex> Geex.Loop.Viewport.gutter_width("one\\ntwo")
-      4
   """
-  @spec gutter_width(String.t() | pos_integer()) :: pos_integer()
-  def gutter_width(text) when is_binary(text), do: text |> line_count() |> gutter_width()
+  @spec gutter_width(pos_integer()) :: pos_integer()
   def gutter_width(lines), do: max(length(Integer.digits(lines)), 2) + 2
-
-  @doc """
-  How many lines `text` has: one more than its newlines, found natively, so no line is copied out
-  (ADR-0035).
-  """
-  @spec line_count(String.t()) :: pos_integer()
-  def line_count(text), do: length(:binary.matches(text, "\n")) + 1
 
   @doc "Line `line` of `text` (0-based), or `\"\"` past its end."
   @spec line_at(String.t(), integer()) :: String.t()

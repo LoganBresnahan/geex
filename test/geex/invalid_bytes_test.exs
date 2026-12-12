@@ -47,13 +47,14 @@ defmodule Geex.InvalidBytesTest do
             hscroll <- integer(0..20),
             tab <- member_of([1, 2, 4, 8])
           ) do
-      screen = Paint.to_screen(text, [], Geex.Fixtures.birds(), w, 6, 0, 0, hscroll, nil, tab)
+      screen =
+        Paint.to_screen(Doc.new(text), [], Geex.Fixtures.birds(), w, 6, 0, 0, hscroll, nil, tab)
 
       for y <- 0..(screen.h - 1), x <- 0..(screen.w - 1) do
         assert String.valid?(Geex.Screen.get_cell(screen, x, y).char)
       end
 
-      assert Extent.measure(text, tab).lines == length(lines)
+      assert Extent.measure(Doc.new(text), tab).lines == length(lines)
 
       for {line, row} <- Enum.with_index(lines) do
         n = length(graphemes_of(line))
@@ -61,7 +62,7 @@ defmodule Geex.InvalidBytesTest do
         assert Enum.join(graphemes_of(line)) == line
 
         for col <- 0..(n + 1) do
-          assert {x, ^row} = Viewport.cursor_xy(text, {row, col}, 0, tab)
+          assert {x, ^row} = Viewport.cursor_xy(Doc.new(text), {row, col}, 0, tab)
           assert x >= 0
         end
 
@@ -144,7 +145,7 @@ defmodule Geex.InvalidBytesTest do
 
   describe "the cases" do
     defp row0(text, w \\ 20) do
-      screen = Paint.to_screen(text, [], Geex.Fixtures.birds(), w, 1, 0, 0, 0, nil, 4)
+      screen = Paint.to_screen(Doc.new(text), [], Geex.Fixtures.birds(), w, 1, 0, 0, 0, nil, 4)
 
       Enum.map_join(0..(w - 1), &Geex.Screen.get_cell(screen, &1, 0).char)
       |> String.trim_trailing()
@@ -153,8 +154,8 @@ defmodule Geex.InvalidBytesTest do
     test "a Latin-1 line draws its byte as one �; the cursor counts it as one column" do
       text = "caf" <> <<0xE9>> <> "!"
       assert row0(text) == "caf�!"
-      assert Viewport.cursor_xy(text, {0, 3}, 0) == {3, 0}
-      assert Viewport.cursor_xy(text, {0, 4}, 0) == {4, 0}
+      assert Viewport.cursor_xy(Doc.new(text), {0, 3}, 0) == {3, 0}
+      assert Viewport.cursor_xy(Doc.new(text), {0, 4}, 0) == {4, 0}
       assert Text.length(text) == 5
     end
 
@@ -162,16 +163,16 @@ defmodule Geex.InvalidBytesTest do
       text = "👍" <> <<0xFF, 0xFE>> <> "a"
       assert Text.graphemes(text) == ["👍", <<0xFF>>, <<0xFE>>, "a"]
       assert row0(text) == "👍" <> "" <> "��a"
-      assert Viewport.cursor_xy(text, {0, 1}, 0) == {2, 0}
-      assert Viewport.cursor_xy(text, {0, 3}, 0) == {4, 0}
+      assert Viewport.cursor_xy(Doc.new(text), {0, 1}, 0) == {2, 0}
+      assert Viewport.cursor_xy(Doc.new(text), {0, 3}, 0) == {4, 0}
       assert Width.line(text, 4) == 5
     end
 
     test "a line starting with an invalid byte" do
       text = <<0xFF>> <> "abc"
       assert row0(text) == "�abc"
-      assert Viewport.cursor_xy(text, {0, 0}, 0) == {0, 0}
-      assert Viewport.cursor_xy(text, {0, 1}, 0) == {1, 0}
+      assert Viewport.cursor_xy(Doc.new(text), {0, 0}, 0) == {0, 0}
+      assert Viewport.cursor_xy(Doc.new(text), {0, 1}, 0) == {1, 0}
       assert Width.col_at_display(text, 1, 4) == 1
       assert Width.col_at_display(text, 2, 4) == 2
     end
@@ -218,12 +219,15 @@ defmodule Geex.InvalidBytesTest do
       fr: fr,
       long: long
     } do
-      assert ms(fn -> Paint.to_screen(long, [], Geex.Fixtures.birds(), 100, 5) end) < 300
+      assert ms(fn -> Paint.to_screen(Doc.new(long), [], Geex.Fixtures.birds(), 100, 5) end) < 300
       # The cursor's column a million characters in walks the non-ASCII line, as on main (~80 ms
       # here, ~300 ms on CI's runner), so the bound is against the same line without the pair:
       # the fallback adds nothing to it (it cost the rest of the line per grapheme before).
-      clean = ms(fn -> Viewport.cursor_xy(fr, {0, 1_000_000}, 0, 4) end)
-      assert ms(fn -> Viewport.cursor_xy(long, {0, 1_000_000}, 0, 4) end) < 2 * clean + 50
+      clean = ms(fn -> Viewport.cursor_xy(Doc.new(fr), {0, 1_000_000}, 0, 4) end)
+
+      assert ms(fn -> Viewport.cursor_xy(Doc.new(long), {0, 1_000_000}, 0, 4) end) <
+               2 * clean + 50
+
       # The insert in reductions, not wall-clock time (ADR-0057): BUG-31's twin, 20 ms on the
       # clock before. About 800–3,100 reductions (OTP 28); a fallback that segments the whole
       # line costs about 22 million, and one walk of the line about 4.8 million.
@@ -244,7 +248,9 @@ defmodule Geex.InvalidBytesTest do
     end
 
     test "a 32 KB line of ™ and invalid bytes, each pair a fallback", %{pairs: pairs} do
-      assert ms(fn -> Paint.to_screen(pairs, [], Geex.Fixtures.birds(), 100, 5) end) < 300
+      assert ms(fn -> Paint.to_screen(Doc.new(pairs), [], Geex.Fixtures.birds(), 100, 5) end) <
+               300
+
       assert ms(fn -> Width.line(pairs, 4) end) < 300
       assert Text.length(pairs) == 16_000
     end

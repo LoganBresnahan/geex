@@ -12,6 +12,7 @@ defmodule Geex.Highlight.Paint do
   """
 
   alias Geex.{Cell, Screen, Selection, Theme, Width}
+  alias Geex.Buffer.Doc
   alias Geex.Theme.Style
 
   @typedoc "Highlight spans, alone or with the byte ranges of a background (ADR-0056)."
@@ -52,14 +53,14 @@ defmodule Geex.Highlight.Paint do
   end
 
   @doc """
-  Project `text` highlighted by `spans` under `theme` onto a `w`×`h` `Geex.Screen`,
+  Project `doc`'s text highlighted by `spans` under `theme` onto a `w`×`h` `Geex.Screen`,
   scrolled down by `scroll` rows (the first visible buffer line), inset from the left by
   `x0` columns (the line-number gutter — text begins at column `x0`), and scrolled right
   by `hscroll` display columns (the first `hscroll` columns of each line are off-screen).
 
-  Splits on `\n` into lines — the **same split `Geex.Buffer.Doc` uses**, so a `\r` is
-  ordinary line content at its Doc column (a CRLF line's `\r` is *not* folded into a `\r\n`
-  terminator grapheme), and Paint's column model matches the cursor's and a selection's.
+  The lines are the Doc's, which splits on `\n` alone, so a `\r` is ordinary line content at its
+  column (a CRLF line's `\r` is *not* folded into a `\r\n` terminator grapheme), and Paint's
+  column model matches the cursor's and a selection's.
   Each line is then walked grapheme by grapheme, tracking the byte offset (so multibyte
   characters map to the right span — the `\n` between lines is the one byte that keeps these
   offsets aligned with the original text) and the line's **virtual column** (its display
@@ -92,7 +93,7 @@ defmodule Geex.Highlight.Paint do
   matches and the selection draw over it. A palette with no `typescript` colour draws none.
   """
   @spec to_screen(
-          String.t(),
+          Doc.t(),
           highlight() | ([{non_neg_integer(), non_neg_integer()}] -> highlight()),
           Theme.t(),
           non_neg_integer(),
@@ -106,7 +107,7 @@ defmodule Geex.Highlight.Paint do
         ) ::
           Screen.t()
   def to_screen(
-        text,
+        doc,
         spans,
         %Theme{} = theme,
         w,
@@ -118,13 +119,13 @@ defmodule Geex.Highlight.Paint do
         tab \\ 2,
         found \\ nil
       )
-      when is_binary(text) and w >= 0 and h >= 0 and scroll >= 0 and x0 >= 0 and hscroll >= 0 do
-    # Only the rows on screen are walked, sliced out of the text by their byte offsets (one
-    # native scan for the newlines), and of each row only the graphemes that can show, from the
-    # horizontal scroll to the pane's right edge (BUG-13: a 2 MB line costs its 100 columns, not
-    # its 2 million characters). Only the spans over those bytes are resolved: a frame costs
-    # what the screen shows, not what the file holds (ADR-0035).
-    windows = windows(text, scroll, h, max(w - x0, 0), hscroll, tab)
+      when w >= 0 and h >= 0 and scroll >= 0 and x0 >= 0 and hscroll >= 0 do
+    # Only the rows on screen are read (`Doc.lines/3`, ADR-0058), and of each row only the
+    # graphemes that can show are walked, from the horizontal scroll to the pane's right edge
+    # (BUG-13: a 2 MB line costs its 100 columns, not its 2 million characters). Only the spans
+    # over those bytes are resolved: a frame costs what the screen shows, not what the file
+    # holds (ADR-0035).
+    windows = windows(doc, scroll, h, max(w - x0, 0), hscroll, tab)
     # Fetched by window, a span comes once per window it crosses, and the windows' answers in any
     # order. Sorted by start (stable), as the highlighter lists them, every copy sits beside the
     # span's place in the whole list, so an equal-width tie goes where the whole list sends it
@@ -206,35 +207,37 @@ defmodule Geex.Highlight.Paint do
   end
 
   @doc """
-  The byte ranges of `text` a frame paints, scrolled down by `scroll` rows and right by
+  The byte ranges of `doc`'s text a frame paints, scrolled down by `scroll` rows and right by
   `hscroll` display columns, `cols` text columns wide, `h` rows high: for each row the bytes of
   the graphemes that can show (a wide glyph straddling the left edge among them: it shows its
   second half), adjacent rows' ranges merged. What a frame needs highlighted.
 
-      iex> Geex.Highlight.Paint.visible_ranges("ab\\ncdefgh\\ni", 0, 3, 3, 2)
+      iex> doc = Geex.Buffer.Doc.new("ab\\ncdefgh\\ni")
+      iex> Geex.Highlight.Paint.visible_ranges(doc, 0, 3, 3, 2)
       [{2, 2}, {5, 8}, {11, 11}]
   """
   @spec visible_ranges(
-          String.t(),
+          Doc.t(),
           non_neg_integer(),
           non_neg_integer(),
           non_neg_integer(),
           non_neg_integer(),
           pos_integer()
         ) :: [{non_neg_integer(), non_neg_integer()}]
-  def visible_ranges(text, scroll, h, cols, hscroll, tab \\ 2),
-    do: ranges(windows(text, scroll, h, cols, hscroll, tab))
+  def visible_ranges(doc, scroll, h, cols, hscroll, tab \\ 2),
+    do: ranges(windows(doc, scroll, h, cols, hscroll, tab))
 
   # Each visible row's window: the graphemes from the first that draws into display column
   # `hscroll` or past it (so a wide glyph or a tab straddling the left edge, which shows its
   # second half) to the last that starts before `hscroll + cols`, as `{grapheme, byte, col, vcol, width}` (byte and
   # column within the line, vcol from the line's start), and how the row ends: `{len, vcol}`
   # when the line ends on screen, `:past_edge` when it runs on past the right edge.
-  defp windows(text, scroll, h, cols, hscroll, tab) do
-    {lines, first_byte, _last} = visible_lines(text, scroll, h)
-
+  defp windows(doc, scroll, h, cols, hscroll, tab) do
     {windows, _byte} =
-      Enum.map_reduce(lines, first_byte, fn {line, row}, byte0 ->
+      doc
+      |> Doc.lines(scroll, h)
+      |> Enum.with_index(scroll)
+      |> Enum.map_reduce(Doc.byte_offset(doc, {scroll, 0}), fn {line, row}, byte0 ->
         {b, col, v} = Width.seek(line, {:vcol, hscroll}, tab)
         {graphemes, ending} = walk(line, b, col, v, hscroll + cols, tab, [])
         from = if graphemes == [], do: b, else: elem(hd(graphemes), 1)
@@ -286,40 +289,6 @@ defmodule Geex.Highlight.Paint do
     |> Enum.reverse()
   end
 
-  @doc """
-  The lines from row `scroll` on, at most `h` of them, as `{line, row}`, with the byte range
-  they cover in `text`: `{lines, first_byte, end_byte}`, where `end_byte` is past the last
-  shown line. Lines split on `\n` only, as `Geex.Buffer.Doc` splits them.
-
-      iex> Geex.Highlight.Paint.visible_lines("a\\nbb\\nccc\\nd", 1, 2)
-      {[{"bb", 1}, {"ccc", 2}], 2, 8}
-      iex> Geex.Highlight.Paint.visible_lines("a\\n", 1, 5)
-      {[{"", 1}], 2, 2}
-      iex> Geex.Highlight.Paint.visible_lines("a", 3, 5)
-      {[], 1, 1}
-  """
-  @spec visible_lines(String.t(), non_neg_integer(), non_neg_integer()) ::
-          {[{String.t(), non_neg_integer()}], non_neg_integer(), non_neg_integer()}
-  def visible_lines(text, scroll, h) do
-    # Every line's start: 0, then one past each newline.
-    starts = List.to_tuple([0 | for({at, 1} <- :binary.matches(text, "\n"), do: at + 1)])
-    count = tuple_size(starts)
-    size = byte_size(text)
-    rows = Enum.to_list(scroll..min(scroll + h - 1, count - 1)//1)
-    line_end = fn row -> if row + 1 < count, do: elem(starts, row + 1) - 1, else: size end
-
-    lines =
-      for row <- rows do
-        start = elem(starts, row)
-        {binary_part(text, start, line_end.(row) - start), row}
-      end
-
-    case rows do
-      [] -> {[], size, size}
-      [first | _] -> {lines, elem(starts, first), line_end.(List.last(rows))}
-    end
-  end
-
   # Tint screen-row `sy` from column `sx` to the right edge `w` with `cell` — the selection
   # fill for a line whose newline is selected. A no-op above the viewport or once the content
   # already reaches the edge; `Geex.Screen` drops any cell below it.
@@ -347,7 +316,8 @@ defmodule Geex.Highlight.Paint do
     end
   end
 
-  defp marked_at?(row, byte, size), do: Enum.any?(row, fn {s, e} -> s < byte + size and e > byte end)
+  defp marked_at?(row, byte, size),
+    do: Enum.any?(row, fn {s, e} -> s < byte + size and e > byte end)
 
   # A cell in a range: the range's background, unless its syntax style has one of its own.
   defp under(cell, %Style{bg: own}, _ts_bg) when own != :default, do: cell

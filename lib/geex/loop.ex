@@ -1838,13 +1838,13 @@ defmodule Geex.Loop do
     state = %{enter_pane({:file, id}, state) | click: {now, m.x, m.y, :text}}
 
     case pane_view(state, id) do
-      {tab, %{text: text}} when m.y > rect.y ->
+      {tab, %{text: text, doc: doc}} when m.y > rect.y ->
         {{line, col} = pos, _edge} =
-          Mouse.text_pos(text, rect, {tab.scroll, tab.hscroll}, {m.x, m.y}, state.tab_size)
+          Mouse.text_pos(doc, rect, {tab.scroll, tab.hscroll}, {m.x, m.y}, state.tab_size)
 
         cond do
           double? ->
-            {from, to} = Mouse.word_at(Viewport.line_at(text, line), col)
+            {from, to} = Mouse.word_at(Doc.line(doc, line), col)
             select_to(state, {id, rect}, {line, from}, {line, to}, text)
 
           extend? ->
@@ -1901,8 +1901,8 @@ defmodule Geex.Loop do
        ) do
     with true <- id == state.panes.pane and not Minibuffer.active?(state.minibuffer),
          {^id, rect} <- pane_rect(state, id),
-         {%{buffer: ^buffer} = tab, %{text: text} = view} <- pane_view(state, id) do
-      {_pos, edge} = Mouse.text_pos(text, rect, {tab.scroll, tab.hscroll}, at, state.tab_size)
+         {%{buffer: ^buffer} = tab, %{text: text, doc: doc} = view} <- pane_view(state, id) do
+      {_pos, edge} = Mouse.text_pos(doc, rect, {tab.scroll, tab.hscroll}, at, state.tab_size)
 
       moved =
         if why == :scroll, do: scrolled(tab, extent(state, tab, view), rect, edge), else: tab
@@ -1911,7 +1911,7 @@ defmodule Geex.Loop do
       state = %{state | panes: Panes.update_shown(state.panes, id, fn _ -> moved end)}
 
       {pos, edge} =
-        Mouse.text_pos(text, rect, {moved.scroll, moved.hscroll}, at, state.tab_size)
+        Mouse.text_pos(doc, rect, {moved.scroll, moved.hscroll}, at, state.tab_size)
 
       state = select_to(state, {id, rect}, anchor, pos, text)
 

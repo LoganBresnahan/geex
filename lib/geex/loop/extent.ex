@@ -4,57 +4,71 @@ defmodule Geex.Loop.Extent do
   The scroll bars are sized by it (`Geex.Loop.ScrollBar`), and the mouse scrolls no further. Pure.
 
   Finding it reads the whole text, so the loop keeps one for each file on screen
-  (`Geex.Loop.State`), and a text is measured once for each change to it, not once a frame (BUG-40).
+  (`Geex.Loop.State`): a frame whose text is the last one's measures nothing, and a change measures
+  the lines around it, the widest of each other piece of the text being kept (BUG-40, ADR-0058).
   """
 
+  alias Geex.Buffer.Doc
   alias Geex.Width
 
   @enforce_keys [:lines, :widest]
-  defstruct [:lines, :widest, :seq, :tab]
+  defstruct [:lines, :widest, :seq, :tab, pieces: []]
 
   @typedoc """
   A text's `lines` and `widest`, in display columns. `seq` is the buffer's change clock and `tab`
-  the tab size it was measured at.
+  the tab size it was measured at, and `pieces` how wide each piece of it is
+  (`Geex.Buffer.Doc.by_piece/3`).
   """
   @type t :: %__MODULE__{
           lines: pos_integer(),
           widest: non_neg_integer(),
           seq: non_neg_integer() | nil,
-          tab: pos_integer() | nil
+          tab: pos_integer() | nil,
+          pieces: [{term(), non_neg_integer()}]
         }
 
   @doc """
-  The extent of the file read as `view` (`Geex.Buffer.view/2`), its tabs `tab` columns wide: `last`,
-  the one kept, while the file is as it was then.
+  The extent of the file read as `view` (`Geex.Buffer.view/2`), its tabs `tab` columns wide, from
+  `last`, the one kept: as it is while the file is as it was then, and what a change left of it
+  after one.
   """
-  @spec of(t() | nil, %{required(:text) => String.t(), required(:seq) => term()}, pos_integer()) ::
+  @spec of(t() | nil, %{required(:doc) => Doc.t(), required(:seq) => term()}, pos_integer()) ::
           t()
   def of(%__MODULE__{seq: seq, tab: tab} = last, %{seq: seq}, tab), do: last
-  def of(_last, %{text: text, seq: seq}, tab), do: %{measure(text, tab) | seq: seq, tab: tab}
+
+  def of(last, %{doc: doc, seq: seq}, tab) do
+    known = if match?(%__MODULE__{tab: ^tab}, last), do: last.pieces, else: []
+    %{measure(doc, tab, known) | seq: seq, tab: tab}
+  end
 
   @doc """
-  The extent of `text`.
+  The extent of `doc`, `known` the width of its pieces already measured.
 
-      iex> Geex.Loop.Extent.measure("ab\\n\\tc\\n文档", 4) |> Map.take([:lines, :widest])
+      iex> doc = Geex.Buffer.Doc.new("ab\\n\\tc\\n文档")
+      iex> Geex.Loop.Extent.measure(doc, 4) |> Map.take([:lines, :widest])
       %{lines: 3, widest: 5}
   """
-  @spec measure(String.t(), pos_integer()) :: t()
-  def measure(text, tab) do
+  @spec measure(Doc.t(), pos_integer(), [{term(), non_neg_integer()}]) :: t()
+  def measure(doc, tab, known \\ []) do
+    pieces = Doc.by_piece(doc, known, &widest(&1, tab))
+    widest = pieces |> Enum.map(&elem(&1, 1)) |> Enum.max()
+    %__MODULE__{lines: Doc.line_count(doc), widest: widest, pieces: pieces}
+  end
+
+  # The columns the widest line of `text` takes.
+  defp widest(text, tab) do
     lines = lines(text, tab)
     {bound, _, _} = longest = Enum.max(lines)
     width = width(text, longest, tab)
 
     # Nothing beats a line as wide as its bound: one line measured, in ASCII text. Else those that
     # still could.
-    widest =
-      if width == bound,
-        do: width,
-        else:
-          Enum.reduce(lines, width, fn {bound, _, _} = line, widest ->
-            if bound > widest, do: max(widest, width(text, line, tab)), else: widest
-          end)
-
-    %__MODULE__{lines: length(lines), widest: widest}
+    if width == bound,
+      do: width,
+      else:
+        Enum.reduce(lines, width, fn {bound, _, _} = line, widest ->
+          if bound > widest, do: max(widest, width(text, line, tab)), else: widest
+        end)
   end
 
   # Every line as `{bound, start, bytes}`, where `bound` is the most columns it could take: one for

@@ -221,14 +221,16 @@ defmodule Geex.Gen do
   same answer however its text is cut.
   """
   @spec doc(keyword()) :: StreamData.t(Doc.t())
-  def doc(opts \\ []) do
-    gen all(
-          text <- text(opts),
-          cuts <- list_of(integer(1..4), max_length: Keyword.get(opts, :max_lines, 8))
-        ) do
-      lines = String.split(text, "\n")
+  def doc(opts \\ []), do: opts |> text() |> bind(&doc_of/1)
+
+  @doc "`text` as a `Geex.Buffer.Doc` cut into pieces anywhere, as `doc/1`'s are."
+  @spec doc_of(String.t()) :: StreamData.t(Doc.t())
+  def doc_of(text) do
+    lines = String.split(text, "\n")
+
+    map(list_of(integer(1..4), max_length: min(length(lines), 12)), fn cuts ->
       %Doc{pieces: cut(lines, cuts), count: length(lines), bytes: byte_size(text)}
-    end
+    end)
   end
 
   # The lines as a `Doc`'s pieces: as many in each as `cuts` says and the rest in the last, but one

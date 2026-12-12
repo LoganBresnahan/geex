@@ -7,6 +7,7 @@ defmodule Geex.Highlight.PaintWindowTest do
   use ExUnitProperties
 
   alias Geex.{Gen, PaintReference, Selection, Width}
+  alias Geex.Buffer.Doc
   alias Geex.Highlight.{Paint, Span}
 
   defp theme, do: Geex.Fixtures.birds()
@@ -62,6 +63,7 @@ defmodule Geex.Highlight.PaintWindowTest do
             # properties are InvalidBytesTest's and width_test's, and the fetched paint's below.
             lines <- list_of(row(invalid: false), min_length: 1, max_length: 6),
             text = Enum.join(lines, "\n"),
+            doc <- Gen.doc_of(text),
             spans <- spans(text),
             selection <- selection(lines),
             w <- integer(1..50),
@@ -71,8 +73,10 @@ defmodule Geex.Highlight.PaintWindowTest do
             hscroll <- frequency([{2, constant(0)}, {3, integer(0..30)}, {1, integer(0..300)}]),
             tab <- member_of([1, 2, 4, 8])
           ) do
-      args = [text, spans, theme(), w, h, scroll, x0, hscroll, selection, tab]
-      assert apply(Paint, :to_screen, args) == apply(PaintReference, :to_screen, args)
+      args = [spans, theme(), w, h, scroll, x0, hscroll, selection, tab]
+
+      assert apply(Paint, :to_screen, [doc | args]) ==
+               apply(PaintReference, :to_screen, [text | args])
     end
   end
 
@@ -94,8 +98,8 @@ defmodule Geex.Highlight.PaintWindowTest do
         end)
       end
 
-      assert Paint.to_screen(text, fetch, theme(), w, 6, 0, 2, hscroll, nil, tab) ==
-               Paint.to_screen(text, spans, theme(), w, 6, 0, 2, hscroll, nil, tab)
+      assert Paint.to_screen(Doc.new(text), fetch, theme(), w, 6, 0, 2, hscroll, nil, tab) ==
+               Paint.to_screen(Doc.new(text), spans, theme(), w, 6, 0, 2, hscroll, nil, tab)
     end
   end
 
@@ -108,7 +112,7 @@ defmodule Geex.Highlight.PaintWindowTest do
     string = %Span{start_byte: 0, end_byte: 12, capture: "string"}
     keyword = %Span{start_byte: 6, end_byte: 18, capture: "keyword"}
     all = [string, keyword]
-    assert Paint.visible_ranges(text, 0, 2, 3, 5) == [{5, 8}, {16, 19}]
+    assert Paint.visible_ranges(Doc.new(text), 0, 2, 3, 5) == [{5, 8}, {16, 19}]
 
     # The second window's answer first, so the keyword's first copy comes before the string.
     fetch = fn ranges ->
@@ -121,8 +125,8 @@ defmodule Geex.Highlight.PaintWindowTest do
 
     assert fetch.([{5, 8}, {16, 19}]) == [keyword, string, keyword]
 
-    assert Paint.to_screen(text, fetch, theme(), 3, 2, 0, 0, 5, nil, 2) ==
-             Paint.to_screen(text, all, theme(), 3, 2, 0, 0, 5, nil, 2)
+    assert Paint.to_screen(Doc.new(text), fetch, theme(), 3, 2, 0, 0, 5, nil, 2) ==
+             Paint.to_screen(Doc.new(text), all, theme(), 3, 2, 0, 0, 5, nil, 2)
   end
 
   test "a span listed twice counts once, at its last place" do
@@ -131,7 +135,7 @@ defmodule Geex.Highlight.PaintWindowTest do
     st = %Span{start_byte: 1, end_byte: 3, capture: "string"}
     # The reference (the paint before windows) lets the last of equal-width spans win.
     for list <- [[k, st, k], [st, k], [k, st, st], [st, k, st]] do
-      assert Paint.to_screen(text, list, theme(), 6, 1, 0, 0, 0, nil, 2) ==
+      assert Paint.to_screen(Doc.new(text), list, theme(), 6, 1, 0, 0, 0, nil, 2) ==
                PaintReference.to_screen(text, list, theme(), 6, 1, 0, 0, 0, nil, 2),
              inspect(Enum.map(list, & &1.capture))
     end
@@ -176,7 +180,9 @@ defmodule Geex.Highlight.PaintWindowTest do
     hscroll = 2_000_004
 
     {us, screen} =
-      :timer.tc(fn -> Paint.to_screen(line, spans, theme(), 40, 1, 0, 0, hscroll, nil, 2) end)
+      :timer.tc(fn ->
+        Paint.to_screen(Doc.new(line), spans, theme(), 40, 1, 0, 0, hscroll, nil, 2)
+      end)
 
     assert screen ==
              PaintReference.to_screen(
@@ -204,7 +210,7 @@ defmodule Geex.Highlight.PaintWindowTest do
         do:
           elem(
             :timer.tc(fn ->
-              Paint.to_screen(line, [], theme(), 100, 30, 0, 6, 2_099_950, nil, 2)
+              Paint.to_screen(Doc.new(line), [], theme(), 100, 30, 0, 6, 2_099_950, nil, 2)
             end),
             0
           )
@@ -223,7 +229,7 @@ defmodule Geex.Highlight.PaintWindowTest do
     keyword = %Span{start_byte: 3, end_byte: 43, capture: "keyword"}
     string = %Span{start_byte: 9, end_byte: 49, capture: "string"}
     all = [keyword, string]
-    assert Paint.visible_ranges(text, 0, 2, 5, 2) == [{2, 7}, {13, 18}]
+    assert Paint.visible_ranges(Doc.new(text), 0, 2, 5, 2) == [{2, 7}, {13, 18}]
 
     fetch = fn ranges ->
       ranges
@@ -233,7 +239,7 @@ defmodule Geex.Highlight.PaintWindowTest do
       end)
     end
 
-    assert Paint.to_screen(text, fetch, theme(), 5, 2, 0, 0, 2, nil, 4) ==
+    assert Paint.to_screen(Doc.new(text), fetch, theme(), 5, 2, 0, 0, 2, nil, 4) ==
              PaintReference.to_screen(text, all, theme(), 5, 2, 0, 0, 2, nil, 4)
   end
 end

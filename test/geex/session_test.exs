@@ -108,7 +108,7 @@ defmodule Geex.SessionTest do
   end
 
   # BUG-38: what the key loop reads, for a key and for a frame.
-  test "view/0 is the snapshot's text, seq, path, dirty, behind and cursor, clamped the same" do
+  test "view/0 is the snapshot's text, seq, path, dirty, behind and cursor, and the text's Doc" do
     {:ok, _} = Dispatch.run(insert(0, 0, "ab\r\ncd", Meta.human()))
 
     for {cursor, clamped} <- [{{149, 7}, {1, 2}}, {{0, 9}, {0, 2}}, {{1, 1}, {1, 1}}] do
@@ -116,8 +116,10 @@ defmodule Geex.SessionTest do
       {:ok, snap} = Session.snapshot()
       assert snap.cursor == clamped
 
-      assert Session.view() ==
-               {:ok, Map.take(snap, [:path, :text, :seq, :dirty, :behind, :cursor])}
+      {:ok, view} = Session.view()
+      {doc, view} = Map.pop!(view, :doc)
+      assert view == Map.take(snap, [:path, :text, :seq, :dirty, :behind, :cursor])
+      assert Geex.Buffer.Doc.text(doc) == snap.text
     end
   end
 

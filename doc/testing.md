@@ -8832,3 +8832,27 @@ change already reads as it did before (BUG-44, next).
   "couldn't find that change in the history".
 - `mix test`: 2018 tests + 88 properties + 248 doctests, 0 failures, twice, the second with
   `--warnings-as-errors`.
+
+### 2026-12-12 — A frame drawn from the pieces (roadmap item 26.7, the third part's first half; BUG-40, ADR-0058)
+
+- **Tests first**, 21 failing on the code before. `size_cost_test.exs` is new: a frame, and one
+  after a notch of the wheel, in a file of 1,000 lines and in one of 100,000, counted. The code
+  before takes 169,000 and 539,000 reductions for them, this 166,000 and 168,000.
+  `doc_walks_test.exs` holds `Doc.by_piece/3` to asking for every piece, and for only those between
+  the ends two documents share. `extent_test.exs` takes an extent through edits (the widest line cut
+  among them) and changes of the tab size, and compares it with every line measured each time.
+  `paint_window_test.exs` gives the painter a text cut anywhere.
+- **Mutations**, in a scratch copy: 20. Two survived at first and have a test now: a click below the
+  last line, and one past the end of a line that ends in `\r\n`.
+- **Counted**, the loop's own work on `frame_cost_test.exs`'s files, before and after: on the 900 KB
+  Elixir one a repaint 385,000 and 278,000 reductions, a `Down` 425,000 and 285,000, a typed
+  character 620,000 and 300,000; on the TypeScript one 0.55 million and 0.41 for a repaint, 0.64 and
+  0.46 for a typed character. Its bounds are lower by about as much. The words copied into the loop go up,
+  from 6,900 to 21,000 for a typed character: each view carries the text's pieces now.
+- **Timed** (ADR-0058's third amendment has the table), and the same screen at three file sizes: a
+  repaint takes 2.1 ms in a 27 KB file and 2.5 in a 2.7 MB one, and in Chinese 6.8 ms at 113 KB and
+  7.9 at 11 MB. A `Down` still takes 17 ms at 2.7 MB and 22 at 11, which is the key's own reading of the
+  text, next.
+- **Live:** the scripted session's 56 screens are the same as before, its log without errors.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2021
+  tests + 90 properties + 248 doctests, 0 failures, three times, one with `--warnings-as-errors`.

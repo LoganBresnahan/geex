@@ -340,15 +340,17 @@ defmodule Geex.Buffer do
   def seq_text(server), do: GenServer.call(server, :seq_text)
 
   @doc """
-  What a frame draws of the buffer and what a key reads: the text and its change clock (`seq`,
-  ADR-0031), the path, `dirty` and `behind`, and with a `cursor`, `:cursor`: that cursor clamped
-  to the text (`Geex.Buffer.Doc.clamp/2`). Unlike `snapshot/1` it copies no lines, blame or
-  history, which grow with the file and the session: on a 900 KB file a snapshot is about
-  230,000 words to copy, this a few dozen, the text's bytes shared rather than copied (BUG-38).
+  What a frame draws of the buffer and what a key reads: the text (`text`, all of it, and `doc`,
+  the `Geex.Buffer.Doc` a line or a few are read from) and its change clock (`seq`, ADR-0031), the
+  path, `dirty` and `behind`, and with a `cursor`, `:cursor`: that cursor clamped to the text
+  (`Doc.clamp/2`). Unlike `snapshot/1` it copies no lines, blame or history, which grow with the
+  file and the session: on a 900 KB file a snapshot is about 230,000 words to copy, this about
+  5,000, the `Doc`'s pieces, whose bytes are shared rather than copied (BUG-38, ADR-0058).
   """
   @spec view(GenServer.server(), Doc.pos() | nil) :: %{
           required(:path) => String.t() | nil,
           required(:text) => String.t(),
+          required(:doc) => Doc.t(),
           required(:seq) => non_neg_integer(),
           required(:dirty) => boolean(),
           required(:behind) => map() | nil,
@@ -1415,12 +1417,18 @@ defmodule Geex.Buffer do
   # What `view/2` answers, and the state keeping the text it joined (`text_of/1`).
   defp view_of(%{history: h} = state, cursor) do
     {text, state} = text_of(state)
-    view = %{path: state.path, text: text, seq: h.seq, dirty: h.dirty, behind: state.behind}
+    doc = EditorState.doc(h.editor)
 
-    view =
-      if cursor,
-        do: Map.put(view, :cursor, Doc.clamp(EditorState.doc(h.editor), cursor)),
-        else: view
+    view = %{
+      path: state.path,
+      text: text,
+      doc: doc,
+      seq: h.seq,
+      dirty: h.dirty,
+      behind: state.behind
+    }
+
+    view = if cursor, do: Map.put(view, :cursor, Doc.clamp(doc, cursor)), else: view
 
     {view, state}
   end

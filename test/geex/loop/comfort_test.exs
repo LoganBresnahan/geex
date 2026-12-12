@@ -4,6 +4,7 @@ defmodule Geex.Loop.ComfortTest do
   use ExUnit.Case, async: false
 
   alias Geex.{Buffer, Loop, Session}
+  alias Geex.Buffer.Doc
   alias Geex.Loop.TextPane
 
   setup do
@@ -341,7 +342,9 @@ defmodule Geex.Loop.ComfortTest do
       theme = Geex.Theme.default()
       text = "\tx\nab\ty"
       # The gutter is 4 columns: line 1's `x` at 4 + 4, line 2's `y` at 4 + 4 (a tab from 2).
-      {screen, cursor, _} = TextPane.paint(text, [], theme, {0, 1}, 30, 3, 0, 0, nil, true, 4)
+      {screen, cursor, _} =
+        TextPane.paint(Doc.new(text), [], theme, {0, 1}, 30, 3, 0, 0, nil, true, 4)
+
       assert Geex.Screen.get_cell(screen, 8, 0).char == "x"
       assert Geex.Screen.get_cell(screen, 8, 1).char == "y"
       assert Geex.Screen.get_cell(screen, 6, 1).char == " "
@@ -349,8 +352,8 @@ defmodule Geex.Loop.ComfortTest do
 
       # A click on any column of the tab lands on it; past it, on `x`.
       rect = %Geex.Rect{x: 0, y: 0, w: 30, h: 5}
-      assert {{0, 0}, _} = Geex.Loop.Mouse.text_pos(text, rect, {0, 0}, {6, 1}, 4)
-      assert {{0, 1}, _} = Geex.Loop.Mouse.text_pos(text, rect, {0, 0}, {8, 1}, 4)
+      assert {{0, 0}, _} = Geex.Loop.Mouse.text_pos(Doc.new(text), rect, {0, 0}, {6, 1}, 4)
+      assert {{0, 1}, _} = Geex.Loop.Mouse.text_pos(Doc.new(text), rect, {0, 0}, {8, 1}, 4)
     end
 
     # The review's item 10: the tab size reaches every width walk the loop makes. At tab size

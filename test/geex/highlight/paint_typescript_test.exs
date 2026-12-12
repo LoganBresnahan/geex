@@ -5,6 +5,7 @@ defmodule Geex.Highlight.PaintTypeScriptTest do
   use ExUnit.Case, async: true
 
   alias Geex.{Screen, Search, Selection}
+  alias Geex.Buffer.Doc
   alias Geex.Highlight.{Paint, Span}
   alias Geex.Theme.Style
 
@@ -20,7 +21,7 @@ defmodule Geex.Highlight.PaintTypeScriptTest do
     text = "x as number;"
     keyword = %Span{start_byte: 2, end_byte: 4, capture: "keyword"}
     hl = %{spans: [keyword], ranges: [{2, 11}]}
-    screen = Paint.to_screen(text, hl, theme(), 20, 1)
+    screen = Paint.to_screen(Doc.new(text), hl, theme(), 20, 1)
 
     assert theme().palette.typescript == @ts
     assert bgs(screen, 0, 0..1) == [bg(), bg()]
@@ -41,14 +42,14 @@ defmodule Geex.Highlight.PaintTypeScriptTest do
     }
 
     hl = %{spans: [%Span{start_byte: 0, end_byte: 2, capture: "keyword"}], ranges: [{0, 4}]}
-    screen = Paint.to_screen("as T", hl, theme, 10, 1)
+    screen = Paint.to_screen(Doc.new("as T"), hl, theme, 10, 1)
     assert bgs(screen, 0, 0..3) == [own, own, @ts, @ts]
   end
 
   test "a line's leading indentation and the space past its end stay unmarked" do
     text = "interface A {\n  \tx: number;\n\n}"
     hl = %{spans: [], ranges: [{0, byte_size(text)}]}
-    screen = Paint.to_screen(text, hl, theme(), 20, 4, 0, 0, 0, nil, 2)
+    screen = Paint.to_screen(Doc.new(text), hl, theme(), 20, 4, 0, 0, 0, nil, 2)
 
     # Row 0: the text, then the editor's background past it.
     assert bgs(screen, 0, 0..12) == List.duplicate(@ts, 13)
@@ -65,26 +66,26 @@ defmodule Geex.Highlight.PaintTypeScriptTest do
   test "a grapheme partly in a range is marked whole (ts-verifier's N1 on fc24f1b)" do
     # The range starts inside the ZWJ family's bytes [1, 19): the cluster is tinted, `a` and `b`
     # are not.
-    screen = Paint.to_screen("a👨‍👩‍👧b", %{spans: [], ranges: [{5, 19}]}, theme(), 10, 1)
+    screen = Paint.to_screen(Doc.new("a👨‍👩‍👧b"), %{spans: [], ranges: [{5, 19}]}, theme(), 10, 1)
     assert bgs(screen, 0, 0..3) == [bg(), @ts, @ts, bg()]
   end
 
   test "a range ending inside a grapheme marks it whole (ts-verifier's P4c)" do
     # The range [0, 5) ends inside the ZWJ family's bytes [1, 19): `a` and the whole cluster are
     # tinted, `b` is not.
-    screen = Paint.to_screen("a👨‍👩‍👧b", %{spans: [], ranges: [{0, 5}]}, theme(), 10, 1)
+    screen = Paint.to_screen(Doc.new("a👨‍👩‍👧b"), %{spans: [], ranges: [{0, 5}]}, theme(), 10, 1)
     assert bgs(screen, 0, 0..3) == [@ts, @ts, @ts, bg()]
   end
 
   test "scrolled sideways, the indentation still on screen stays unmarked (N2 on fc24f1b)" do
     hl = %{spans: [], ranges: [{0, 15}]}
-    screen = Paint.to_screen("    abc: number", hl, theme(), 12, 1, 0, 0, 2, nil, 2)
+    screen = Paint.to_screen(Doc.new("    abc: number"), hl, theme(), 12, 1, 0, 0, 2, nil, 2)
     assert bgs(screen, 0, 0..11) == [bg(), bg()] ++ List.duplicate(@ts, 10)
   end
 
   test "a tab after the text is marked across its columns" do
     hl = %{spans: [], ranges: [{0, 4}]}
-    screen = Paint.to_screen("a\tbc", hl, theme(), 10, 1, 0, 0, 0, nil, 4)
+    screen = Paint.to_screen(Doc.new("a\tbc"), hl, theme(), 10, 1, 0, 0, 0, nil, 4)
     assert bgs(screen, 0, 0..4) == List.duplicate(@ts, 5)
   end
 
@@ -94,7 +95,7 @@ defmodule Geex.Highlight.PaintTypeScriptTest do
     found = Search.matches(text, "num")
     sel = Selection.new({0, 9}) |> Selection.extend({0, 11})
 
-    screen = Paint.to_screen(text, hl, theme(), 20, 1, 0, 0, 0, sel, 2, found)
+    screen = Paint.to_screen(Doc.new(text), hl, theme(), 20, 1, 0, 0, 0, sel, 2, found)
     p = theme().palette
 
     assert bgs(screen, 0, 2..4) == List.duplicate(@ts, 3)
@@ -105,7 +106,7 @@ defmodule Geex.Highlight.PaintTypeScriptTest do
 
   test "a palette with no TypeScript colour draws none" do
     theme = put_in(theme().palette.typescript, nil)
-    screen = Paint.to_screen("as T", %{spans: [], ranges: [{0, 4}]}, theme, 10, 1)
+    screen = Paint.to_screen(Doc.new("as T"), %{spans: [], ranges: [{0, 4}]}, theme, 10, 1)
     assert bgs(screen, 0, 0..3) == List.duplicate(theme.palette.bg, 4)
   end
 
@@ -115,8 +116,8 @@ defmodule Geex.Highlight.PaintTypeScriptTest do
 
     # Each window answers with the range it reaches: the same range, twice.
     fetch = fn windows -> %{spans: [], ranges: Enum.map(windows, fn _ -> range end)} end
-    by_fun = Paint.to_screen(text, fetch, theme(), 20, 4)
-    whole = Paint.to_screen(text, %{spans: [], ranges: [range]}, theme(), 20, 4)
+    by_fun = Paint.to_screen(Doc.new(text), fetch, theme(), 20, 4)
+    whole = Paint.to_screen(Doc.new(text), %{spans: [], ranges: [range]}, theme(), 20, 4)
 
     assert by_fun == whole
     assert bgs(whole, 1, 0..1) == [bg(), bg()]
@@ -127,15 +128,18 @@ defmodule Geex.Highlight.PaintTypeScriptTest do
   test "spans alone draw as before" do
     spans = [%Span{start_byte: 0, end_byte: 2, capture: "keyword"}]
 
-    assert Paint.to_screen("as T", spans, theme(), 10, 1) ==
-             Paint.to_screen("as T", %{spans: spans, ranges: []}, theme(), 10, 1)
+    assert Paint.to_screen(Doc.new("as T"), spans, theme(), 10, 1) ==
+             Paint.to_screen(Doc.new("as T"), %{spans: spans, ranges: []}, theme(), 10, 1)
   end
 
   test "on the cursor's line a range keeps its colour; the line's tint takes the rest" do
     text = "let n: number = 1;\nx;"
     hl = %{spans: [], ranges: [{5, 13}]}
-    {screen, _cursor, _hscroll} = Geex.Loop.TextPane.paint(text, hl, theme(), {0, 0}, 30, 2, 0)
-    gw = Geex.Loop.Viewport.gutter_width(text)
+
+    {screen, _cursor, _hscroll} =
+      Geex.Loop.TextPane.paint(Doc.new(text), hl, theme(), {0, 0}, 30, 2, 0)
+
+    gw = Geex.Loop.Viewport.gutter_width(2)
     tint = theme().palette.active_line_bg
 
     assert bgs(screen, 0, (gw + 0)..(gw + 4)) == List.duplicate(tint, 5)

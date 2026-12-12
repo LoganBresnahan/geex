@@ -2,13 +2,14 @@ defmodule Geex.Loop.ExtentTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
-  alias Geex.{Gen, Width}
+  alias Geex.{Cost, Gen, Width}
+  alias Geex.Buffer.Doc
   alias Geex.Loop.Extent
 
   doctest Extent
 
   defp reach(text, tab \\ 2) do
-    %{lines: lines, widest: widest} = Extent.measure(text, tab)
+    %{lines: lines, widest: widest} = Extent.measure(Doc.new(text), tab)
     {lines, widest}
   end
 
@@ -35,11 +36,48 @@ defmodule Geex.Loop.ExtentTest do
           ) do
       # A tab here and there, in lines that need not have any.
       text = Enum.reduce(tabs, text, &tab_at(&2, &1))
-      lines = String.split(text, "\n")
-
-      assert reach(text, tab) ==
-               {length(lines), lines |> Enum.map(&Width.line(&1, tab)) |> Enum.max()}
+      assert reach(text, tab) == reach_of(Doc.new(text), tab)
     end
+  end
+
+  # The plain walk: every line measured.
+  defp reach_of(doc, tab) do
+    lines = Doc.lines(doc)
+    {length(lines), lines |> Enum.map(&Width.line(&1, tab)) |> Enum.max()}
+  end
+
+  # The widest line made narrower, cut or taken out among them: the next widest may be in any
+  # piece. And the tab size changed now and then.
+  property "the one kept through edits reaches as far as the text does" do
+    check all(
+            doc <- Gen.doc(max_lines: 12),
+            edits <-
+              list_of(tuple({rows(), Gen.insertion(), member_of([2, 2, 2, 8])}), max_length: 8)
+          ) do
+      Enum.reduce(edits, {doc, Extent.of(nil, %{doc: doc, seq: 0}, 2)}, fn {rows, text, tab},
+                                                                           {doc, kept} ->
+        [first, last] = rows |> Enum.map(&rem(&1, Doc.line_count(doc))) |> Enum.sort()
+        ending = Geex.Text.length(Doc.line(doc, last))
+        {:ok, doc} = Doc.replace(doc, {{first, 0}, {last, ending}}, text)
+        kept = Extent.of(kept, %{doc: doc, seq: kept.seq + 1}, tab)
+        assert {kept.lines, kept.widest} == reach_of(doc, tab)
+        {doc, kept}
+      end)
+    end
+  end
+
+  defp rows, do: list_of(integer(0..40), length: 2)
+
+  # BUG-40's rest: a typed character measured every line of the file again. Here it is one piece
+  # of about 300.
+  test "a character typed in a big file measures the lines around it, not the file" do
+    doc = Doc.new(Enum.map_join(1..20_000, "\n", &"line #{&1} of the file"))
+    {whole, kept} = Cost.reductions(fn -> Extent.of(nil, %{doc: doc, seq: 0}, 2) end)
+    {:ok, typed} = Doc.insert(doc, {10_000, 3}, "x")
+    {after_one, extent} = Cost.reductions(fn -> Extent.of(kept, %{doc: typed, seq: 1}, 2) end)
+
+    assert {kept.widest, extent.widest, extent.lines} == {22, 23, 20_000}
+    assert after_one < whole / 10, "#{after_one} reductions, #{whole} for the whole file"
   end
 
   defp tab_at(text, at) do
@@ -48,13 +86,13 @@ defmodule Geex.Loop.ExtentTest do
   end
 
   test "the one kept serves until the text or the tab size changes" do
-    view = %{text: "a\tb\nc", seq: 3}
+    view = %{doc: Doc.new("a\tb\nc"), seq: 3}
     kept = Extent.of(nil, view, 4)
     assert {kept.lines, kept.widest} == {2, 5}
 
     # The clock says the text is the same one, so it isn't read.
-    assert Extent.of(kept, %{view | text: "not read"}, 4) == kept
+    assert Extent.of(kept, %{view | doc: :not_read}, 4) == kept
     assert %{widest: 9} = Extent.of(kept, view, 8)
-    assert %{lines: 1} = Extent.of(kept, %{text: "ab", seq: 4}, 4)
+    assert %{lines: 1} = Extent.of(kept, %{doc: Doc.new("ab"), seq: 4}, 4)
   end
 end

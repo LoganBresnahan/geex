@@ -93,7 +93,8 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ## BUG-40 — Each frame measures every line of the file for the horizontal scroll bar  ✅ FIXED (2026-12-11)
 
-- **Status:** fixed 2026-12-11 (ADR-0035's amendment of that day; verification in testing.md).
+- **Status:** fixed 2026-12-11 (ADR-0035's amendment of that day), the rest of it 2026-12-12
+  (ADR-0058's third); verification of each in testing.md.
   Found measuring BUG-39's fix. Pre-existing: ADR-0035's first 2026-12-11 amendment noted the
   loop's bookkeeping over the file's lines as left.
 - **Symptom:** on a big file every frame takes longer the more lines the file has, whatever the
@@ -113,8 +114,10 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 - **Fix:** the loop keeps each shown file's extent (`Geex.Loop.Extent`) with the buffer's change
   clock (`seq`) and the tab size, so only a change measures the text, once, and without the sort. A
   repaint of the Elixir file takes 7.3 ms, where it took 18.8 the same day, and the Chinese one 7.6.
-- **Left:** a typed character's frame still measures the whole text once (about 3 ms there, and
-  about 25 in Chinese). ADR-0058's pieces will make that the piece it is in.
+- **The rest, fixed 2026-12-12** (ADR-0058's third amendment): a typed character's frame still
+  measured the whole text once (about 3 ms there, and about 25 in Chinese), and every frame found
+  its rows by every newline in it. With the text in pieces a change measures the piece it is in,
+  and a frame reads the rows it shows.
 - **Ruled out:** the buffer (BUG-38 and BUG-39: about 35,000 reductions for a repaint and
   125,000 for a typed character mid-file) and the highlighter (BUG-35: about 14,000).
 

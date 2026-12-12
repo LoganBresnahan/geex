@@ -39,8 +39,9 @@ defmodule Geex.Loop.FrameTest do
 
   defp view(state, id, text) do
     tab = Panes.shown(state.panes, id)
-    cursor = if Panes.preview?(tab), do: {0, 0}, else: Doc.clamp(Doc.new(text), tab.cursor)
-    %{path: "/p/a.ex", text: text, seq: 1, dirty: true, behind: nil, cursor: cursor}
+    doc = Doc.new(text)
+    cursor = if Panes.preview?(tab), do: {0, 0}, else: Doc.clamp(doc, tab.cursor)
+    %{path: "/p/a.ex", text: text, doc: doc, seq: 1, dirty: true, behind: nil, cursor: cursor}
   end
 
   # Beside the current pane, the file's preview of one row per text, scrolled to `top`.

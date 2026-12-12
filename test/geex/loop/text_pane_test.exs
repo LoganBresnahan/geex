@@ -2,6 +2,7 @@ defmodule Geex.Loop.TextPaneTest do
   use ExUnit.Case, async: true
 
   alias Geex.Screen
+  alias Geex.Buffer.Doc
   alias Geex.Loop.{TextPane, Viewport}
 
   describe "paint/12 — screen + cursor (with the line-number gutter)" do
@@ -9,10 +10,11 @@ defmodule Geex.Loop.TextPaneTest do
 
     test "paints the text inset past the gutter and offsets the cursor", %{theme: theme} do
       # "def\nend": 2 lines → gutter_width 4, so text starts at column 4.
-      {screen, cursor, _hscroll} = TextPane.paint("def\nend", [], theme, {1, 2}, 20, 3, 0)
+      {screen, cursor, _hscroll} =
+        TextPane.paint(Doc.new("def\nend"), [], theme, {1, 2}, 20, 3, 0)
 
       assert %Screen{} = screen
-      assert Viewport.gutter_width("def\nend") == 4
+      assert Viewport.gutter_width(2) == 4
       assert Screen.get_cell(screen, 4, 0).char == "d"
       assert Screen.get_cell(screen, 4, 1).char == "e"
       # after "en" on line 1 → x 2 within the line, + 4 gutter columns = {6, 1}
@@ -20,7 +22,9 @@ defmodule Geex.Loop.TextPaneTest do
     end
 
     test "draws right-aligned 1-based line numbers in the gutter", %{theme: theme} do
-      {screen, _cursor, _hscroll} = TextPane.paint("def\nend", [], theme, {0, 0}, 20, 3, 0)
+      {screen, _cursor, _hscroll} =
+        TextPane.paint(Doc.new("def\nend"), [], theme, {0, 0}, 20, 3, 0)
+
       # 4-col gutter "  1 " / "  2 " → the digit lands at column 2.
       assert Screen.get_cell(screen, 2, 0).char == "1"
       assert Screen.get_cell(screen, 2, 1).char == "2"
@@ -28,13 +32,16 @@ defmodule Geex.Loop.TextPaneTest do
 
     test "brightens the cursor's line number, dims the rest", %{theme: theme} do
       pal = theme.palette
-      {screen, _cursor, _hscroll} = TextPane.paint("def\nend", [], theme, {1, 0}, 20, 3, 0)
+
+      {screen, _cursor, _hscroll} =
+        TextPane.paint(Doc.new("def\nend"), [], theme, {1, 0}, 20, 3, 0)
+
       assert Screen.get_cell(screen, 2, 1).fg == pal.active_line_number
       assert Screen.get_cell(screen, 2, 0).fg == pal.line_number
     end
 
     test "rows past end-of-file carry no number", %{theme: theme} do
-      {screen, _cursor, _hscroll} = TextPane.paint("only", [], theme, {0, 0}, 20, 3, 0)
+      {screen, _cursor, _hscroll} = TextPane.paint(Doc.new("only"), [], theme, {0, 0}, 20, 3, 0)
       assert Screen.get_cell(screen, 2, 0).char == "1"
       assert Screen.get_cell(screen, 2, 1).char == " "
     end
@@ -44,7 +51,9 @@ defmodule Geex.Loop.TextPaneTest do
     setup do: %{theme: Geex.Fixtures.birds()}
 
     test "a line that fits leaves hscroll at 0", %{theme: theme} do
-      {_screen, {cx, _cy}, hscroll} = TextPane.paint("abc", [], theme, {0, 3}, 20, 3, 0, 0)
+      {_screen, {cx, _cy}, hscroll} =
+        TextPane.paint(Doc.new("abc"), [], theme, {0, 3}, 20, 3, 0, 0)
+
       assert hscroll == 0
       assert cx == 7
     end
@@ -52,7 +61,9 @@ defmodule Geex.Loop.TextPaneTest do
     test "the cursor past the right edge scrolls the text left", %{theme: theme} do
       long = "abcdefghijklmnopqrst"
       # w 14, gutter 4 → text area 10 wide; cursor at column 15 is off the right.
-      {screen, {cx, _cy}, hscroll} = TextPane.paint(long, [], theme, {0, 15}, 14, 3, 0, 0)
+      {screen, {cx, _cy}, hscroll} =
+        TextPane.paint(Doc.new(long), [], theme, {0, 15}, 14, 3, 0, 0)
+
       assert hscroll > 0
       # cursor stays inside the text area [4, 14)
       assert cx >= 4 and cx < 14
@@ -62,7 +73,10 @@ defmodule Geex.Loop.TextPaneTest do
 
     test "moving back to the line start snaps hscroll to 0", %{theme: theme} do
       long = "abcdefghijklmnopqrst"
-      {_screen, {cx, _cy}, hscroll} = TextPane.paint(long, [], theme, {0, 1}, 14, 3, 0, 10)
+
+      {_screen, {cx, _cy}, hscroll} =
+        TextPane.paint(Doc.new(long), [], theme, {0, 1}, 14, 3, 0, 10)
+
       assert hscroll == 0
       assert cx == 5
     end
@@ -73,7 +87,10 @@ defmodule Geex.Loop.TextPaneTest do
 
     test "tints the cursor's whole row (gutter + text) with active_line_bg", %{theme: theme} do
       pal = theme.palette
-      {screen, _cursor, _hscroll} = TextPane.paint("ab\ncd\nef", [], theme, {1, 0}, 20, 3, 0)
+
+      {screen, _cursor, _hscroll} =
+        TextPane.paint(Doc.new("ab\ncd\nef"), [], theme, {1, 0}, 20, 3, 0)
+
       # cursor on line 1 → its gutter cell and text cell carry the active-line background...
       assert Screen.get_cell(screen, 0, 1).bg == pal.active_line_bg
       assert Screen.get_cell(screen, 4, 1).bg == pal.active_line_bg
@@ -95,7 +112,7 @@ defmodule Geex.Loop.TextPaneTest do
       theme = Geex.Fixtures.birds()
       text = "alpha\nBETA-sed\nGAMMA-agent\ndelta"
       blame = [nil, {:external, 1}, {@agent, 2}, nil]
-      {screen, _cursor, _h} = TextPane.paint(text, [], theme, {2, 0}, 30, 4, 0)
+      {screen, _cursor, _h} = TextPane.paint(Doc.new(text), [], theme, {2, 0}, 30, 4, 0)
 
       marked = TextPane.agent_marks(screen, blame, 0, 4, theme)
 
@@ -115,7 +132,9 @@ defmodule Geex.Loop.TextPaneTest do
       {:agent, who} = @agent
       [one, two] = find_two_sessions(theme, who)
       blame = [{one, 1}, {two, 2}, {{:llm, "claude"}, nil}, {:external, 3}, {:human, nil}]
-      {screen, _cursor, _h} = TextPane.paint("a\nb\nc\nd\ne", [], theme, {4, 0}, 20, 5, 0)
+
+      {screen, _cursor, _h} =
+        TextPane.paint(Doc.new("a\nb\nc\nd\ne"), [], theme, {4, 0}, 20, 5, 0)
 
       marked = TextPane.agent_marks(screen, blame, 0, 5, theme)
       colours = Geex.Theme.agent_colours(theme)
@@ -147,7 +166,7 @@ defmodule Geex.Loop.TextPaneTest do
     test "follows the scroll; rows past the blame are untouched" do
       theme = Geex.Fixtures.birds()
       blame = [nil, nil, {@agent, 2}]
-      {screen, _cursor, _h} = TextPane.paint("a\nb\nc", [], theme, {2, 0}, 20, 4, 2)
+      {screen, _cursor, _h} = TextPane.paint(Doc.new("a\nb\nc"), [], theme, {2, 0}, 20, 4, 2)
 
       marked = TextPane.agent_marks(screen, blame, 2, 4, theme)
       assert Screen.get_cell(marked, 0, 0).char == "▌"

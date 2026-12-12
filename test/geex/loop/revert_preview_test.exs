@@ -8,6 +8,7 @@ defmodule Geex.Loop.RevertPreviewTest do
   @moduletag :capture_log
 
   alias Geex.{Buffer, Loop, Minibuffer, Reconcile, Screen, Session}
+  alias Geex.Buffer.Doc
   alias Geex.Ledger.Restore
   alias Geex.Loop.{TextPane, Viewport}
 
@@ -113,8 +114,8 @@ defmodule Geex.Loop.RevertPreviewTest do
 
   test "revert_marks/7 tints the text of the rows in range, not the gutter, not other rows" do
     theme = Geex.Fixtures.birds()
-    {screen, _cursor, _h} = TextPane.paint("a\nb\nc\nd", [], theme, {0, 0}, 20, 4, 0)
-    gw = Viewport.gutter_width("a\nb\nc\nd")
+    {screen, _cursor, _h} = TextPane.paint(Doc.new("a\nb\nc\nd"), [], theme, {0, 0}, 20, 4, 0)
+    gw = Viewport.gutter_width(4)
     marked = TextPane.revert_marks(screen, [{1, 2}], 0, 4, gw, 20, theme)
 
     for row <- [1, 2] do
@@ -130,7 +131,7 @@ defmodule Geex.Loop.RevertPreviewTest do
     assert TextPane.revert_marks(screen, [], 0, 4, gw, 20, theme) == screen
 
     # The cursor's line carries the current-line tint, and is always one a revert changes.
-    {on_cursor, _cursor, _h} = TextPane.paint("a\nb\nc\nd", [], theme, {1, 0}, 20, 4, 0)
+    {on_cursor, _cursor, _h} = TextPane.paint(Doc.new("a\nb\nc\nd"), [], theme, {1, 0}, 20, 4, 0)
     assert Screen.get_cell(on_cursor, gw, 1).bg == theme.palette.active_line_bg
     marked = TextPane.revert_marks(on_cursor, [{1, 1}], 0, 4, gw, 20, theme)
     assert Screen.get_cell(marked, gw, 1).bg == theme.palette.selection
@@ -197,8 +198,8 @@ defmodule Geex.Loop.RevertPreviewTest do
   test "under the terminal theme (no colour for the selection) the marks are reverse video" do
     theme = Geex.Theme.default()
     assert {theme.palette.selection, theme.palette.mark} == {:default, [:reverse]}
-    {screen, _cursor, _h} = TextPane.paint("a\nb", [], theme, {0, 0}, 20, 2, 0)
-    gw = Viewport.gutter_width("a\nb")
+    {screen, _cursor, _h} = TextPane.paint(Doc.new("a\nb"), [], theme, {0, 0}, 20, 2, 0)
+    gw = Viewport.gutter_width(2)
     marked = TextPane.revert_marks(screen, [{1, 1}], 0, 2, gw, 20, theme)
     assert :reverse in Screen.get_cell(marked, gw, 1).attrs
     refute :reverse in Screen.get_cell(marked, gw, 0).attrs
