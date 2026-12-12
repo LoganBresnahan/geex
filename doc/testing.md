@@ -8992,3 +8992,24 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
 - **Mutations**, in a scratch copy: five, all caught.
 - `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2037
   tests + 95 properties + 251 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+
+### 2026-12-12 — An editor that keeps failing (BUG-48; ADR-0036's amendment)
+
+- **Found** watching the terminal after BUG-47's file took the key loop down: blank within a second
+  and still blank after 25, in the installed 0.9.0 and under `mix run`, with the process alive and
+  the terminal's own settings back.
+- **Tests:** the wait hears a quit and the tree's end, and a VM of its own, started as the launcher
+  starts geex but with no terminal, has one of its processes killed four times: it says that it
+  stopped and where its log is, with status 1. On the code before, that VM is still up when its 30 s
+  are over. The test takes half a second.
+- **Mutations**, in a scratch copy: five, all caught.
+- **Live** in tmux, with a release built in a scratch copy and under `mix run`, both with BUG-47's old
+  decoder so that the damaged file takes the editor down. Text typed in one file and not saved, then
+  that file opened: geex ended within 0.1 s, the message on screen and the terminal as it was. The
+  first file, opened again, had the text. Ctrl-X and SIGTERM end it as before, with status 0 and
+  nothing said.
+- **By hand**, three times of three: the tree ending while geex waits for its first file to open ends
+  it the same way, the call that failed in the log. No test has that: it would depend on a race.
+- **Not tested:** macOS.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2039
+  tests + 95 properties + 251 doctests, 0 failures, twice, the second with `--warnings-as-errors`.

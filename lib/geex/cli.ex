@@ -12,8 +12,9 @@ defmodule Geex.CLI do
   Because the application never finishes starting, `System.stop/0` can't stop it in order: the
   terminal would be left on the alternate screen. So quitting (`Geex.stop/0`, and SIGTERM and
   SIGHUP through `Geex.CLI.Signals`) sends this process `:geex_quit`. It stops the supervision
-  tree, which runs each child's `terminate/2`, and then halts. `--version`, `--help`, `install`,
-  `highlight`, `self` and bad options halt directly.
+  tree, which runs each child's `terminate/2`, and then halts. A tree that ends by itself halts too,
+  saying so (`give_up/0`). `--version`, `--help`, `install`, `highlight`, `self` and bad options halt
+  directly.
 
       geex                 the current directory: its tree and a scratch buffer
       geex a.txt sub/b.ex  open both, show the first
@@ -218,11 +219,9 @@ defmodule Geex.CLI do
               :erlang.halt(1, flush_timeout: 2_000)
           end
 
-        paths |> Enum.map(&Path.expand/1) |> Geex.open_paths()
-
-        receive do
-          :geex_quit -> :ok
-        end
+        tree = Process.monitor(sup)
+        open_first(paths)
+        if wait(tree) == :failed, do: give_up()
 
         # The orderly stop `System.stop/0` would skip here: each child's `terminate/2` runs, so
         # the terminal is restored, the buffers' ledgers are closed and the attestation
@@ -233,6 +232,48 @@ defmodule Geex.CLI do
         flush_log()
         System.halt(0)
     end
+  end
+
+  # What geex was started on. A call to one of the tree's processes exits should the tree end
+  # meanwhile, which `wait/1` then says.
+  defp open_first(paths) do
+    paths |> Enum.map(&Path.expand/1) |> Geex.open_paths()
+  catch
+    :exit, reason ->
+      require Logger
+      Logger.error("geex: couldn't open what it was started on: #{inspect(reason)}")
+  end
+
+  @doc false
+  # Until geex is asked to quit, or its supervision tree, monitored as `tree`, ends by itself. OTP
+  # starts an application in a process that traps exits, so the tree's end doesn't take this one
+  # along, and a wait for the quit alone went on behind an empty terminal (BUG-48).
+  @spec wait(reference()) :: :quit | :failed
+  def wait(tree) do
+    receive do
+      :geex_quit -> :quit
+      {:DOWN, ^tree, :process, _pid, _reason} -> :failed
+    end
+  end
+
+  @doc """
+  End geex after its supervision tree did: a process in it failed more often than its supervisor
+  restarts one, so they were all stopped, in order, the terminal restored with them. Says so, and
+  halts with status 1. `Geex.run/1` ends this way too.
+  """
+  @spec give_up() :: no_return()
+  def give_up do
+    flush_log()
+
+    IO.puts(
+      :stderr,
+      "geex: stopped, because the editor kept failing (the log has the details: " <>
+        Geex.log_file() <>
+        ")\n" <>
+        "What you typed in a file and didn't save is in its history: open it again to have it back."
+    )
+
+    :erlang.halt(1, flush_timeout: 2_000)
   end
 
   @doc """

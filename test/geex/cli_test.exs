@@ -133,6 +133,56 @@ defmodule Geex.CLITest do
     end
   end
 
+  # BUG-48: a key loop that kept failing left geex running behind an empty terminal.
+  describe "the supervision tree ending by itself" do
+    test "is heard as well as a quit" do
+      {tree, ref} = spawn_monitor(fn -> receive do: (:end -> :ok) end)
+      send(self(), :geex_quit)
+      assert CLI.wait(ref) == :quit
+      send(tree, :end)
+      assert CLI.wait(ref) == :failed
+    end
+
+    # A VM of its own, started as the launcher starts geex but for the terminal. It ends itself
+    # with status 9 if geex doesn't.
+    test "ends geex, which says so" do
+      dir = Path.join(System.tmp_dir!(), "geex-cli-#{System.unique_integer([:positive])}")
+      File.mkdir_p!(dir)
+      on_exit(fn -> File.rm_rf!(dir) end)
+
+      fail = """
+      Kill = fun Kill(0) -> ok;
+                 Kill(N) -> case whereis('Elixir.Geex.Clipboard') of
+                     undefined -> timer:sleep(5), Kill(N);
+                     Pid -> exit(Pid, kill), timer:sleep(5), Kill(N - 1)
+                 end
+             end,
+      spawn(fun() -> Kill(4) end),
+      spawn(fun() -> timer:sleep(30000), halt(9) end),
+      application:ensure_all_started(geex).
+      """
+
+      off =
+        ~w(start_terminal start_reconcile start_attest start_highlight ledger edits_log session_memory)
+
+      args =
+        ["-noinput", "-pa" | Enum.map(:code.get_path(), &to_string/1)] ++
+          ["-geex", "standalone", "true"] ++
+          Enum.flat_map(off, &["-geex", &1, "false"]) ++
+          ["-eval", fail, "-extra", dir]
+
+      {said, status} =
+        System.cmd(Path.join([:code.root_dir(), "bin", "erl"]), args,
+          env: [{"XDG_STATE_HOME", dir}],
+          stderr_to_stdout: true
+        )
+
+      assert status == 1, said
+      assert said =~ "geex: stopped, because the editor kept failing"
+      assert said =~ Path.join([dir, "geex", "geex.log"])
+    end
+  end
+
   defp forward(to) do
     receive do
       msg -> send(to, {:loop, msg})

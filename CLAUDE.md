@@ -91,8 +91,8 @@ One Mix app, `:geex`, under `lib/geex/`:
    (`inotifywait` and geex's shell around it, `Geex.Watch`) go to the log (BUG-30).
    No `IO.puts`/`IO.write` in `lib/` outside `terminal_io.ex`, the
    `lib/mix/tasks/` CLI tasks, and `cli.ex`'s `--version`/`--help`/usage/`install`/
-   `highlight`/`self` and its start-failure line (printed before the terminal is taken, or
-   instead of it, then the VM halts). Anything that
+   `highlight`/`self`, its start-failure line and the one for an editor that kept failing (printed
+   before the terminal is taken, instead of it, or once it's given back, then the VM halts). Anything that
    stops the VM goes through `Geex.stop/0`, never `System.stop/0`: the
    installed program's application never finishes starting, so only an
    explicit stop restores the terminal there (ADR-0036 §3).

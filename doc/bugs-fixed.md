@@ -8,6 +8,22 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-48 — geex stays running behind an empty terminal when its editor keeps failing  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 ([ADR-0036](adr/0036-installed-binary.md)'s amendment; verification in
+  testing.md). Found looking at what BUG-47 left on screen. Pre-existing since the installed program.
+- **Symptom (seen live, in the installed 0.9.0 and under `mix run`):** when something takes the key
+  loop down each time it starts, the screen goes blank within a few milliseconds and stays so. Nothing
+  says what happened, no key does anything, and only Ctrl-C gets the shell back.
+- **Cause (verified):** after the fourth failure in 5 s the supervisor stops everything, which puts the
+  terminal back, and ends. The process that started it was waiting for a quit and nothing else. It is
+  OTP's own for starting an application, which traps exits, so the supervisor's end didn't take it
+  along. `Geex.run/1` slept forever.
+- **Fix:** both wait for that end as well. geex then says that it stopped, where its log is and that
+  unsaved text is kept, and exits with status 1.
+
+---
+
 ## BUG-47 — A damaged line in a file's history keeps the file from opening  ✅ FIXED (2026-12-12)
 
 - **Status:** fixed 2026-12-12 ([ADR-0033](adr/0033-durable-ledger.md)'s amendment; verification in

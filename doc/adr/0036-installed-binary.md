@@ -4,7 +4,8 @@
   deploy with burrito so we can start building locally"). Built by the coordinator session.
   Amended 2026-10-18: the release is trimmed (§5). Amended 2026-11-16: SIGHUP takes the orderly
   stop, and a signal lets a write under way finish (below). Amended 2026-11-17: the stop is
-  bounded, a disk that hangs no longer holding it (BUG-21, below). **Superseded in part by
+  bounded, a disk that hangs no longer holding it (BUG-21, below). Amended 2026-12-12: geex ends
+  when its supervision tree does (BUG-48, below). **Superseded in part by
   [ADR-0041](0041-release-without-burrito.md) (2026-10-19):** Burrito is gone; §1's wrap, §4's
   deploy and §6's fork are replaced by a tarball, a launcher and install.sh. §2, §3 and §5 stand.
 - **Date:** 2026-10-16
@@ -360,3 +361,19 @@ restored terminal left by a second restore and by the stop; nothing drawn after 
 **See** `lib/geex/stop_watchdog.ex`, `Geex.stop/0`, `lib/geex/cli.ex`, `lib/geex/cli/signals.ex`,
 `lib/geex/loop.ex` (`exit_editor/1`), `Geex.TerminalIO.restore/1`, `config/config.exs`
 (`stop_watchdog`).
+
+## Amendment (2026-12-12): geex ends when its tree does (BUG-48)
+
+§3 has geex end when it is asked to. Its supervision tree can also end by itself: a process that
+fails a fourth time within 5 s makes the supervisor stop them all, in order, so the terminal is
+restored and the ledgers are closed. Nothing waited for that, and geex stayed up with nothing left
+to run.
+
+- **Both entry points watch the tree** (`Geex.CLI.wait/1`). When it ends without a quit, geex prints
+  on stderr that it stopped, where its log is and that a file's unsaved text is in its history, and
+  halts with **status 1**, so git doesn't commit a message from a geex that failed (`$EDITOR`).
+- **A tree that ends while geex opens its files** ends it the same way: the call that exits is logged.
+- Under `mix run` a quit ends the tree too, as part of the VM's own stop, and that stays as it was.
+
+Not changed: the supervisor's limit (three restarts in 5 s), and `mix geex.serve`, which prints its
+log where you started it.

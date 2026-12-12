@@ -42,10 +42,16 @@ defmodule Geex do
   def run(path \\ nil) do
     redirect_logs_to_file()
     {:ok, _} = Application.ensure_all_started(:geex)
+    tree = Process.monitor(Geex.Supervisor)
     # SIGTERM and SIGHUP leave as the installed binary's do, a write under way let finish.
     _ = Geex.CLI.Signals.install()
     open_paths(path)
-    Process.sleep(:infinity)
+    :failed = Geex.CLI.wait(tree)
+
+    # A quit ends the tree too, as part of the VM's own stop (`stop/0`), which then ends this.
+    if match?({:stopping, _}, :init.get_status()),
+      do: Process.sleep(:infinity),
+      else: Geex.CLI.give_up()
   end
 
   @doc """

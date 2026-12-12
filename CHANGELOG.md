@@ -12,6 +12,10 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
   line of it damaged in a way that left it valid JSON kept the file from opening, with no word why,
   or took the editor down as it drew the file. The history is now kept up to that line and the
   damaged one set aside, as with any other damage (BUG-47, ADR-0033).
+- **geex ends when its editor can't go on, and says so.** If something made the editor fail each
+  time it restarted, the screen went blank and geex stayed there until Ctrl-C. It now gives the
+  terminal back, names its log, and exits with status 1. What you typed in a file without saving is
+  there when you open the file again (BUG-48, ADR-0036).
 - **An agent's edit on a line before the first is refused.** Through the MCP server (`mix
   geex.serve`), a `replace` from line -1 left the text in the file twice, and an `insert` there
   changed the last line. Both now answer `row_out_of_range`, as for a line past the end (BUG-46).
