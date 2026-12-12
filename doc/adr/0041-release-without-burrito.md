@@ -92,6 +92,9 @@ points at it), then `exec`s `erts-*/bin/erlexec` directly, with no other shell i
   (`${XDG_STATE_HOME:-~/.local/state}/geex`, made 0700), beside `geex.log`, which moved there
   from the temporary directory in the same change. A fixed name in a shared `/tmp` could be
   planted as a symlink by another user, and the VM's default is the current directory.
+- *2026-12-12 (BUG-58):* it first asks `pwd -P` where it is. In a folder that was deleted the VM
+  can't start, and ended with its loader's error and a crash dump; the launcher says so instead and
+  exits 1. `geex self` (§4) comes before, and still works there.
 - No cookie: geex never starts distribution, and a cookie published in a tarball would be
   everyone's. `package/1` removes it, and Mix's own scripts (`bin/geex.bat`, `releases/V/elixir`,
   `iex`, `env.sh`, `remote.vm.args`, `start_clean.*`).

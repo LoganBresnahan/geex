@@ -59,7 +59,9 @@ defmodule Geex.LauncherTest do
 
   test "a GEEX_BIN_DIR of the user's own wins over the link's directory", ctx do
     assert {out, 0} =
-             geex(ctx, Path.join(ctx.bin, "geex"), ["self", "prune"], [{"GEEX_BIN_DIR", "/elsewhere"}])
+             geex(ctx, Path.join(ctx.bin, "geex"), ["self", "prune"], [
+               {"GEEX_BIN_DIR", "/elsewhere"}
+             ])
 
     assert out =~ "bin=/elsewhere\n"
   end
@@ -93,5 +95,49 @@ defmodule Geex.LauncherTest do
     lay_out(elsewhere)
     assert {out, 0} = geex(ctx, Path.join(elsewhere, "bin/geex"), ~w(self prune))
     assert out =~ ~r/^vm .*-extra self prune\n$/
+  end
+
+  describe "started in a folder that" do
+    # `how` happens to the folder the shell is in, then `shell` runs the launcher there (nil: as
+    # the command, by its own `#!/bin/sh`).
+    defp start_in(ctx, how, shell, args) do
+      how = "mkdir here && cd here && #{how} && exec #{shell} \"$0\" \"$@\""
+      env = [{"GEEX_BIN_DIR", nil}, {"XDG_STATE_HOME", Path.join(ctx.root, "state")}]
+      into = Path.join(ctx.root, "in")
+      File.rm_rf!(into)
+      File.mkdir_p!(into)
+
+      System.cmd("/bin/sh", ["-c", how, Path.join(ctx.bin, "geex") | args],
+        cd: into,
+        env: env,
+        stderr_to_stdout: true
+      )
+    end
+
+    # What a script's `sh` may be: dash, bash, busybox.
+    defp shells, do: [nil | Enum.filter(["dash", "bash", "busybox sh"], &here?/1)]
+    defp here?(shell), do: shell |> String.split() |> hd() |> System.find_executable()
+
+    test "was deleted, or made again since, says so and starts no VM (BUG-58)", ctx do
+      for shell <- shells(), how <- ["rmdir ../here", "rmdir ../here && mkdir ../here"] do
+        assert {out, 1} = start_in(ctx, how, shell, ["a.txt"])
+        assert out =~ "geex: the folder you are in was deleted", "#{shell}, #{how}: #{out}"
+        refute out =~ "vm "
+      end
+    end
+
+    test "was deleted still takes `geex self`, which needs no VM", ctx do
+      for shell <- shells() do
+        assert {out, 0} = start_in(ctx, "rmdir ../here", shell, ["self", "prune"])
+        assert out =~ "install.sh --prune dir=#{ctx.share}"
+      end
+    end
+
+    test "was moved starts as ever", ctx do
+      for shell <- shells() do
+        assert {out, 0} = start_in(ctx, "mv ../here ../there", shell, ["a.txt"])
+        assert out =~ ~r/^vm .* -extra a\.txt$/m
+      end
+    end
   end
 end

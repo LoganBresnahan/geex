@@ -64,6 +64,15 @@ if [ "${1:-}" = self ] && [ "${versions##*/}" = versions ] && [ -f "$root/instal
   esac
 fi
 
+# The VM can't start in a folder that was deleted: its loader says so in words of its own and leaves
+# a crash dump (BUG-58). `pwd -P` asks the system where this is and prints nothing then, in every
+# sh; its exit status tells in only some. One made again under that name is another folder.
+if [ -z "$(pwd -P 2>/dev/null)" ]; then
+  echo "geex: the folder you are in was deleted, so geex can't start in it." >&2
+  echo "Use cd to go to another, or to the same one if it was made again." >&2
+  exit 1
+fi
+
 ROOTDIR=$root
 BINDIR=$root/erts-<%= @erts %>/bin
 EMU=beam

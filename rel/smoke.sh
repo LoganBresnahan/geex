@@ -14,6 +14,7 @@
 #   - $XDG_DATA_HOME/geex/integrations/geex-attest.sh links to this version's captAInHook
 #     payload, which runs;
 #   - `geex --frob` exits 2;
+#   - in a folder that was deleted, geex says so, exits 1 and leaves no crash dump;
 #   - `geex install json` installs the JSON grammar from the catalog;
 #   - `geex highlight` prints a JSON file in colour, and the same text without the colour;
 #   - where tmux is installed: geex opens the file in a terminal; a `!` command's output shows in
@@ -114,6 +115,15 @@ status=0
 geex --frob >/dev/null 2>&1 || status=$?
 [ "$status" -eq 2 ] || fail "geex --frob exited $status, not 2"
 ok "an unknown option exits 2"
+
+# The launcher looks before it starts the VM (BUG-58). What `pwd -P` prints in such a folder is for
+# each system's sh to say, and macOS's is another one than Linux's.
+status=0
+(mkdir "$box/gone" && cd "$box/gone" && rmdir "$box/gone" && "$geex" --version) >"$box/out" 2>&1 || status=$?
+[ "$status" -eq 1 ] || fail "in a deleted folder geex exited $status, not 1: $(cat "$box/out")"
+grep -q 'was deleted' "$box/out" || fail "in a deleted folder geex said: $(cat "$box/out")"
+[ ! -e "$XDG_STATE_HOME/geex/erl_crash.dump" ] || fail "a crash dump, started in a deleted folder"
+ok "in a deleted folder it says so and exits 1"
 
 geex install json || fail "geex install json"
 ok "installed the JSON grammar from the catalog"

@@ -12,16 +12,6 @@ what was ruled out.
 
 ---
 
-## BUG-58 — Started in a folder that has been deleted, geex ends with the VM's own error
-
-- **Status:** open. Found 2026-12-12, starting the installed program in odd ways. Seldom: the folder
-  you are in was deleted, or a branch without it was checked out.
-- **Symptom:** `geex` prints `Invalid current directory or invalid filename mode: loader cannot read
-  current directory` and `Runtime terminating during boot`, leaves a crash dump in the state directory,
-  and exits 1.
-- **Cause (seen):** the VM's own loader refuses to start there, before any of geex's code runs.
-- **Recommended fix:** the launcher (`rel/launcher.sh.eex`) looks first, and says the folder is gone.
-
 ## BUG-28 — Keys typed while the screen was stalled arrive together, and Esc then a letter reads as Alt+letter
 
 - **Status:** parked (2026-12-11, at the maintainer's word; to revisit if it shows outside a

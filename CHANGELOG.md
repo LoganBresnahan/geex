@@ -13,6 +13,8 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
   "couldn't open FILE: permission denied", with every key working. Named beside other files, it is
   said the same way and the others open. A file in a folder you may not enter is refused too, where it
   looked like a new, empty one (BUG-56).
+- **Started in a folder that was deleted, geex says so.** It ended with the VM's own error and a crash
+  dump. It now tells you to `cd` to another folder, or to the same one if it was made again (BUG-58).
 - **The tree keeps following a project with a folder you can't read.** A database's data folder, owned by
   another user, was enough for files made outside geex to stop showing in the tree until `Alt+F` or
   `Alt+T` (BUG-57, ADR-0034).

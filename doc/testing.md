@@ -9300,3 +9300,20 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
   properties + 257 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
 - **Not checked:** macOS, whose watch is the library's own program, and a run as root, who may read
   everything: there the new tests have nothing to leave out, and the first passes without asking.
+
+### 2026-12-12 — Started in a deleted folder, geex says so (BUG-58)
+
+- **Each shell asked** in a folder that is there, deleted, deleted and made again, and moved: dash, bash,
+  `bash --posix` and busybox's. `pwd -P` prints nothing in the second and third, the new place in the
+  fourth. Its exit status is 0 in dash and busybox all the same.
+- **The real launcher and VM,** a copy of the installed release with the new launcher in it: in a deleted
+  folder the old one ends with "cannot start loader", `Runtime terminating during boot` and a crash dump;
+  the new one prints two lines and exits 1, with no dump. dash itself complains first (`getcwd() failed`),
+  before the launcher has started. From a folder that is there, `--version` answers as before.
+- **The tests** run the launcher in every one of those shells this machine has, also after `self prune`,
+  which has to work there. Four wrong versions in a scratch copy each failed one: no check, the exit
+  status, whether `$PWD` is there, and the check before `geex self`.
+- **CI's smoke test has the step too,** for macOS's `sh`. Not run yet: it runs with the next release build.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2087 tests + 106
+  properties + 257 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+- **Not checked:** macOS.

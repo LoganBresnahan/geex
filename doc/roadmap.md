@@ -12,7 +12,7 @@ undo, replay, collab, provenance, MCP export, and the dogfood loop all fall out 
 
 ## Where we are
 
-**Current (2026-12-12):** 2084 tests + 106 properties + 257 doctests green, `--warnings-as-errors`
+**Current (2026-12-12):** 2087 tests + 106 properties + 257 doctests green, `--warnings-as-errors`
 clean, under Elixir 1.20.5. The latest release is 0.9.0 (2026-12-08), naming the catalog's
 `catalog-v4`. What has landed since is under "Unreleased" in [CHANGELOG.md](../CHANGELOG.md).
 
@@ -31,7 +31,7 @@ theirs when they are done: commits and ADRs name them.
 
 | | Item | What is left |
 |---|---|---|
-| **Now** | bugs | BUG-58, a start in a deleted folder ([bugs.md](bugs.md)) |
+| **Now** | 12 | A highlighter that reads only what changed, and a language inside another highlighted (HEEx in `~H`, a markdown file's code): the NIF, `tree_sitter_wasm`, has to learn both |
 | **Next** | 26 | One helper for the loop's background work; then the search, the tree, the minibuffer and the mouse out of `loop.ex`, each when it is next worked on |
 | | 2 | The typed commands `Loop.Verbs` still spells out by hand, read from the catalog as the rest are |
 | **Wanted,** nothing started | 20.3 | Choosing your own keys in `Alt+Y` (the rules are in [adr/0047](adr/0047-every-key-runs-a-named-command.md) §7), and ready-made sets for either hand (20.4) |
@@ -39,7 +39,6 @@ theirs when they are done: commits and ADRs name them.
 | | 21 | A diff view ([geex#5](https://github.com/LoganBresnahan/geex/issues/5)) |
 | | 22 | Autocomplete, which needs its ADR |
 | | 4 | Completing a path with Tab in the minibuffer, and `select` over grid coordinates |
-| | 12 | A language inside another highlighted (HEEx in `~H`), and a highlighter that reads only what changed ([adr/0035](adr/0035-the-loop-never-waits.md)): the NIF, `tree_sitter_wasm`, has to learn both |
 | **To decide,** the maintainer's | 7 | What Ctrl+←/→ and Shift+arrows do, and Page Up/Down outside a preview |
 | | 8 | `revert-call` from a line you have rewritten; credit for two agent writes in a row to a CRLF file |
 | **Parked** | 9 | A fast-forward still runs in the key loop, several files open one after the other, and reconcile takes one file at a time: each when a real file makes it slow |

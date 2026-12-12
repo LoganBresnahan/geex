@@ -8,6 +8,23 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-58 — Started in a folder that has been deleted, geex ends with the VM's own error  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, starting the installed
+  program in odd ways. Seldom: the folder you are in was deleted, or a branch without it was checked out.
+  In every release so far.
+- **Symptom:** `geex` printed `Invalid current directory or invalid filename mode: loader cannot read
+  current directory` and `Runtime terminating during boot`, left a crash dump in the state directory,
+  and exited 1.
+- **Cause (seen):** the VM's own loader refuses to start there, before any of geex's code runs.
+- **Fix:** the launcher asks where it is first. It says that the folder was deleted, and to `cd` to
+  another or, if it was made again, to the same one, and exits 1. `geex self` still works there.
+- **Ruled out:** going by `pwd -P`'s exit status. dash and busybox print nothing and answer 0. And going
+  by whether `$PWD` is there: in bash it names the folder that was made again, which isn't the one the
+  shell is in.
+
+---
+
 ## BUG-57 — One folder that can't be read stops the tree following the whole project  ✅ FIXED (2026-12-12)
 
 - **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, starting the installed
