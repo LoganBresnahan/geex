@@ -346,6 +346,17 @@ order. The reduction counts the tests take (ADR-0057) moved by less than 2%, all
 has a wide margin. The maintainer's machine runs 1.20.5 as mise's global Elixir (their choice,
 2026-12-11; 1.19.5 stays installed).
 
+**Amended 2026-12-11: geex runs `inotifywait` itself on Linux (BUG-34, ADR-0034's amendment).**
+§6's amendment says that "geex never runs inotifywait itself" and leans on the `file_system`
+library's shell. On Linux, the shell is now geex's own (`Geex.Watch`), and its group-kill design
+moves the hole §6 left. The same check covers it: SIGKILL the VM and no watcher survives, because
+a second process reads the shell's stdin and KILLs the shell's process group when the VM's end
+closes. A shell SIGKILLed alone no longer leaves `inotifywait` behind, because the group outlasts
+the shell and the reader still ends it (checked: the watch went on reporting, and the port's close
+ended the rest). The reader SIGKILLed alone does leave the shell and `inotifywait` running after the
+VM, which is the same hole moved to another process. bosun stays out. `rel/smoke.sh`'s check now
+guards geex's own shell, and `test/geex/watch_test.exs` checks it on every CI run.
+
 ## See
 
 - `rel/build-runtime.sh`, `rel/launcher.sh.eex`, `install.sh`, `CHANGELOG.md`

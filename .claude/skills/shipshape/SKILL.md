@@ -38,7 +38,7 @@ flaky bar: the reactor, reconcile, and buffer tests are process- and
 timing-shaped and must survive a loaded machine.
 
 `inotify-tools` is installed on this box (2026-10-14), so the suite should be
-quiet. `[error] inotify-tools is needed …` / `geex reconcile: cannot watch`
+quiet. `geex watch: no inotifywait on the PATH` / `geex reconcile: cannot watch`
 lines mean the package went missing — not a geex failure, but the reconcile
 watcher is dead until it's back (`sudo apt-get install inotify-tools`). Read
 the summary line, not the scrollback.

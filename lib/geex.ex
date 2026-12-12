@@ -179,8 +179,8 @@ defmodule Geex do
   end
 
   # geex draws on the terminal via :prim_tty, so any console/Logger output would
-  # splatter onto the alt-screen mid-render (e.g. the file_system watcher's startup
-  # warnings when inotify-tools is missing). Send logs to a file and detach every
+  # splatter onto the alt-screen mid-render (e.g. a file watch's warning when inotify-tools
+  # is missing). Send logs to a file and detach every
   # other handler — done *before* the app starts (hence `mix run --no-start`).
   # Best-effort: a logging hiccup must never stop the editor from booting.
   #
@@ -188,7 +188,9 @@ defmodule Geex do
   # temporary directory could be planted (a symlink) by another user of the machine. It rotates
   # at 1 MB, keeping one previous file (`geex.log.0`).
   #
-  # What a file watch writes to stderr goes there too (`quiet_inotifywait/2`, BUG-30).
+  # What a file watch writes to stderr goes there too (`Geex.Watch`'s `:watch_log`, BUG-30): each
+  # watch is an `inotifywait` under a shell, and what either writes to stderr would otherwise land
+  # on the terminal geex draws on, under the renderer, and scramble the screen.
   @doc false
   def redirect_logs_to_file do
     dir = state_dir()
@@ -202,39 +204,13 @@ defmodule Geex do
       })
 
     for id <- :logger.get_handler_ids(), id != :geex_file, do: :logger.remove_handler(id)
-    quiet_inotifywait(System.find_executable("inotifywait"), log_file())
+    Application.put_env(:geex, :watch_log, log_file())
     :ok
   rescue
     _ -> :ok
   catch
     _, _ -> :ok
   end
-
-  # Each file watch is an `inotifywait`, run by the `file_system` library as
-  # `/bin/sh -c "<executable_file> \"$0\" \"$@\" & PID=$!; read a; kill -KILL $PID"` with no
-  # redirection, so what either writes to stderr lands on the terminal geex draws on, under the
-  # renderer, and scrambles the screen (BUG-30): `inotifywait`'s complaints (a folder it can't
-  # watch, the limit on watches reached), and the shell's own `kill: No such process` when the
-  # watch ends after `inotifywait` has exited. So the `executable_file` given here begins with
-  # `exec 2>>LOG;`, which sends that shell's stderr, and its children's, to the log; `$!` is
-  # still `inotifywait`'s pid, so the library's kill still reaches it. Without `inotifywait`
-  # nothing is set: the library declines to start a watch and says so in the log, as before.
-  defp quiet_inotifywait(nil, _log), do: :ok
-
-  defp quiet_inotifywait(inotifywait, log) do
-    env = Application.get_env(:file_system, :fs_inotify, [])
-    command = inotifywait_command(Path.expand(inotifywait), log)
-    Application.put_env(:file_system, :fs_inotify, Keyword.put(env, :executable_file, command))
-  end
-
-  @doc false
-  # What `quiet_inotifywait/2` sets as `file_system`'s `executable_file`: the shell's stderr to
-  # `log`, then `inotifywait`, each path quoted for the shell the library hands it to.
-  @spec inotifywait_command(Path.t(), Path.t()) :: String.t()
-  def inotifywait_command(inotifywait, log),
-    do: "exec 2>>#{sh_quote(log)}; #{sh_quote(inotifywait)}"
-
-  defp sh_quote(s), do: "'" <> String.replace(s, "'", ~S('\'')) <> "'"
 
   @doc """
   geex's state directory: `$XDG_STATE_HOME/geex`, else `~/.local/state/geex`. It holds the

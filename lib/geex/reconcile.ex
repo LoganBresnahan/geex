@@ -39,11 +39,11 @@ defmodule Geex.Reconcile do
       died under it, so one buffer's death never crashes the reconciler.
 
     * **The watcher — the GenServer** watches the directory of each open buffer, not its
-      subdirectories (via the `:file_system` library) and turns a `{:file_event, _, {path, _}}` into a
+      subdirectories (`Geex.Watch`) and turns a `{:file_event, _, {path, _}}` into a
       `reconcile/2` call, resolving the buffer by path through `Geex.Registry`. Watch
       and resolution both key on the lexical (`Path.expand`-ed) path, matching the
       buffer-dedup identity (ADR-0019); symlinked aliases aren't canonicalized. A
-      worker that ends (its `:stop`, or a trapped `:EXIT`) frees its directory so the
+      watch that ends (its `:stop`, or a trapped `:EXIT`) frees its directory so the
       next open re-watches it. If the platform watch backend is unavailable
       (`inotify-tools` not installed) the watcher degrades to a logged no-op; the
       core is unaffected. Events for one path are settled: the file is read once the
@@ -392,12 +392,12 @@ defmodule Geex.Reconcile do
 
   @impl true
   def init(opts) do
-    # Trap exits: `FileSystem.start_link/1` links the watcher to us, and a backend that
+    # Trap exits: `Geex.Watch.start_link/1` links the watch to us, and a watch that
     # dies must not take the reconciler down — handle_info({:EXIT, …}) cleans it up.
     Process.flag(:trap_exit, true)
 
     # `:start_watcher` (dir -> {:ok, pid} | :ignore | {:error, _}) is the backend seam;
-    # the default is the real `:file_system` worker. Tests inject a stub so the degrade
+    # the default is a real `Geex.Watch`. Tests inject a stub so the degrade
     # path doesn't depend on whether this host has inotify-tools installed.
     start_watcher = Keyword.get(opts, :start_watcher, &start_filesystem/1)
 
@@ -475,11 +475,11 @@ defmodule Geex.Reconcile do
     end
   end
 
-  # A watcher told us it stopped. This is the *authoritative* signal: the `:file_system`
-  # worker survives a normal backend (inotifywait) exit — it forwards `:stop` but does
-  # NOT exit — so we cannot rely on a following {:EXIT, …}. Drop it here, freeing its
-  # directory so the next open re-watches it (else that dir would silently, permanently
-  # stop reconciling).
+  # A watch told us it stopped (its `inotifywait` ended, BUG-34). This is the *authoritative*
+  # signal: the watch's own exit after it is `:normal`, and macOS's `:file_system` worker
+  # doesn't exit at all — it forwards `:stop` and stays — so we cannot rely on an {:EXIT, …}.
+  # Drop it here, freeing its directory so the next open re-watches it (else that dir would
+  # silently, permanently stop reconciling).
   def handle_info({:file_event, watcher, :stop}, state),
     do: {:noreply, drop_watcher(state, watcher, :stopped)}
 
@@ -530,8 +530,6 @@ defmodule Geex.Reconcile do
   defp start_watcher(dir, state) do
     case state.start_watcher.(dir) do
       {:ok, watcher} ->
-        FileSystem.subscribe(watcher)
-
         %{
           state
           | watched: MapSet.put(state.watched, dir),
@@ -554,7 +552,7 @@ defmodule Geex.Reconcile do
   # Not recursive: each open file's own directory has its own watch, so a file at the root
   # doesn't put the whole tree (`_build/`, `deps/`, `.git/`) under inotify.
   defp start_filesystem(dir) do
-    FileSystem.start_link(dirs: [dir], recursive: false)
+    Geex.Watch.start_link([dir])
   rescue
     exception -> {:error, Exception.message(exception)}
   end

@@ -80,7 +80,7 @@ One Mix app, `:geex`, under `lib/geex/`:
    `Geex.log_file/0` before the app boots (`Geex.run/1`, hence `--no-start`).
    A child process inherits the tty as its stderr, so every `System.cmd`/`Port.open`
    the editor makes sends stderr to stdout, a file or `/dev/null`; the file watches'
-   (`inotifywait` and `file_system`'s shell around it) go to the log (BUG-30).
+   (`inotifywait` and geex's shell around it, `Geex.Watch`) go to the log (BUG-30).
    No `IO.puts`/`IO.write` in `lib/` outside `terminal_io.ex`, the
    `lib/mix/tasks/` CLI tasks, and `cli.ex`'s `--version`/`--help`/usage/`install`/
    `highlight`/`self` and its start-failure line (printed before the terminal is taken, or

@@ -37,12 +37,11 @@ defmodule Geex.Installed.Watcher do
     Process.flag(:trap_exit, true)
     dirs = for kind <- ["grammars", "themes"], do: Path.join(Installed.root(), kind)
     Enum.each(dirs, &File.mkdir_p/1)
-    start = Keyword.get(opts, :start_worker, &FileSystem.start_link(dirs: &1, recursive: false))
+    start = Keyword.get(opts, :start_worker, &Geex.Watch.start_link/1)
 
     worker =
       case start.(dirs) do
         {:ok, pid} ->
-          FileSystem.subscribe(pid)
           pid
 
         other ->
@@ -78,6 +77,18 @@ defmodule Geex.Installed.Watcher do
     end
 
     {:noreply, %{state | timer: nil, known: now}}
+  end
+
+  # The watch ended on its own: `inotifywait` exited, as it does when the folders go or the
+  # kernel's limit on inotify is reached (BUG-34). Installs elsewhere show after a restart, as
+  # without inotify-tools.
+  def handle_info({:file_event, worker, :stop}, %{worker: worker} = state) do
+    Logger.warning(
+      "geex install: the watch on #{Installed.root()} ended; an install by another geex " <>
+        "shows after a restart"
+    )
+
+    {:noreply, %{state | worker: nil}}
   end
 
   def handle_info(_msg, state), do: {:noreply, state}

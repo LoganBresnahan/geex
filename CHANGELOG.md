@@ -18,6 +18,12 @@ decision record (`doc/adr/`) or the bug (`doc/bugs.md`) behind it. Install or up
   a divider or resizing the terminal moves no pane's text: a cursor left out of view stays where
   it is, and the pane comes back to it on the next key that moves it or edits. A split's new pane
   opens on its cursor (BUG-33, ADR-0039).
+- **A file watch that can't start is noticed.** A watch on a folder removed just as geex
+  started watching it, or a watch past the system's limit on file watches, ended at once without
+  a word. New files then didn't show in the tree until `Alt+T`, and a change made outside geex to
+  an open file went unseen for the rest of the session. Now the tree tries its watch again (twice,
+  then says so in the log), an open file's folder is watched again the next time a file there is
+  opened, and the log says when a watch ends (BUG-34, ADR-0034).
 - **The file watcher's messages no longer scramble the screen.** Opening a file in a folder that
   doesn't exist printed `inotifywait`'s "No files specified to watch!" and "Couldn't watch …"
   over the editor, and the bottom of the screen stayed garbled. geex no longer watches a folder

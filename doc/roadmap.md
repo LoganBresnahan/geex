@@ -1027,9 +1027,11 @@ clock bounds trip when the machine is busy) is **FIXED** (2026-12-11: it counts 
 process a frame waits on; ADR-0057's amendment). BUG-33 (showing the
 edits pane moved some file panes' text and not others) is **FIXED** (2026-12-11, the maintainer's
 rule: a pane that changes size keeps its text until its cursor moves; ADR-0039's amendment).
-BUG-34 (a file watch whose `inotifywait` exits at start is dead, and nothing says so; found fixing
-BUG-30) and BUG-35 (a typed character's frame waits on work that grows with the file; found
-measuring BUG-32) are **open**, filed 2026-12-11. BUG-36 (`long_line_loop_test.exs`'s non-ASCII
+BUG-35 (a typed character's frame waits on work that grows with the file; found measuring BUG-32)
+is **open**, filed 2026-12-11. BUG-34 (a file watch whose `inotifywait` exits at start is dead,
+and nothing says so; found fixing BUG-30) is **FIXED** (2026-12-11: on Linux geex runs
+`inotifywait` itself, under a shell that ends with it, so the watchers hear `:stop`; ADR-0034's
+amendment). BUG-36 (`long_line_loop_test.exs`'s non-ASCII
 clock check trips on a busy machine; found checking BUG-27) is **FIXED** (2026-12-11: it counts
 reductions, and a call trace checks the byte sets stay compiled, which no count sees; ADR-0057's
 amendment). BUG-28 is **parked** (2026-12-11, the maintainer's word; no

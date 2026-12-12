@@ -18,11 +18,11 @@ defmodule Geex.Tree.Watcher do
   ignore, and stays watched while it exists, even empty: `mkdir -p a/b`, then a file in `a/b`
   later, is seen. Without that, `a/b` would wait for a read to list a file in it.
 
-  The watch is one `:file_system` worker (`inotifywait`) over every directory. When the set
-  changes, a new worker starts before the old one stops, so nothing falls in between. If the
-  backend is missing (`inotify-tools`), the tree is re-read only on `Alt+F`/`Alt+T`, as before,
-  and the log says so once. A root with more than 4096 such directories is watched at the root
-  and its own subdirectories only.
+  The watch is one `Geex.Watch` (`inotifywait`) over every directory. When the set changes, a
+  new watch starts before the old one stops, so nothing falls in between. If `inotify-tools` is
+  missing, the tree is re-read only on `Alt+F`/`Alt+T`, as before, and the log says so once. A
+  root with more than 4096 such directories is watched at the root and its own subdirectories
+  only.
   """
 
   use GenServer
@@ -220,7 +220,6 @@ defmodule Geex.Tree.Watcher do
     state =
       case state.start_worker.(dirs) do
         {:ok, worker} ->
-          FileSystem.subscribe(worker)
           %{state | worker: worker, dirs: dirs}
 
         other ->
@@ -274,7 +273,7 @@ defmodule Geex.Tree.Watcher do
   end
 
   defp start_filesystem(dirs) do
-    FileSystem.start_link(dirs: dirs, recursive: false)
+    Geex.Watch.start_link(dirs)
   rescue
     exception -> {:error, Exception.message(exception)}
   end

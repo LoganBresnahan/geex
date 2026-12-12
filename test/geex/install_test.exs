@@ -250,6 +250,25 @@ defmodule Geex.InstallTest do
       refute_receive {:geex_installed, _, _}, 100
     end
 
+    # BUG-34: a watch that ends says so; before, its `:stop` never came.
+    test "a watch that ends is dropped, and the log says so" do
+      w =
+        start_supervised!(
+          {Geex.Installed.Watcher,
+           name: :installed_watcher_stop, notify: self(), delay_ms: 20, start_worker: stub(self())}
+        )
+
+      assert_receive {:started, worker}
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          send(w, {:file_event, worker, :stop})
+          assert %{worker: nil} = :sys.get_state(w)
+        end)
+
+      assert log =~ "geex install: the watch on"
+    end
+
     @tag :inotify
     test "with inotify, for real", ctx do
       if System.find_executable("inotifywait") do

@@ -176,10 +176,10 @@ else
   echo "smoke: (no tmux here: the terminal check is skipped)"
 fi
 
-# The file watchers die with the VM, however it dies. geex doesn't run inotifywait itself: the
-# file_system dep runs each under `sh -c 'inotifywait … & PID=$!; read a; kill -KILL $PID'`, and
-# that shell kills it when the VM's end of the port closes. This guards against a file_system
-# upgrade that drops the wrapper (and is why geex ships no bosun: ADR-0041 §6's amendment).
+# The file watchers die with the VM, however it dies. On Linux geex runs each inotifywait under a
+# shell of its own (Geex.Watch, BUG-34), where a second process reads the port's stdin and KILLs
+# the watch's process group when the VM's end closes. This guards against a change to that shell
+# that drops the kill (and is why geex ships no bosun: ADR-0041 §6's amendments).
 if [ "$(uname -s)" = Linux ] && command -v tmux >/dev/null 2>&1 &&
   command -v inotifywait >/dev/null 2>&1; then
   # A repository, so the tree's watcher runs too, beside the open file's and the installed one's.

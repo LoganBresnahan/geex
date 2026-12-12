@@ -586,3 +586,37 @@ watchers started a watch on a folder that wasn't there.
   kernel's limits on inotify remain.
 - macOS's watcher (`mac_listener`) writes to stderr only on macOS versions geex doesn't run on,
   so it is left as it is.
+
+## Amendment — 2026-12-11, the same day: a watch that ends says so (BUG-34)
+
+The BUG-30 amendment found that §5's "a worker that stops … asks for a read" never happened. When
+`inotifywait` exited on its own, the `file_system` library's shell
+(`inotifywait … & PID=$!; read a; kill -KILL $PID`) went on waiting on its stdin. No exit reached
+the worker, no `:stop` reached the watcher, and the watch stayed dead with nothing to say so.
+
+- **On Linux, geex runs `inotifywait` itself** (`Geex.Watch`), with the library's arguments and
+  its parser (`FSInotify.parse_options/1`, `parse_line/1`), so the events are the same. Its shell
+  runs `inotifywait` in the background, waits for it, and ends with it. The port's exit then tells
+  the watch's owner `{:file_event, watch, :stop}`, and the watch process ends. The tree's watcher,
+  `Geex.Reconcile` and the installed packages' watcher take their watches from it; macOS keeps the
+  library's worker.
+- **A second process reads the shell's stdin.** When the VM's end closes (the watch is stopped, or
+  the VM dies, however it dies), it KILLs the shell's process group, which holds only this watch:
+  the VM starts each port program in a session of its own. It kills the group, not a pid: once the
+  shell has reaped `inotifywait`, that pid can be given to another process, but a group lasts
+  while any of its processes is there.
+- **The owner is told from the start.** The caller owns the watch, and nothing subscribes after
+  the start (`FileSystem.subscribe/1`), which could miss the `:stop` of a watch that ended at
+  once. An ended watch doesn't linger as an idle process either, as the library's worker does
+  after its backend stops.
+- **The installed packages' watcher hears `:stop`** as the other two do: it drops the watch and
+  logs a warning. An install by another geex then shows after a restart.
+- **BUG-30's redirection moves with it.** The terminal UI sets `:watch_log` to the log, and the
+  shell sends its stderr there. The log's path is passed as an argument, not put into the command.
+  A log it can't open leaves stderr where it was instead of ending the watch: a failed redirection
+  on `exec`, a special builtin, ends a POSIX shell, so the shell first tries the file with `true`.
+  `Geex.inotifywait_command/2` is gone. `FILESYSTEM_FSINOTIFY_EXECUTABLE_FILE` no longer applies on
+  Linux: geex finds `inotifywait` on the PATH. BUG-30's tests moved to `test/geex/watch_test.exs`.
+- **Costs:** geex keeps 13 lines of shell and a small process that the library used to provide. A
+  change to the library's inotify backend no longer reaches Linux, though changes to the argument
+  and parsing functions geex calls still do.

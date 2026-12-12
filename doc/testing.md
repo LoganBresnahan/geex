@@ -8348,3 +8348,46 @@ real run (the next push).
   --warnings-as-errors` 1954 tests + 68 properties + 230 doctests, 0 failures, twice.
 
 **Not checked:** the trace on macOS (the same BEAM call tracing).
+
+### 2026-12-11 — BUG-34: a file watch that ends tells its owner; on Linux geex runs `inotifywait` itself (ADR-0034, ADR-0041)
+
+- **The shell, probed first** (scripts in the scratchpad, `/bin/sh` = dash): a port program leads
+  its own process group and session (pid = pgrp = sid, read from `/proc/$$/stat`). On a missing
+  folder the new shell ended in 1 ms with `inotifywait`'s status 1 and left nothing behind. A
+  closed port, a killed owner and a SIGKILLed VM each ended all three processes, the VM's case
+  within 0.2 s. Under dash, bash and busybox sh, the missing folder ended the shell in 3–5 ms with
+  status 1, whether or not the log could be opened.
+- **Found while probing:** the first version tried the log with `:`. That is a special builtin,
+  so when the log couldn't be opened, the failed redirection ended dash at once (exit 2). `true`
+  doesn't end it; M3 below pins this.
+- **ADR-0041 §6's hole, probed:** with the shell SIGKILLed alone, the watch went on reporting (no
+  exit reached the port, since `inotifywait` holds its output), and the port's close ended the
+  other two processes. With the reader SIGKILLed alone, the shell and `inotifywait` outlived the
+  probe's VM; afterwards I killed them by their group ID.
+- **Mutations**, each put back and checked identical with `cmp`:
+  - M1, the library's watch on Linux: every watch test fails, the BUG-34 one with "no matching
+    message" and an empty mailbox;
+  - M2, no `exec 3<&0`: four fail, because the reader reads /dev/null and ends the group at once;
+  - M3, `:` instead of `true`: the unwritable-log test fails.
+- **Live**, the TUI through tmux on a scratch git repo, with scratch XDG_STATE_HOME and
+  XDG_RUNTIME_DIR:
+  - Three watches, nine processes, each process's stderr the scratch log. A file made from
+    outside showed in the tree.
+  - Killing the tree watch's `inotifywait` brought a new watch with new pids, and a file made after
+    that showed.
+  - Killing Reconcile's logged "watcher for … ended (:stopped)…". Opening a file in that folder
+    (`Alt+F`) watched it again, and an outside write then marked `t.txt` "behind disk".
+  - Killing the installed packages' watch logged "the watch on … ended…".
+  - Ctrl-X left no watch process, and neither did a SIGKILL of the VM.
+- **Release:** `MIX_ENV=prod mix release` built the package `0.9.0+a61aba0e.89a87236.dirty`, and
+  `rel/smoke.sh` passed every check in a temp HOME, "a SIGKILLed geex left no file watcher
+  running" among them.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test
+  --warnings-as-errors`: 1959 tests + 68 properties + 230 doctests, 0 failures, three times (once
+  before this entry, twice after it).
+
+**Not checked:**
+- the inotify limits themselves: raising or exhausting them changes them for the whole machine;
+- macOS, whose watch is still the library's;
+- a reader KILLed alone in the real app (probed only);
+- FreeBSD, for which geex ships no build.

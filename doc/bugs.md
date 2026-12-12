@@ -84,13 +84,14 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
-## BUG-34 — A file watch whose `inotifywait` exits at start is dead, and nothing says so
+## BUG-34 — A file watch whose `inotifywait` exits at start is dead, and nothing says so  ✅ FIXED (2026-12-11)
 
-- **Status:** open. Found 2026-12-11 while fixing BUG-30. Pre-existing (the `file_system`
-  library's behaviour since geex has used it). BUG-30's fix removed its common cause.
-- **Symptom:** none on screen. A watch that couldn't start sees no change, so a file made in the
-  tree's folders doesn't show until `Alt+T`, and an outside write to an open file isn't noticed,
-  for the rest of the session. The log says nothing about it.
+- **Status:** fixed 2026-12-11, the day it was found (ADR-0034's and ADR-0041's 2026-12-11 BUG-34
+  amendments; verification in testing.md). Found while fixing BUG-30. It had been there since geex
+  first used the `file_system` library, and BUG-30's fix removed its common cause.
+- **Symptom:** none on screen. A watch that couldn't start saw no change. A file made in the tree's
+  folders didn't show until `Alt+T`, and an outside write to an open file went unnoticed for the
+  rest of the session. The log said nothing about it.
 - **Cause (verified):** the library runs each watch as
   `/bin/sh -c "inotifywait … & PID=$!; read a; kill -KILL $PID"`. When `inotifywait` exits on its
   own (a folder that isn't there when it starts, the kernel's limit on inotify watches or
@@ -102,13 +103,19 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
   read, retry twice; ADR-0034 §5) and `Geex.Reconcile`'s (drop the watch so the next open
   watches again) never run for it: before BUG-30's fix, a file opened in a missing folder left
   Reconcile holding a dead watch on that folder, so creating the folder never brought a watch.
-- **Remaining triggers:** a folder removed in the moment between the watcher's check and
-  `inotifywait`'s start; the inotify limits (`fs.inotify.max_user_watches`,
+- **Triggers left after BUG-30's fix:** a folder removed between the watcher's check and
+  `inotifywait`'s start, and the inotify limits (`fs.inotify.max_user_watches`,
   `max_user_instances`, 128 by default, shared by every program the user runs).
-- **Recommended fix:** a backend of geex's own (`FileSystem.Backend`, passed as `backend:`), whose
-  shell exits when `inotifywait` does, so the port's exit reaches the watchers' existing `:stop`
-  handlers; or the same change proposed to `file_system`. A test: a watch on a folder removed
-  before the start sends `:stop`.
+- **Fix:** on Linux, geex runs `inotifywait` itself (`Geex.Watch`), with the library's arguments
+  and parser. Its shell waits for `inotifywait` and exits with it, so the port's exit tells the
+  watch's owner `:stop`, and the watchers' handlers run: the tree retries twice and then logs a
+  warning, Reconcile drops the watch for the next open and logs, and the installed packages'
+  watcher, which ignored `:stop` before, now drops the watch and logs. A second process reads the
+  stdin and KILLs the shell's process group when the VM's end closes, so a VM that dies, however
+  it dies, still leaves no watcher behind. The owner is the caller from the start, so a watch that
+  ends at once can't slip past a later subscription. Also found: the library's worker outlives its
+  backend, so each `:stop` would have left an idle process behind; a `Geex.Watch` ends with its
+  `inotifywait`.
 
 ---
 
