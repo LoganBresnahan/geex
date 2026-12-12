@@ -179,19 +179,19 @@ defmodule Geex.InvalidBytesTest do
 
     test "Alt+\\ over invalid bytes: forward, backward, and through a long line's tail" do
       line = "(™" <> <<0xE9>> <> " bracket)"
-      assert Geex.Loop.Keymap.matching_bracket({0, 0}, line) == {0, 11}
-      assert Geex.Loop.Keymap.matching_bracket({0, 11}, line) == {0, 0}
+      assert Geex.Loop.Keymap.matching_bracket({0, 0}, Doc.new(line)) == {0, 11}
+      assert Geex.Loop.Keymap.matching_bracket({0, 11}, Doc.new(line)) == {0, 0}
       # A line over the backward search's budget above the cursor is read by its tail.
       long = String.duplicate("é", 900_000) <> "(☀" <> <<0xFF>> <> "\n)"
-      assert Geex.Loop.Keymap.matching_bracket({1, 0}, long) == {0, 900_000}
+      assert Geex.Loop.Keymap.matching_bracket({1, 0}, Doc.new(long)) == {0, 900_000}
     end
 
     test "Alt+\\ steps past an emoji right before an invalid byte" do
       # Found by the shared generator's long lines (ADR-0044's 2026-11-12 amendment): the bracket
       # search read forward with String.next_grapheme/1, which raises there.
       text = "(\u{1F600}" <> <<0x80>> <> " x)"
-      assert Geex.Loop.Keymap.matching_bracket({0, 0}, text) == {0, 5}
-      assert Geex.Loop.Keymap.matching_bracket({0, 5}, text) == {0, 0}
+      assert Geex.Loop.Keymap.matching_bracket({0, 0}, Doc.new(text)) == {0, 5}
+      assert Geex.Loop.Keymap.matching_bracket({0, 5}, Doc.new(text)) == {0, 0}
     end
 
     test "valid emoji are untouched: ZWJ, flags, keycaps, skin tones, CJK, combining marks" do

@@ -627,5 +627,6 @@ either.
 
 **Left.** A change measures the whole text once, and a frame still finds its rows by every newline
 in it. [ADR-0058](0058-the-document-in-pieces-undo-from-a-kept-state.md)'s pieces make both the
-piece they are in. (2026-12-12: built, that ADR's third amendment. A frame costs the same in a file
-of 1,000 lines and in one of 100,000, and `size_cost_test.exs` holds it to that.)
+piece they are in. (2026-12-12: built, that ADR's third amendment, and the keys after it, its
+fourth. A key and its frame cost about the same in a file of 1,000 lines and in one of 100,000, and
+`size_cost_test.exs` holds them to that.)

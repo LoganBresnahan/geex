@@ -22,6 +22,7 @@ defmodule Geex.MCP.ViewActions do
   multi-view targeting waits for panes).
   """
 
+  alias Geex.Buffer.Doc
   alias Geex.Session
   alias Geex.Command.Field
   alias Geex.MCP.Schema
@@ -86,15 +87,11 @@ defmodule Geex.MCP.ViewActions do
   def line(n) when is_integer(n) and n < 0, do: {:error, :negative_line}
 
   def line(n) when is_integer(n) do
-    case Session.snapshot() do
-      {:ok, %{text: text}} ->
-        last = max(line_count(text) - 1, 0)
-        cursor = {if(n == 0, do: last, else: min(n - 1, last)), 0}
-        Session.set_cursor(cursor)
-        {:ok, cursor}
-
-      {:error, :no_active_buffer} ->
-        {:error, :no_active_buffer}
+    with {:ok, %{doc: doc}} <- Session.view() do
+      last = Doc.line_count(doc) - 1
+      cursor = {if(n == 0, do: last, else: min(n - 1, last)), 0}
+      Session.set_cursor(cursor)
+      {:ok, cursor}
     end
   end
 
@@ -105,8 +102,6 @@ defmodule Geex.MCP.ViewActions do
       {:error, :no_active_buffer} -> {:error, ":no_active_buffer (open a file first)"}
     end
   end
-
-  defp line_count(text), do: text |> String.split("\n") |> length()
 
   defp descriptor(action) do
     %{

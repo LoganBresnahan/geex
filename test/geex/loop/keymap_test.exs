@@ -4,13 +4,14 @@ defmodule Geex.Loop.KeymapTest do
 
   doctest Geex.Loop.Keymap
 
+  alias Geex.Buffer.Doc
   alias Geex.Loop.{Bindings, Keymap}
   alias Geex.Commands.{Delete, Insert, Replace}
 
   # A key as the loop hands it to the keymap: a bound key translated by the default bindings
   # into the command it runs (ADR-0047), the editor's own keys as they are. So these tests say
   # what a key does with the keys geex ships.
-  defp resolve(event, cursor, text), do: Keymap.resolve(command(event), cursor, text)
+  defp resolve(event, cursor, text), do: Keymap.resolve(command(event), cursor, Doc.new(text))
   defp vertical?(event), do: Keymap.vertical?(command(event))
   defp command(event), do: Bindings.translate(event, Bindings.defaults())
 
@@ -98,33 +99,33 @@ defmodule Geex.Loop.KeymapTest do
 
     test "goal_column/2 is the column mid-line, :eol at the line end" do
       text = "hello\nhi"
-      assert Keymap.goal_column({0, 2}, text) == 2
-      assert Keymap.goal_column({0, 5}, text) == :eol
+      assert Keymap.goal_column({0, 2}, Doc.new(text)) == 2
+      assert Keymap.goal_column({0, 5}, Doc.new(text)) == :eol
       # an empty line: column 0 is already the end
-      assert Keymap.goal_column({1, 2}, "ab\n") == :eol
+      assert Keymap.goal_column({1, 2}, Doc.new("ab\n")) == :eol
     end
 
     test "apply_goal/3 keeps a numeric column, clamped to the target line" do
       text = "0123456789\nhi\nlong enough line"
       # goal 7 on a long line lands at 7; on the 2-char line clamps to 2 (its end)
-      assert Keymap.apply_goal({0, 0}, 7, text) == {0, 7}
-      assert Keymap.apply_goal({1, 0}, 7, text) == {1, 2}
-      assert Keymap.apply_goal({2, 0}, 7, text) == {2, 7}
+      assert Keymap.apply_goal({0, 0}, 7, Doc.new(text)) == {0, 7}
+      assert Keymap.apply_goal({1, 0}, 7, Doc.new(text)) == {1, 2}
+      assert Keymap.apply_goal({2, 0}, 7, Doc.new(text)) == {2, 7}
     end
 
     test "apply_goal/3 with :eol tracks the end of each line (empty lines included)" do
       text = "hello\n\ngoodbye world"
-      assert Keymap.apply_goal({0, 0}, :eol, text) == {0, 5}
-      assert Keymap.apply_goal({1, 0}, :eol, text) == {1, 0}
-      assert Keymap.apply_goal({2, 0}, :eol, text) == {2, 13}
+      assert Keymap.apply_goal({0, 0}, :eol, Doc.new(text)) == {0, 5}
+      assert Keymap.apply_goal({1, 0}, :eol, Doc.new(text)) == {1, 0}
+      assert Keymap.apply_goal({2, 0}, :eol, Doc.new(text)) == {2, 13}
     end
 
     test "the goal survives a short line: down through 'hi' and back to a long line restores the column" do
       text = "0123456789\nhi\nABCDEFGHIJ"
-      goal = Keymap.goal_column({0, 7}, text)
+      goal = Keymap.goal_column({0, 7}, Doc.new(text))
       # down to the short line clamps, but the goal is unchanged, so down again restores col 7
-      assert Keymap.apply_goal({1, 0}, goal, text) == {1, 2}
-      assert Keymap.apply_goal({2, 0}, goal, text) == {2, 7}
+      assert Keymap.apply_goal({1, 0}, goal, Doc.new(text)) == {1, 2}
+      assert Keymap.apply_goal({2, 0}, goal, Doc.new(text)) == {2, 7}
     end
   end
 
@@ -306,7 +307,7 @@ defmodule Geex.Loop.KeymapTest do
       text = Enum.map_join(lines, "\n", &elem(&1, 1))
       tabs = Enum.count(lines, &(elem(&1, 0) == :tab))
       spaces = Enum.count(lines, &(elem(&1, 0) == :space))
-      assert Keymap.indent_style(text) == if(tabs > spaces, do: :tabs, else: :spaces)
+      assert Keymap.indent_style(Doc.new(text)) == if(tabs > spaces, do: :tabs, else: :spaces)
     end
   end
 
@@ -355,8 +356,13 @@ defmodule Geex.Loop.KeymapTest do
             unit <- member_of(["\t", String.duplicate(" ", tab_size)])
           ) do
       text = Enum.join(lines, "\n")
-      indented = apply_shift(text, Keymap.shift_lines(text, {a, b}, {:indent, unit}))
-      back = apply_shift(indented, Keymap.shift_lines(indented, {a, b}, {:unindent, tab_size}))
+      indented = apply_shift(text, Keymap.shift_lines(Doc.new(text), {a, b}, {:indent, unit}))
+
+      back =
+        apply_shift(
+          indented,
+          Keymap.shift_lines(Doc.new(indented), {a, b}, {:unindent, tab_size})
+        )
 
       # Spaces come back off only from a line whose leading spaces were whole levels; a tab always.
       # A blank line (spaces and tabs only) is never touched either way, so it always comes back.
@@ -379,7 +385,8 @@ defmodule Geex.Loop.KeymapTest do
       end
 
       # Un-indenting never touches a blank line either.
-      unindented = apply_shift(text, Keymap.shift_lines(text, {a, b}, {:unindent, tab_size}))
+      unindented =
+        apply_shift(text, Keymap.shift_lines(Doc.new(text), {a, b}, {:unindent, tab_size}))
 
       for {old, new} <- Enum.zip(lines, String.split(unindented, "\n")),
           blank?(old),
@@ -391,7 +398,7 @@ defmodule Geex.Loop.KeymapTest do
 
   test "indent_style/1 reads only the first 1000 lines" do
     text = String.duplicate("  x\n", 1000) <> String.duplicate("\tx\n", 2000)
-    assert Keymap.indent_style(text) == :spaces
+    assert Keymap.indent_style(Doc.new(text)) == :spaces
   end
 
   # Roadmap item 19: a pair closed as you type it, then Backspace, gives back the text as it was.
@@ -403,10 +410,11 @@ defmodule Geex.Loop.KeymapTest do
           ) do
       col = rem(seed, Geex.Text.length(line) + 1)
 
-      with {:edit, cmd, cursor} = action <- Keymap.autoclose({:char, g}, {0, col}, line, []) do
+      with {:edit, cmd, cursor} = action <-
+             Keymap.autoclose({:char, g}, {0, col}, Doc.new(line), []) do
         pairs = Keymap.track([], {:char, g}, action, {0, col})
         paired = apply_text(cmd, line)
-        {:edit, back, back_to} = Keymap.unpair(cursor, paired, pairs)
+        {:edit, back, back_to} = Keymap.unpair(cursor, Doc.new(paired), pairs)
         assert back_to == {0, col}
         assert apply_text(back, paired) == line
       end
@@ -434,8 +442,8 @@ defmodule Geex.Loop.KeymapTest do
                                                                       {text, cursor, pairs} ->
         action =
           case key do
-            {:char, _} -> Keymap.autoclose(key, cursor, text, pairs)
-            {:key, :backspace} -> Keymap.unpair(cursor, text, pairs)
+            {:char, _} -> Keymap.autoclose(key, cursor, Doc.new(text), pairs)
+            {:key, :backspace} -> Keymap.unpair(cursor, Doc.new(text), pairs)
             _ -> nil
           end || resolve(key, cursor, text)
 
@@ -477,7 +485,7 @@ defmodule Geex.Loop.KeymapTest do
             back <- non_negative_integer()
           ) do
       type = fn {text, cursor, pairs}, key ->
-        action = Keymap.autoclose(key, cursor, text, pairs) || resolve(key, cursor, text)
+        action = Keymap.autoclose(key, cursor, Doc.new(text), pairs) || resolve(key, cursor, text)
         pairs = Keymap.track(pairs, key, action, cursor)
 
         case action do
@@ -521,7 +529,7 @@ defmodule Geex.Loop.KeymapTest do
           ) do
       line = indent <> "a" <> body
       col = rem(seed, Geex.Text.length(line) + 1)
-      {:edit, cmd, {1, new_col}} = Keymap.newline({0, col}, line, unit, colon: colon)
+      {:edit, cmd, {1, new_col}} = Keymap.newline({0, col}, Doc.new(line), unit, colon: colon)
       [_first, second | _] = cmd |> apply_text(line) |> String.split("\n")
 
       squash = &String.replace(&1, ~r/\s/u, "")
@@ -540,55 +548,74 @@ defmodule Geex.Loop.KeymapTest do
 
   # The review's planted bug (`inner = unit`): the opener's level is on top of the line's indent.
   test "Enter after an opener on an indented line indents one level past it" do
-    assert {:edit, %{text: "\n      "}, {1, 6}} = Keymap.newline({0, 6}, "    f(", "  ")
-    assert {:edit, %{text: "\n\t\t\n\t"}, {1, 2}} = Keymap.newline({0, 3}, "\tf{}", "\t")
+    assert {:edit, %{text: "\n      "}, {1, 6}} = Keymap.newline({0, 6}, Doc.new("    f("), "  ")
+    assert {:edit, %{text: "\n\t\t\n\t"}, {1, 2}} = Keymap.newline({0, 3}, Doc.new("\tf{}"), "\t")
 
     assert {:edit, %{text: "\n    "}, {1, 4}} =
-             Keymap.newline({0, 6}, "  def:", "  ", colon: true)
+             Keymap.newline({0, 6}, Doc.new("  def:"), "  ", colon: true)
   end
 
   test "CRLF lines: the CR is the line's end, and the break is CRLF" do
     text = "foo\r\nbar"
 
     assert {:edit, %{text: "()", col: 3}, {0, 4}} =
-             Keymap.autoclose({:char, "("}, {0, 3}, text, [])
+             Keymap.autoclose({:char, "("}, {0, 3}, Doc.new(text), [])
 
     # A cursor after the CR counts as the line's end.
     assert {:edit, %{text: "()", col: 3}, {0, 4}} =
-             Keymap.autoclose({:char, "("}, {0, 4}, text, [])
+             Keymap.autoclose({:char, "("}, {0, 4}, Doc.new(text), [])
 
-    assert {:edit, %{text: "\r\n  "}, {1, 2}} = Keymap.newline({0, 5}, "  foo\r\nx", "  ")
+    assert {:edit, %{text: "\r\n  "}, {1, 2}} =
+             Keymap.newline({0, 5}, Doc.new("  foo\r\nx"), "  ")
+
     # A line of only indent, its CR aside, is cleared.
     assert {:edit, %Geex.Commands.Replace{text: "\r\n  "}, {2, 2}} =
-             Keymap.newline({1, 2}, "x\r\n  \r\ny", "  ")
+             Keymap.newline({1, 2}, Doc.new("x\r\n  \r\ny"), "  ")
 
-    assert {:edit, %{text: "\r\n", col: 0}, {2, 0}} = Keymap.newline({1, 1}, "a\r\n\r\nb", "  ")
+    assert {:edit, %{text: "\r\n", col: 0}, {2, 0}} =
+             Keymap.newline({1, 1}, Doc.new("a\r\n\r\nb"), "  ")
+
+    # A lone CR ends no line, so it says nothing of the file's line breaks.
+    assert Keymap.eol(Doc.new("a\r")) == "\n"
+  end
+
+  # An agent's cursor move can reach the loop after the file got shorter.
+  test "a cursor below the text is on an empty line" do
+    doc = Doc.new("ab\ncd")
+    assert Keymap.goal_column({9, 1}, doc) == :eol
+    assert Keymap.resolve({:cmd, :line_end}, {9, 1}, doc) == {:move, {9, 0}}
+    assert {:edit, %{text: "\n"}, {10, 0}} = Keymap.newline({9, 0}, doc, "  ")
   end
 
   test "string state spans all three quotes, backslashes escaping inside a string" do
     assert {:edit, %{text: "''"}, _} =
-             Keymap.autoclose({:char, "'"}, {0, 16}, ~S|x = "it's" + |, [])
+             Keymap.autoclose({:char, "'"}, {0, 16}, Doc.new(~S|x = "it's" + |), [])
 
     # An escaped quote keeps the string open; an escaped backslash doesn't.
-    assert Keymap.autoclose({:char, "'"}, {0, 8}, ~S|"it's \"|, []) == nil
-    assert {:edit, _, _} = Keymap.autoclose({:char, "'"}, {0, 9}, ~S|"it's \\"|, [])
-    assert Keymap.autoclose({:char, "\""}, {0, 6}, ~S|'say |, []) == nil
-    assert {:edit, _, _} = Keymap.autoclose({:char, "`"}, {0, 0}, "", [])
-    assert Keymap.autoclose({:char, "`"}, {0, 0}, "", [], backtick: false) == nil
+    assert Keymap.autoclose({:char, "'"}, {0, 8}, Doc.new(~S|"it's \"|), []) == nil
+    assert {:edit, _, _} = Keymap.autoclose({:char, "'"}, {0, 9}, Doc.new(~S|"it's \\"|), [])
+    assert Keymap.autoclose({:char, "\""}, {0, 6}, Doc.new(~S|'say |), []) == nil
+    assert {:edit, _, _} = Keymap.autoclose({:char, "`"}, {0, 0}, Doc.new(""), [])
+    assert Keymap.autoclose({:char, "`"}, {0, 0}, Doc.new(""), [], backtick: false) == nil
   end
 
   test "quotes that would close a string, or follow a closer or an accented letter, don't pair" do
     # print(f"{x}") — the opener after `f` doesn't pair; the closer after `}` mustn't either.
-    assert Keymap.autoclose({:char, "\""}, {0, 11}, "print(f\"{x}", []) == nil
-    assert Keymap.autoclose({:char, "`"}, {0, 18}, "css`color: red;", []) == nil
+    assert Keymap.autoclose({:char, "\""}, {0, 11}, Doc.new("print(f\"{x}"), []) == nil
+    assert Keymap.autoclose({:char, "`"}, {0, 18}, Doc.new("css`color: red;"), []) == nil
     # An escaped quote inside a closed string doesn't count: the next one opens a string.
     line = ~S(x = "a\"b" + )
-    assert {:edit, %{text: "\"\""}, _} = Keymap.autoclose({:char, "\""}, {0, 13}, line, [])
-    assert Keymap.autoclose({:char, "\""}, {0, 6}, ~S(x = "a\"), []) == nil
-    assert Keymap.autoclose({:char, "'"}, {0, 5}, "(cat)", []) == nil
-    assert Keymap.autoclose({:char, "'"}, {0, 4}, "José", []) == nil
-    assert Keymap.autoclose({:char, "'"}, {0, 0}, "", [], single_quote: false) == nil
-    assert {:edit, _, _} = Keymap.autoclose({:char, "\""}, {0, 0}, "", [], single_quote: false)
+
+    assert {:edit, %{text: "\"\""}, _} =
+             Keymap.autoclose({:char, "\""}, {0, 13}, Doc.new(line), [])
+
+    assert Keymap.autoclose({:char, "\""}, {0, 6}, Doc.new(~S(x = "a\")), []) == nil
+    assert Keymap.autoclose({:char, "'"}, {0, 5}, Doc.new("(cat)"), []) == nil
+    assert Keymap.autoclose({:char, "'"}, {0, 4}, Doc.new("José"), []) == nil
+    assert Keymap.autoclose({:char, "'"}, {0, 0}, Doc.new(""), [], single_quote: false) == nil
+
+    assert {:edit, _, _} =
+             Keymap.autoclose({:char, "\""}, {0, 0}, Doc.new(""), [], single_quote: false)
   end
 
   test "kind_opts/1: prose, Rust and Lisp keep `'`; Python, YAML and Makefiles open on `:`" do
@@ -614,7 +641,7 @@ defmodule Geex.Loop.KeymapTest do
   # The property's first counterexample, shrunk: a combining accent right after the indent.
   test "Enter's indent is counted by grapheme" do
     line = "    \u0301aaaa"
-    {:edit, cmd, {1, 3}} = Keymap.newline({0, 4}, line, "  ")
+    {:edit, cmd, {1, 3}} = Keymap.newline({0, 4}, Doc.new(line), "  ")
     assert cmd.text == "\n   "
   end
 
@@ -625,17 +652,21 @@ defmodule Geex.Loop.KeymapTest do
     for path <-
           ~w(/p/Makefile /p/makefile /p/GNUmakefile /p/BSDmakefile /p/Makefile.am /p/Makefile.in /p/rules.mk /p/rules.mk.in /p/a.mak),
         setting <- [:follow, :spaces, :tabs],
-        do: assert(Keymap.indent_with(spaced, path, setting) == :tabs, "#{path} #{setting}")
+        do:
+          assert(
+            Keymap.indent_with(Doc.new(spaced), path, setting) == :tabs,
+            "#{path} #{setting}"
+          )
 
     for path <- ~w(/p/main.go /p/go.mod /p/go.work /p/data.tsv /p/.gitmodules /home/u/.gitconfig) do
-      assert Keymap.indent_with(spaced, path, :follow) == :tabs, path
-      assert Keymap.indent_with("", path, :spaces) == :spaces, path
+      assert Keymap.indent_with(Doc.new(spaced), path, :follow) == :tabs, path
+      assert Keymap.indent_with(Doc.new(""), path, :spaces) == :spaces, path
     end
 
-    assert Keymap.indent_with(spaced, "/p/a.rb", :follow) == :spaces
-    assert Keymap.indent_with("\tx\n", "/p/a.rb", :follow) == :tabs
-    assert Keymap.indent_with(spaced, "/p/a.rb", :tabs) == :tabs
-    assert Keymap.indent_with(spaced, nil, :follow) == :spaces
+    assert Keymap.indent_with(Doc.new(spaced), "/p/a.rb", :follow) == :spaces
+    assert Keymap.indent_with(Doc.new("\tx\n"), "/p/a.rb", :follow) == :tabs
+    assert Keymap.indent_with(Doc.new(spaced), "/p/a.rb", :tabs) == :tabs
+    assert Keymap.indent_with(Doc.new(spaced), nil, :follow) == :spaces
   end
 
   # geex-d3's last note: only the line ending's `\r` is its end; one before it is text.

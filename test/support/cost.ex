@@ -9,10 +9,11 @@ defmodule Geex.Cost do
   `reductions/1` counts this process's work only. What a call hands to another process is
   counted there by `reductions/2`, for a process that does nothing else meanwhile. A NIF's, a
   BIF's (`:binary.match` compiling a pattern inside the call) or an outside program's work isn't
-  in any count: check that by what it did, or on the clock with room to spare (ADR-0057 §2 and
-  its amendments). Nor is a message's copy into the process that receives it: `words_received/3`
-  counts that. Reductions are OTP's own accounting and can shift between releases, so a
-  bound sits far from both the measured cost and the regression's, each noted beside it.
+  in any count: check that by what it did (`calls/4`), or on the clock with room to spare
+  (ADR-0057 §2 and its amendments). Nor is a message's copy into the process that receives it:
+  `words_received/3` counts that. Reductions are OTP's own accounting and can shift between
+  releases, so a bound sits far from both the measured cost and the regression's, each noted
+  beside it.
   """
 
   @doc "The reductions `fun` costs this process, and what it returned."
@@ -69,6 +70,52 @@ defmodule Geex.Cost do
     await({:trace_delivered, pid, ref})
     send(collector, {:total, self()})
     {await({:words, collector}), result}
+  end
+
+  @doc """
+  What `pids` called of `functions` while `fun` ran, and what `fun` returned: `{kept, result}`,
+  `kept` being what `keep`, given the function's name and the arguments, makes of each call, each
+  once. For work no reduction counts, a BIF's or a NIF's, and for what mustn't be called at all
+  (ADR-0057 §2's 2026-12-11 amendment). Only calls from another module are seen. A trace is the
+  whole VM's, so a module that uses this isn't async.
+  """
+  @spec calls([pid()], [mfa()], (atom(), [term()] -> kept), (-> result)) :: {[kept], result}
+        when kept: term(), result: term()
+  def calls(pids, functions, keep, fun) when is_function(keep, 2) and is_function(fun, 0) do
+    collector = spawn_link(fn -> collect_calls(keep, MapSet.new()) end)
+    for {module, _, _} <- functions, do: Code.ensure_loaded!(module)
+    for function <- functions, do: :erlang.trace_pattern(function, true, [:global])
+    for pid <- pids, do: :erlang.trace(pid, true, [:call, {:tracer, collector}])
+
+    result =
+      try do
+        fun.()
+      after
+        for pid <- pids, do: :erlang.trace(pid, false, [:call])
+        for function <- functions, do: :erlang.trace_pattern(function, false, [:global])
+      end
+
+    for pid <- pids, do: await({:trace_delivered, pid, :erlang.trace_delivered(pid)})
+    send(collector, {:kept, self()})
+    {await({:kept, collector}), result}
+  end
+
+  defp collect_calls(keep, kept) do
+    receive do
+      {:trace, _pid, :call, {_module, name, arguments}} ->
+        collect_calls(keep, MapSet.put(kept, keep.(name, arguments)))
+
+      {:kept, from} ->
+        send(from, {:kept, self(), MapSet.to_list(kept)})
+    end
+  end
+
+  defp await({:kept, collector}) do
+    receive do
+      {:kept, ^collector, kept} -> kept
+    after
+      10_000 -> raise "no answer of the calls made"
+    end
   end
 
   defp await({:trace_delivered, pid, ref}) do

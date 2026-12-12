@@ -245,8 +245,10 @@ defmodule Geex.Loop.ShellTest do
 
     test "the output's last newline goes when the selection had none", %{root: root} do
       {state, pid} = editing(Path.join(root, "notes.txt"))
-      selecting(state, {3, 0}, {3, 4}) |> typed("|tr a-z A-Z") |> ran()
-      assert Buffer.get_text(pid) == "c\nb\na\nKEEP\n"
+      selecting(state, {3, 1}, {3, 3}) |> typed("|tr a-z A-Z") |> ran()
+      assert Buffer.get_text(pid) == "c\nb\na\nkEEp\n"
+      # The cursor is after what went in, counted from what it went in after.
+      assert {:ok, %{cursor: {3, 3}}} = Session.view()
     end
 
     test "a failure shows stderr and leaves the text alone", %{root: root} do

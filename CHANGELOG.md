@@ -31,6 +31,10 @@ decision record (`doc/adr/`) or the bug (`doc/bugs.md`) behind it. Install or up
   900 KB file a repaint goes from 19 ms to 4 and a notch of the wheel from 28 to 4; on 900 KB of
   Chinese, whose lines took longer to measure, from 50 to 7 and from 71 to 7 (BUG-40, ADR-0035,
   ADR-0058).
+- **A key in a big file takes about what it takes in a small one.** Each key read the whole file,
+  most several times, to find the line it was about. Now it reads that line. In a 2.7 MB file,
+  moving down goes from 17 ms to 3, Enter from 19 to 5 and `Alt+M` `line 500` from 33 to 4
+  (ADR-0058).
 - **Keys and frames on a big file copy less.** Each frame, and each key before it acted, copied
   the whole open file between geex's processes: every line, who wrote each one and the undo
   history, three times over for a typed character. Now they take the text and who wrote the rows

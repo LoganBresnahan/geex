@@ -158,3 +158,6 @@ be counted:
   `:erlang.trace_delivered/1` before it reads what was collected.
 - Ten test files still hold a clock check, as before: `long_line_loop_test.exs` is still one,
   for three of its tests, untouched.
+- (2026-12-12: the trace is `Geex.Cost.calls/4` now, and `size_cost_test.exs` uses it for the same
+  reason: one walk of a text by a BIF is a few thousand reductions, which no bound on a frame's work
+  can see. [ADR-0058](0058-the-document-in-pieces-undo-from-a-kept-state.md)'s fourth amendment.)

@@ -77,6 +77,13 @@ defmodule Geex.Loop.ComfortTest do
       assert cursor() == {1, 0}
     end
 
+    test "Down after it keeps the column the cursor landed in", %{state: state} do
+      state = state |> select_right(3) |> keys([{:char, "X"}])
+      assert cursor() == {0, 1}
+      _ = key(state, {:key, :down})
+      assert cursor() == {1, 1}
+    end
+
     test "a selection across lines is deleted whole", %{state: state, buf: buf} do
       # Moved by keys, so the goal column follows: Alt+K keeps column 5.
       state
@@ -95,6 +102,34 @@ defmodule Geex.Loop.ComfortTest do
 
       state |> key({:alt, ?s}) |> key({:key, :delete})
       assert text(buf) == "llo world\nline 2\n"
+    end
+  end
+
+  test "a grid address counts the display columns of the line it names", %{dir: dir} do
+    # 字 is two columns wide: x4 is the second one, on the second line and on no other.
+    File.write!(Path.join(dir, "b.txt"), "abcdef\na字字b\nabcdef\n")
+    {:ok, pid} = Session.open_file(Path.join(dir, "b.txt"))
+    state = %{Loop.new_state(100, 24) | tree_shown: false, edits_shown: false}
+    {:noreply, state} = Loop.handle_info({:geex_active_buffer, pid}, state)
+    typed = fn text -> for(g <- String.graphemes(text), do: {:char, g}) ++ [{:key, :enter}] end
+
+    state = keys(state, [{:cmd, :grid} | typed.("x4 y2")])
+    assert cursor() == {1, 2}
+    _ = keys(state, [{:cmd, :grid} | typed.("copy x2 y2 - x5 y2")])
+    assert Geex.Clipboard.top() == "字字"
+  end
+
+  test "select-all takes the whole text, the cursor at its end", %{dir: dir} do
+    for {name, text, ending} <- [{"b.txt", "ab\ncd", {1, 2}}, {"c.txt", "ab\ncd\n", {2, 0}}] do
+      File.write!(Path.join(dir, name), text)
+      {:ok, pid} = Session.open_file(Path.join(dir, name))
+      state = %{Loop.new_state(100, 24) | tree_shown: false, edits_shown: false}
+      {:noreply, state} = Loop.handle_info({:geex_active_buffer, pid}, state)
+
+      state = key(state, {:cmd, :select_all})
+      assert {Geex.Selection.range(state.selection), cursor()} == {{{0, 0}, ending}, ending}
+      _ = key(state, {:cmd, :copy})
+      assert Geex.Clipboard.top() == text
     end
   end
 

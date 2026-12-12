@@ -6,6 +6,7 @@ defmodule Geex.HoldTest do
   @moduletag :capture_log
 
   alias Geex.{Buffer, Command, Ledger, Reconcile}
+  alias Geex.Buffer.Doc
   alias Geex.Command.Meta
   alias Geex.Commands.Insert
   alias Geex.Ledger.{Restore, Spool}
@@ -314,13 +315,13 @@ defmodule Geex.HoldTest do
     assert Geex.Loop.Keymap.resolve(
              Geex.Loop.Bindings.translate({:alt, ?d}, Geex.Loop.Bindings.defaults()),
              {0, 0},
-             "a"
+             Doc.new("a")
            ) == :fast_forward
 
     assert Geex.Loop.Keymap.resolve(
              Geex.Loop.Bindings.translate({:alt, ?D}, Geex.Loop.Bindings.defaults()),
              {0, 0},
-             "a"
+             Doc.new("a")
            ) == :fast_forward
 
     assert Geex.Loop.Verbs.parse("fast-forward") == {:action, :fast_forward}

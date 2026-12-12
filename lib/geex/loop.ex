@@ -345,7 +345,7 @@ defmodule Geex.Loop do
   def handle_info({:geex_cursor, cursor}, %State{} = state) do
     goal =
       case safe_session_view() do
-        {:ok, %{text: text}} -> Keymap.goal_column(cursor, text)
+        {:ok, %{doc: doc}} -> Keymap.goal_column(cursor, doc)
         _ -> 0
       end
 
@@ -924,8 +924,8 @@ defmodule Geex.Loop do
     state = %{state | panes: Panes.update_current(state.panes, &%{&1 | hold: nil})}
 
     case safe_session_view() do
-      {:ok, %{text: text, cursor: cursor} = snap} ->
-        apply_key(event, cursor, text, fresh_closers(state, snap))
+      {:ok, %{doc: doc, cursor: cursor} = view} ->
+        apply_key(event, cursor, doc, fresh_closers(state, view))
 
       _ ->
         state
@@ -1463,7 +1463,7 @@ defmodule Geex.Loop do
       nil ->
         # A stand-in cursor with a grapheme on each side, so a key that would edit (Backspace,
         # Delete) resolves to its edit, not :ignore.
-        case Keymap.resolve(event, {0, 1}, "  ") do
+        case Keymap.resolve(event, {0, 1}, Doc.new("  ")) do
           :ignore -> state
           action when action in @preview_actions -> preview_action(event, state)
           {:tab, _} -> preview_action(event, state)
@@ -1477,8 +1477,8 @@ defmodule Geex.Loop do
 
   defp preview_action(event, %State{} = state) do
     case safe_session_view() do
-      {:ok, %{text: text, cursor: cursor}} -> apply_key(event, cursor, text, state)
-      _ -> apply_key(event, {0, 0}, "", state)
+      {:ok, %{doc: doc, cursor: cursor}} -> apply_key(event, cursor, doc, state)
+      _ -> apply_key(event, {0, 0}, Doc.new(""), state)
     end
   end
 
@@ -1838,14 +1838,14 @@ defmodule Geex.Loop do
     state = %{enter_pane({:file, id}, state) | click: {now, m.x, m.y, :text}}
 
     case pane_view(state, id) do
-      {tab, %{text: text, doc: doc}} when m.y > rect.y ->
+      {tab, %{doc: doc}} when m.y > rect.y ->
         {{line, col} = pos, _edge} =
           Mouse.text_pos(doc, rect, {tab.scroll, tab.hscroll}, {m.x, m.y}, state.tab_size)
 
         cond do
           double? ->
             {from, to} = Mouse.word_at(Doc.line(doc, line), col)
-            select_to(state, {id, rect}, {line, from}, {line, to}, text)
+            select_to(state, {id, rect}, {line, from}, {line, to}, doc)
 
           extend? ->
             anchor =
@@ -1855,10 +1855,10 @@ defmodule Geex.Loop do
                 _ -> pos
               end
 
-            state |> select_to({id, rect}, anchor, pos, text) |> start_drag(id, anchor)
+            state |> select_to({id, rect}, anchor, pos, doc) |> start_drag(id, anchor)
 
           true ->
-            state |> select_to({id, rect}, pos, pos, text) |> start_drag(id, pos)
+            state |> select_to({id, rect}, pos, pos, doc) |> start_drag(id, pos)
         end
 
       _ ->
@@ -1869,7 +1869,7 @@ defmodule Geex.Loop do
   # Select from `anchor` to `active` (nothing, when they meet) with the cursor at `active`, and
   # keep the pane's scroll where it is while the cursor stays there (`Panes` `hold`): a cursor
   # placed by the mouse is on screen already, so it shouldn't scroll the text from under it.
-  defp select_to(%State{} = state, {id, rect}, anchor, active, text) do
+  defp select_to(%State{} = state, {id, rect}, anchor, active, doc) do
     set_cursor(active)
     sel = if anchor != active, do: Selection.new(anchor) |> Selection.extend(active)
     panes = Panes.update_shown(state.panes, id, &%{&1 | hold: {active, {rect.w, rect.h}}})
@@ -1878,7 +1878,7 @@ defmodule Geex.Loop do
       state
       | panes: panes,
         selection: sel,
-        goal: Keymap.goal_column(active, text)
+        goal: Keymap.goal_column(active, doc)
     })
   end
 
@@ -1901,7 +1901,7 @@ defmodule Geex.Loop do
        ) do
     with true <- id == state.panes.pane and not Minibuffer.active?(state.minibuffer),
          {^id, rect} <- pane_rect(state, id),
-         {%{buffer: ^buffer} = tab, %{text: text, doc: doc} = view} <- pane_view(state, id) do
+         {%{buffer: ^buffer} = tab, %{doc: doc} = view} <- pane_view(state, id) do
       {_pos, edge} = Mouse.text_pos(doc, rect, {tab.scroll, tab.hscroll}, at, state.tab_size)
 
       moved =
@@ -1913,7 +1913,7 @@ defmodule Geex.Loop do
       {pos, edge} =
         Mouse.text_pos(doc, rect, {moved.scroll, moved.hscroll}, at, state.tab_size)
 
-      state = select_to(state, {id, rect}, anchor, pos, text)
+      state = select_to(state, {id, rect}, anchor, pos, doc)
 
       cond do
         edge == {0, 0} or stuck? ->
@@ -1956,7 +1956,7 @@ defmodule Geex.Loop do
     cursor =
       case {id == state.panes.pane, safe_active_buffer(), safe_session_view()} do
         {true, {:ok, pid}, {:ok, %{cursor: cursor}}} when pid == tab.buffer -> cursor
-        _ -> clamp_cursor(tab.cursor, view.text)
+        _ -> Doc.clamp(view.doc, tab.cursor)
       end
 
     tab = %{tab | hold: {cursor, {rect.w, rect.h}}}
@@ -2739,7 +2739,9 @@ defmodule Geex.Loop do
   defp say(%State{} = state, message), do: %{state | notice: message}
 
   defp settings_action(:none, %State{} = state), do: state
-  defp settings_action(:quit, %State{} = state), do: apply_action(:quit, {0, 0}, "", state)
+
+  defp settings_action(:quit, %State{} = state),
+    do: apply_action(:quit, {0, 0}, Doc.new(""), state)
 
   # Closing without choosing a theme puts back the one in use when the view opened.
   defp settings_action(:close, %State{} = state) do
@@ -3427,9 +3429,9 @@ defmodule Geex.Loop do
     with false <- Geex.Shell.Text.full_screen?(cmd),
          %Selection{anchor: a, active: b} = sel when a != b <- state.selection,
          {:ok, pid} <- safe_active_buffer(),
-         {:ok, %{text: text}} <- safe_buffer_view(pid),
+         {:ok, %{text: text, doc: doc}} <- safe_buffer_view(pid),
          range = Selection.range(sel),
-         {:ok, input} <- Doc.slice(Doc.new(text), range) do
+         {:ok, input} <- Doc.slice(doc, range) do
       {rpid, ref} = Shell.start(cmd, cwd: file_root(), input: input)
 
       shell = %{
@@ -3441,6 +3443,7 @@ defmodule Geex.Loop do
         cmd: cmd,
         buffer: pid,
         text: text,
+        doc: doc,
         range: range,
         input: input,
         started: now_ms()
@@ -3554,7 +3557,7 @@ defmodule Geex.Loop do
           else: out
 
       {from, _to} = shell.range
-      landing = cursor_after_insert(from, out, text)
+      landing = cursor_after_insert(from, out, shell.doc)
       state = apply_clipboard_edit(state, replace_cmd(shell.range, out), landing)
       %{state | notice: "| #{shell.cmd} replaced the selection (Alt+Z takes it back)"}
     else
@@ -3688,10 +3691,10 @@ defmodule Geex.Loop do
   ]
 
   defp panel_chord(event, %State{} = state) do
-    case Keymap.resolve(event, {0, 0}, "") do
+    case Keymap.resolve(event, {0, 0}, Doc.new("")) do
       :minibuffer -> open_minibuffer(state)
       :palette -> schedule_repaint(%{state | minibuffer: Minibuffer.open(:palette)})
-      action when action in @panel_actions -> apply_action(action, {0, 0}, "", state)
+      action when action in @panel_actions -> apply_action(action, {0, 0}, Doc.new(""), state)
       _ -> state
     end
   end
@@ -3895,8 +3898,8 @@ defmodule Geex.Loop do
   # path (the ADR-0028 parity principle, ADR-0003 in miniature).
   # A bracketed paste (ADR-0026's 2026-11-09 amendment): the text as it is, its line breaks the
   # file's own, at the cursor or over the selection, one recorded edit, no typing assists.
-  defp apply_key({:paste, pasted}, cursor, text, %State{} = state) do
-    pasted = paste_text(pasted, Keymap.eol(text))
+  defp apply_key({:paste, pasted}, cursor, doc, %State{} = state) do
+    pasted = paste_text(pasted, Keymap.eol(doc))
     state = %{state | closers: nil}
 
     cond do
@@ -3904,10 +3907,10 @@ defmodule Geex.Loop do
         state
 
       match?(%Selection{anchor: a, active: b} when a != b, state.selection) ->
-        schedule_repaint(type_over(state, Selection.range(state.selection), pasted, text))
+        schedule_repaint(type_over(state, Selection.range(state.selection), pasted, doc))
 
       true ->
-        landing = cursor_after_insert(cursor, pasted, text)
+        landing = cursor_after_insert(cursor, pasted, doc)
         schedule_repaint(apply_clipboard_edit(state, insert_cmd(cursor, pasted), landing))
     end
   end
@@ -3915,7 +3918,7 @@ defmodule Geex.Loop do
   # Tab, Shift+Tab and `indent-other` (ADR-0050): over a live selection they indent or un-indent
   # its lines; Shift+Tab un-indents the cursor's line without one. With no selection, Tab and
   # `indent-other` insert at the cursor (`resolve_key/4`).
-  defp apply_key(event, cursor, text, %State{} = state)
+  defp apply_key(event, cursor, doc, %State{} = state)
        when event in [{:key, :tab}, {:key, :shift_tab}, {:cmd, :indent_other}] do
     sel =
       with %Selection{anchor: a, active: b} = sel when a != b <- state.selection,
@@ -3926,40 +3929,40 @@ defmodule Geex.Loop do
       case event do
         {:key, :shift_tab} -> {:unindent, state.tab_size}
         _ when sel == nil -> nil
-        {:key, :tab} -> {:indent, indent_unit(text, state)}
-        {:cmd, :indent_other} -> {:indent, other_unit(text, state)}
+        {:key, :tab} -> {:indent, indent_unit(doc, state)}
+        {:cmd, :indent_other} -> {:indent, other_unit(doc, state)}
       end
 
     if how do
       {line, _col} = cursor
       lines = if sel, do: Keymap.selected_lines(Selection.range(sel)), else: {line, line}
-      schedule_repaint(shift_lines(state, text, lines, how, sel, cursor))
+      schedule_repaint(shift_lines(state, doc, lines, how, sel, cursor))
     else
-      resolve_key(event, cursor, text, state)
+      resolve_key(event, cursor, doc, state)
     end
   end
 
-  defp apply_key(event, cursor, text, %State{} = state) do
+  defp apply_key(event, cursor, doc, %State{} = state) do
     case {over_selection(event, state.selection), wrap_closer(event, state)} do
       {nil, _} ->
-        resolve_key(event, cursor, text, state)
+        resolve_key(event, cursor, doc, state)
 
       {{range, g}, closer} when is_binary(closer) ->
-        schedule_repaint(wrap(%{state | closers: nil}, range, g, closer, text))
+        schedule_repaint(wrap(%{state | closers: nil}, range, g, closer, doc))
 
       {{range, typed}, nil} ->
         # Enter over a selection is the file's line break.
-        typed = if typed == "\n", do: Keymap.eol(text), else: typed
-        schedule_repaint(type_over(%{state | closers: nil}, range, typed, text))
+        typed = if typed == "\n", do: Keymap.eol(doc), else: typed
+        schedule_repaint(type_over(%{state | closers: nil}, range, typed, doc))
     end
   end
 
   # Indent or un-indent `lines`, one recorded edit (ADR-0050 §3); the cursor and the selection's
   # ends move with their text (§4). Nothing to change records nothing, and keeps the tracked
   # closers; an edit leaves them behind its version, so `fresh_closers/2` drops them.
-  defp shift_lines(%State{} = state, text, lines, how, sel, cursor) do
-    with {cmd, shifts} <- Keymap.shift_lines(text, lines, how),
-         {:ok, %{text: after_text} = snap} <- safe_dispatch(cmd) do
+  defp shift_lines(%State{} = state, doc, lines, how, sel, cursor) do
+    with {cmd, shifts} <- Keymap.shift_lines(doc, lines, how),
+         {:ok, %{doc: edited} = view} <- safe_dispatch(cmd) do
       new_cursor = Keymap.shift_caret(cursor, shifts)
       set_cursor(new_cursor)
 
@@ -3971,8 +3974,8 @@ defmodule Geex.Loop do
           }
 
       own_edit(
-        %{state | goal: Keymap.goal_column(new_cursor, after_text), selection: selection},
-        snap
+        %{state | goal: Keymap.goal_column(new_cursor, edited), selection: selection},
+        view
       )
     else
       _ -> state
@@ -4010,14 +4013,14 @@ defmodule Geex.Loop do
     sel = live_selection(state)
 
     case safe_dispatch(cmd) do
-      {:ok, %{text: after_text} = snap} ->
+      {:ok, %{doc: edited} = view} ->
         new_cursor = caret.(cursor)
         set_cursor(new_cursor)
         selection = sel && %Selection{anchor: caret.(sel.anchor), active: caret.(sel.active)}
 
         own_edit(
-          %{state | goal: Keymap.goal_column(new_cursor, after_text), selection: selection},
-          snap
+          %{state | goal: Keymap.goal_column(new_cursor, edited), selection: selection},
+          view
         )
 
       _ ->
@@ -4025,26 +4028,26 @@ defmodule Geex.Loop do
     end
   end
 
-  defp duplicate(%State{} = state, cursor, text) do
+  defp duplicate(%State{} = state, cursor, doc) do
     lines = edit_lines(state, cursor)
-    {cmd, n} = Keymap.duplicate_lines(text, lines)
+    {cmd, n} = Keymap.duplicate_lines(doc, lines)
     edit_carets(state, cmd, cursor, &Keymap.follow_lines(&1, lines, n))
   end
 
-  defp move_lines(%State{} = state, cursor, text, dir) do
+  defp move_lines(%State{} = state, cursor, doc, dir) do
     lines = edit_lines(state, cursor)
 
-    case Keymap.move_lines(text, lines, dir) do
+    case Keymap.move_lines(doc, lines, dir) do
       nil -> state
       {cmd, d} -> edit_carets(state, cmd, cursor, &Keymap.follow_lines(&1, lines, d))
     end
   end
 
-  defp comment(%State{} = state, cursor, text) do
+  defp comment(%State{} = state, cursor, doc) do
     path = current_path(state)
 
     with marker when is_binary(marker) <- Keymap.comment_marker(path),
-         {cmd, changes} <- Keymap.comment_lines(text, edit_lines(state, cursor), marker) do
+         {cmd, changes} <- Keymap.comment_lines(doc, edit_lines(state, cursor), marker) do
       edit_carets(state, cmd, cursor, &Keymap.comment_caret(&1, changes))
     else
       nil when is_binary(path) ->
@@ -4057,11 +4060,11 @@ defmodule Geex.Loop do
     end
   end
 
-  defp select_more(%State{} = state, kind, cursor, text) do
+  defp select_more(%State{} = state, kind, cursor, doc) do
     kind = %{select_char: :char, select_word: :word, select_line: :line}[kind]
     range = with %Selection{} = sel <- live_selection(state), do: Selection.range(sel)
 
-    case Keymap.select_more(kind, text, cursor, range) do
+    case Keymap.select_more(kind, doc, cursor, range) do
       nil ->
         state
 
@@ -4071,16 +4074,16 @@ defmodule Geex.Loop do
         %{
           state
           | selection: Selection.new(anchor) |> Selection.extend(active),
-            goal: Keymap.goal_column(active, text)
+            goal: Keymap.goal_column(active, doc)
         }
     end
   end
 
   # Move the selected text along its line; the selection stays on it, its ends as they were.
-  defp move_text(%State{} = state, how, text) do
+  defp move_text(%State{} = state, how, doc) do
     with %Selection{anchor: anchor, active: active} <- live_selection(state),
-         {cmd, from, to} <- Keymap.move_text(text, Selection.range(live_selection(state)), how),
-         {:ok, %{text: after_text} = snap} <- safe_dispatch(cmd) do
+         {cmd, from, to} <- Keymap.move_text(doc, Selection.range(live_selection(state)), how),
+         {:ok, %{doc: edited} = view} <- safe_dispatch(cmd) do
       {anchor, active} = if anchor <= active, do: {from, to}, else: {to, from}
       set_cursor(active)
 
@@ -4088,9 +4091,9 @@ defmodule Geex.Loop do
         %{
           state
           | selection: %Selection{anchor: anchor, active: active},
-            goal: Keymap.goal_column(active, after_text)
+            goal: Keymap.goal_column(active, edited)
         },
-        snap
+        view
       )
     else
       _ -> state
@@ -4106,10 +4109,10 @@ defmodule Geex.Loop do
   # opener, with the cursor at its end. One recorded edit on one line; across lines two inserts,
   # the closer then the opener (two Alt+Z), so the lines between keep who wrote them (blame
   # spans whatever one command changes, the review of item 19).
-  defp wrap(%State{} = state, {{l1, c1} = from, {l2, c2} = to} = range, open, close, text) do
+  defp wrap(%State{} = state, {{l1, c1} = from, {l2, c2} = to} = range, open, close, doc) do
     {result, state} =
       if l1 == l2 do
-        with {:ok, inner} <- Doc.slice(Doc.new(text), range),
+        with {:ok, inner} <- Doc.slice(doc, range),
              {:ok, snap} = ok <- safe_dispatch(replace_cmd(range, open <> inner <> close)),
              do: {ok, own_edit(state, snap)},
              else: (other -> {other, state})
@@ -4121,7 +4124,7 @@ defmodule Geex.Loop do
       end
 
     case result do
-      {:ok, %{text: after_text}} ->
+      {:ok, %{doc: edited}} ->
         from = put_elem(from, 1, c1 + 1)
         to = {l2, if(l1 == l2, do: c2 + 1, else: c2)}
         set_cursor(to)
@@ -4129,7 +4132,7 @@ defmodule Geex.Loop do
         %{
           state
           | selection: Selection.new(from) |> Selection.extend(to),
-            goal: Keymap.goal_column(to, after_text)
+            goal: Keymap.goal_column(to, edited)
         }
 
       _ ->
@@ -4151,29 +4154,29 @@ defmodule Geex.Loop do
 
   # Replace the selection with what was typed, one recorded edit on the shared path; the cursor
   # lands after it and the selection is gone.
-  defp type_over(%State{} = state, {from, _to} = range, typed, text),
+  defp type_over(%State{} = state, {from, _to} = range, typed, doc),
     do:
       apply_clipboard_edit(
         state,
         replace_cmd(range, typed),
-        cursor_after_insert(from, typed, text)
+        cursor_after_insert(from, typed, doc)
       )
 
   # The typing assists (roadmap item 19, ADR-0045), while their settings are on: an action for
   # the key, or `nil` to let the keymap resolve it as it would without them.
-  defp assist({:char, _} = event, cursor, text, %State{auto_close: true} = state, pairs),
-    do: Keymap.autoclose(event, cursor, text, pairs, Keymap.kind_opts(current_path(state)))
+  defp assist({:char, _} = event, cursor, doc, %State{auto_close: true} = state, pairs),
+    do: Keymap.autoclose(event, cursor, doc, pairs, Keymap.kind_opts(current_path(state)))
 
-  defp assist({:key, :backspace}, cursor, text, %State{} = state, pairs) do
-    (state.auto_close && Keymap.unpair(cursor, text, pairs)) ||
-      (state.auto_indent && Keymap.dedent(cursor, text, state.tab_size)) || nil
+  defp assist({:key, :backspace}, cursor, doc, %State{} = state, pairs) do
+    (state.auto_close && Keymap.unpair(cursor, doc, pairs)) ||
+      (state.auto_indent && Keymap.dedent(cursor, doc, state.tab_size)) || nil
   end
 
-  defp assist({:key, :enter}, cursor, text, %State{auto_indent: true} = state, _pairs) do
-    Keymap.newline(cursor, text, indent_unit(text, state), Keymap.kind_opts(current_path(state)))
+  defp assist({:key, :enter}, cursor, doc, %State{auto_indent: true} = state, _pairs) do
+    Keymap.newline(cursor, doc, indent_unit(doc, state), Keymap.kind_opts(current_path(state)))
   end
 
-  defp assist(_event, _cursor, _text, _state, _pairs), do: nil
+  defp assist(_event, _cursor, _doc, _state, _pairs), do: nil
 
   # The closers the loop tracks for the current tab, unless a selection is live (a step-over
   # mustn't extend it, the review of item 19).
@@ -4185,27 +4188,27 @@ defmodule Geex.Loop do
   defp current_path(%State{} = state),
     do: with(pid when is_pid(pid) <- State.current_buffer(state), do: safe_status(pid)[:path])
 
-  # One indent level for the current file holding `text`: a tab or the tab size's spaces, by the
+  # One indent level for the current file holding `doc`: a tab or the tab size's spaces, by the
   # "Indent with" setting, the file's kind and its indented lines (`Keymap.indent_with/3`).
-  defp indent_unit(text, %State{} = state) do
-    case indent_with(text, state) do
+  defp indent_unit(doc, %State{} = state) do
+    case indent_with(doc, state) do
       :tabs -> "\t"
       :spaces -> String.duplicate(" ", state.tab_size)
     end
   end
 
-  defp indent_with(text, %State{} = state),
-    do: Keymap.indent_with(text, current_path(state), state.indent_with)
+  defp indent_with(doc, %State{} = state),
+    do: Keymap.indent_with(doc, current_path(state), state.indent_with)
 
   # The other kind of indent level from `indent_unit/2`'s (`indent-other`, ADR-0050).
-  defp other_unit(text, %State{} = state) do
-    case Keymap.other_indent(indent_with(text, state)) do
+  defp other_unit(doc, %State{} = state) do
+    case Keymap.other_indent(indent_with(doc, state)) do
       :tabs -> "\t"
       :spaces -> String.duplicate(" ", state.tab_size)
     end
   end
 
-  defp resolve_key(event, cursor, text, %State{} = state) do
+  defp resolve_key(event, cursor, doc, %State{} = state) do
     # Tab follows the file: a tab where it indents with tabs, else the tab size's spaces, which
     # the keymap doesn't hold (roadmap item 18.7).
     pairs = live_pairs(state)
@@ -4215,13 +4218,13 @@ defmodule Geex.Loop do
     action =
       case event do
         {:key, :tab} ->
-          Keymap.indent(cursor, state.tab_size, indent_with(text, state))
+          Keymap.indent(cursor, state.tab_size, indent_with(doc, state))
 
         {:cmd, :indent_other} ->
-          Keymap.indent(cursor, state.tab_size, Keymap.other_indent(indent_with(text, state)))
+          Keymap.indent(cursor, state.tab_size, Keymap.other_indent(indent_with(doc, state)))
 
         _ ->
-          assist(event, cursor, text, state, pairs) || Keymap.resolve(event, cursor, text)
+          assist(event, cursor, doc, state, pairs) || Keymap.resolve(event, cursor, doc)
       end
 
     # The tracked closers after this key; a move keeps them at the buffer's version, an edit
@@ -4250,7 +4253,7 @@ defmodule Geex.Loop do
 
       {:move, new_cursor} ->
         state = %{state | closers: (seen && tracked != [] && %{seen | pairs: tracked}) || nil}
-        schedule_repaint(apply_move(state, event, new_cursor, text))
+        schedule_repaint(apply_move(state, event, new_cursor, doc))
 
       {:edit, cmd, new_cursor} ->
         # An edit is never a vertical move; refresh the goal from the post-edit cursor +
@@ -4261,20 +4264,20 @@ defmodule Geex.Loop do
         # dispatch still refreshes.
         state =
           case safe_dispatch(cmd) do
-            {:ok, %{text: text_after} = snap} ->
+            {:ok, %{doc: edited} = view} ->
               set_cursor(new_cursor)
 
               closers =
                 if tracked != [],
-                  do: %{buffer: State.current_buffer(state), seq: snap[:seq], pairs: tracked}
+                  do: %{buffer: State.current_buffer(state), seq: view[:seq], pairs: tracked}
 
               %{
                 state
-                | goal: Keymap.goal_column(new_cursor, text_after),
+                | goal: Keymap.goal_column(new_cursor, edited),
                   selection: nil,
                   closers: closers
               }
-              |> own_edit(snap)
+              |> own_edit(view)
 
             _ ->
               %{state | closers: nil}
@@ -4283,14 +4286,14 @@ defmodule Geex.Loop do
         schedule_repaint(state)
 
       action when is_atom(action) or is_tuple(action) ->
-        apply_action(action, cursor, text, state)
+        apply_action(action, cursor, doc, state)
     end
   end
 
   # Apply one plain action against the current cursor + text — reached from a chord
   # (apply_key) or a typed verb (submit_minibuffer). Quit stops the VM so the app's
   # shutdown restores the terminal.
-  defp apply_action(action, cursor, text, %State{} = state) do
+  defp apply_action(action, cursor, doc, %State{} = state) do
     case action do
       :search ->
         open_search(state)
@@ -4309,10 +4312,10 @@ defmodule Geex.Loop do
         schedule_repaint(%{state | selection: Selection.new(cursor)})
 
       :select_all ->
-        last = end_caret(text)
+        last = end_caret(doc)
         set_cursor(last)
         sel = Selection.new({0, 0}) |> Selection.extend(last)
-        schedule_repaint(%{state | selection: sel, goal: Keymap.goal_column(last, text)})
+        schedule_repaint(%{state | selection: sel, goal: Keymap.goal_column(last, doc)})
 
       # Esc also stops showing a search's matches (Q1).
       :select_clear ->
@@ -4324,30 +4327,30 @@ defmodule Geex.Loop do
 
       # The editing keys (ADR-0052).
       :duplicate ->
-        schedule_repaint(duplicate(state, cursor, text))
+        schedule_repaint(duplicate(state, cursor, doc))
 
       move when move in [:move_up, :move_down] ->
         schedule_repaint(
-          move_lines(state, cursor, text, if(move == :move_up, do: :up, else: :down))
+          move_lines(state, cursor, doc, if(move == :move_up, do: :up, else: :down))
         )
 
       :comment ->
-        schedule_repaint(comment(state, cursor, text))
+        schedule_repaint(comment(state, cursor, doc))
 
       select when select in [:select_char, :select_word, :select_line] ->
-        schedule_repaint(select_more(state, select, cursor, text))
+        schedule_repaint(select_more(state, select, cursor, doc))
 
       move when is_map_key(@move_text, move) ->
-        schedule_repaint(move_text(state, @move_text[move], text))
+        schedule_repaint(move_text(state, @move_text[move], doc))
 
       :copy ->
-        schedule_repaint(do_copy(state, text))
+        schedule_repaint(do_copy(state, doc))
 
       :cut ->
-        schedule_repaint(do_cut(state, text))
+        schedule_repaint(do_cut(state, doc))
 
       :paste ->
-        schedule_repaint(do_paste(state, cursor, text))
+        schedule_repaint(do_paste(state, cursor, doc))
 
       :undo ->
         schedule_repaint(do_undo(state))
@@ -5009,12 +5012,12 @@ defmodule Geex.Loop do
   # any other cursor move refreshes the goal from where it landed. A live selection
   # extends to the new cursor (the cursor *is* its active end, ADR-0029), unless it is still the
   # match a search selected: the move drops that, as other editors do (ADR-0053, 2026-11-13).
-  defp apply_move(%State{} = state, event, new_cursor, text) do
+  defp apply_move(%State{} = state, event, new_cursor, doc) do
     {final, goal} =
       if Keymap.vertical?(event) do
-        {Keymap.apply_goal(new_cursor, state.goal, text), state.goal}
+        {Keymap.apply_goal(new_cursor, state.goal, doc), state.goal}
       else
-        {new_cursor, Keymap.goal_column(new_cursor, text)}
+        {new_cursor, Keymap.goal_column(new_cursor, doc)}
       end
 
     set_cursor(final)
@@ -5028,9 +5031,9 @@ defmodule Geex.Loop do
   end
 
   # The caret at the very end of the buffer — `{last line, its length}` — for select-all.
-  defp end_caret(text) do
-    lines = String.split(text, "\n")
-    {length(lines) - 1, Geex.Text.length(List.last(lines))}
+  defp end_caret(doc) do
+    last = Doc.line_count(doc) - 1
+    {last, Geex.Text.length(Doc.line(doc, last))}
   end
 
   ## Clipboard ops (ADR-0015). copy = ring push only (no edit); cut = ring push + a
@@ -5039,28 +5042,28 @@ defmodule Geex.Loop do
 
   # A collapsed selection (e.g. Alt+S with no motion yet) selects nothing — copy/cut are
   # no-ops that leave you in highlight mode, never pushing "" or recording a no-op delete.
-  defp do_copy(%State{selection: nil} = state, _text), do: state
+  defp do_copy(%State{selection: nil} = state, _doc), do: state
 
-  defp do_copy(%State{selection: sel} = state, _text)
+  defp do_copy(%State{selection: sel} = state, _doc)
        when is_struct(sel, Selection) and sel.anchor == sel.active, do: state
 
-  defp do_copy(%State{selection: sel} = state, text) do
-    with {:ok, copied} <- Doc.slice(Doc.new(text), Selection.range(sel)),
+  defp do_copy(%State{selection: sel} = state, doc) do
+    with {:ok, copied} <- Doc.slice(doc, Selection.range(sel)),
          do: clip(copied)
 
     %{state | selection: nil}
   end
 
-  defp do_cut(%State{selection: nil} = state, _text), do: state
+  defp do_cut(%State{selection: nil} = state, _doc), do: state
 
-  defp do_cut(%State{selection: sel} = state, _text)
+  defp do_cut(%State{selection: sel} = state, _doc)
        when is_struct(sel, Selection) and sel.anchor == sel.active, do: state
 
-  defp do_cut(%State{selection: sel} = state, text) do
+  defp do_cut(%State{selection: sel} = state, doc) do
     range = Selection.range(sel)
     {from, _to} = range
 
-    with {:ok, cut_text} <- Doc.slice(Doc.new(text), range) do
+    with {:ok, cut_text} <- Doc.slice(doc, range) do
       clip(cut_text)
       apply_clipboard_edit(state, replace_cmd(range, ""), from)
     else
@@ -5075,7 +5078,7 @@ defmodule Geex.Loop do
     TerminalIO.copy(text)
   end
 
-  defp do_paste(%State{} = state, cursor, text) do
+  defp do_paste(%State{} = state, cursor, doc) do
     case Clipboard.top() do
       "" ->
         state
@@ -5085,10 +5088,10 @@ defmodule Geex.Loop do
           case state.selection do
             %Selection{} = sel ->
               {from, _to} = range = Selection.range(sel)
-              {replace_cmd(range, pasted), cursor_after_insert(from, pasted, text)}
+              {replace_cmd(range, pasted), cursor_after_insert(from, pasted, doc)}
 
             nil ->
-              {insert_cmd(cursor, pasted), cursor_after_insert(cursor, pasted, text)}
+              {insert_cmd(cursor, pasted), cursor_after_insert(cursor, pasted, doc)}
           end
 
         apply_clipboard_edit(state, cmd, landing)
@@ -5099,9 +5102,9 @@ defmodule Geex.Loop do
   # refresh the goal from the post-edit text; always clears the selection.
   defp apply_clipboard_edit(%State{} = state, cmd, landing) do
     case safe_dispatch(cmd) do
-      {:ok, %{text: after_text}} ->
+      {:ok, %{doc: edited}} ->
         set_cursor(landing)
-        %{state | selection: nil, goal: Keymap.goal_column(landing, after_text)}
+        %{state | selection: nil, goal: Keymap.goal_column(landing, edited)}
 
       _ ->
         %{state | selection: nil}
@@ -5133,10 +5136,11 @@ defmodule Geex.Loop do
     end
   end
 
-  defp cursor_after_insert({line, col}, inserted, text) do
+  defp cursor_after_insert({line, col}, inserted, doc) do
     case String.split(inserted, "\n") do
       [single] ->
-        {line, Geex.Text.length(Geex.Text.slice(Viewport.line_at(text, line), 0, col) <> single)}
+        before = Geex.Text.slice(Doc.line(doc, line) || "", 0, col)
+        {line, Geex.Text.length(before <> single)}
 
       segments ->
         {line + length(segments) - 1, Geex.Text.length(List.last(segments))}
@@ -5160,9 +5164,9 @@ defmodule Geex.Loop do
   # 2026-11-12 amendment) moves in one press; the notice says how many edits it was.
   defp do_undo(%State{} = state) do
     case safe_undo() do
-      {:ok, %{text: text} = view, command} ->
+      {:ok, %{doc: doc} = view, command} ->
         state
-        |> place_after_history_op(edit_start(command, view), text)
+        |> place_after_history_op(edit_start(command, view), doc)
         |> step_notice("undid", view)
 
       _ ->
@@ -5172,9 +5176,9 @@ defmodule Geex.Loop do
 
   defp do_redo(%State{} = state) do
     case safe_redo() do
-      {:ok, %{text: text} = view, command} ->
+      {:ok, %{doc: doc} = view, command} ->
         state
-        |> place_after_history_op(edit_landing(command, view), text)
+        |> place_after_history_op(edit_landing(command, view), doc)
         |> step_notice("redid", view)
 
       _ ->
@@ -5190,10 +5194,10 @@ defmodule Geex.Loop do
   # Move the cursor to `target` (clamped to the post-op text), refresh the goal, drop any
   # selection. The buffer's change notification also scheduled a repaint and cleared the
   # selection; positioning the cursor is what undo/redo add on top.
-  defp place_after_history_op(%State{} = state, target, text) do
-    cursor = clamp_cursor(target, text)
+  defp place_after_history_op(%State{} = state, target, doc) do
+    cursor = Doc.clamp(doc, target)
     set_cursor(cursor)
-    %{state | selection: nil, goal: Keymap.goal_column(cursor, text)}
+    %{state | selection: nil, goal: Keymap.goal_column(cursor, doc)}
   end
 
   # Where an undone/redone edit sits, from the command's baked coordinates. Undo lands at the
@@ -5216,14 +5220,6 @@ defmodule Geex.Loop do
 
   defp changed(%{changed: changed}, i), do: elem(changed, i)
   defp changed(_view, _i), do: {0, 0}
-
-  # Clamp a {line, col} to a valid caret in `text` (a restored/removed line may be shorter).
-  defp clamp_cursor({line, col}, text) do
-    lines = String.split(text, "\n")
-    line = line |> max(0) |> min(length(lines) - 1)
-    col = col |> max(0) |> min(Geex.Text.length(Enum.at(lines, line, "")))
-    {line, col}
-  end
 
   # Take back the change under the cursor (ADR-0033 §7), after showing it: the lines it would
   # change are marked and the minibuffer asks (ADR-0033's 2026-11-18 amendment). A refusal is
@@ -5353,7 +5349,7 @@ defmodule Geex.Loop do
     state = %{state | focus: :editor} |> off_preview()
 
     with false <- State.preview_current?(state),
-         {:ok, %{text: text, cursor: cursor} = snap} <- safe_session_view() do
+         {:ok, %{doc: doc, cursor: cursor} = snap} <- safe_session_view() do
       range = state.selection && Selection.range(state.selection)
       tab = Panes.current(state.panes)
 
@@ -5366,7 +5362,7 @@ defmodule Geex.Loop do
       }
 
       prompt = %{start: Search.start_position(range, cursor), saved: saved}
-      fill = one_line_text(range, text)
+      fill = one_line_text(range, doc)
       search = %{state.search | prompt: prompt, note: nil, last: :file}
       state = %{state | search: search, minibuffer: Minibuffer.prefill(:search, fill)}
       schedule_repaint(if fill == "", do: state, else: search_typed(state))
@@ -5388,14 +5384,10 @@ defmodule Geex.Loop do
   end
 
   # The selection's text when it is on one line and not empty: what the prompt starts with.
-  defp one_line_text({{l, a}, {l, b}}, text) when b > a do
-    case String.split(text, "\n", parts: l + 2) do
-      lines when length(lines) > l -> lines |> Enum.at(l) |> Geex.Text.slice(a, b - a)
-      _ -> ""
-    end
-  end
+  defp one_line_text({{l, a}, {l, b}}, doc) when b > a,
+    do: Geex.Text.slice(Doc.line(doc, l) || "", a, b - a)
 
-  defp one_line_text(_range, _text), do: ""
+  defp one_line_text(_range, _doc), do: ""
 
   # The prompt's query changed: select its first match from where the search started, or, for
   # an empty query, put back what was there (R4: nothing searched, not "no match").
@@ -5455,10 +5447,10 @@ defmodule Geex.Loop do
   defp next_match(%State{} = state) do
     state = %{state | focus: :editor} |> off_preview()
 
-    with {:ok, %{text: text} = snap} <- safe_session_view(),
+    with {:ok, %{doc: doc} = snap} <- safe_session_view(),
          query when is_binary(query) and query != "" <-
            state.search.query ||
-             one_line_text(state.selection && Selection.range(state.selection), text) do
+             one_line_text(state.selection && Selection.range(state.selection), doc) do
       search = %{state.search | query: query, active: true, note: nil}
       find(%{state | search: search}, query, {next_from(state, snap), 1}, :press, snap)
     else
@@ -5718,7 +5710,7 @@ defmodule Geex.Loop do
   # searched, as a search can move the cursor the frame then draws.
   defp refresh_search(
          %State{search: %{active: true}} = state,
-         {:ok, %{seq: seq, text: text} = snap}
+         {:ok, %{seq: seq, doc: doc} = snap}
        ) do
     query = State.active_query(state)
 
@@ -5730,7 +5722,7 @@ defmodule Geex.Loop do
       # Only with the prompt open does a refresh select (and so move the cursor the frame draws).
       case state.search.prompt do
         %{start: start} ->
-          {find(state, query, {clamp_cursor(start, text), 1}, :type, snap), true}
+          {find(state, query, {Doc.clamp(doc, start), 1}, :type, snap), true}
 
         nil ->
           {find(state, query, nil, :refresh, snap), false}
@@ -5749,8 +5741,8 @@ defmodule Geex.Loop do
   defp open_project_search(%State{} = state, mode) do
     fill =
       case safe_session_view() do
-        {:ok, %{text: text}} ->
-          one_line_text(state.selection && Selection.range(state.selection), text)
+        {:ok, %{doc: doc}} ->
+          one_line_text(state.selection && Selection.range(state.selection), doc)
 
         _ ->
           ""
@@ -5896,8 +5888,8 @@ defmodule Geex.Loop do
   defp select_result(%State{} = state, pid, line, query, wrapped?) do
     note = if wrapped?, do: "wrapped to the first result"
 
-    with {:ok, %{text: text}} <- safe_buffer_view(pid),
-         l when is_binary(l) <- nth_line(text, line),
+    with {:ok, %{doc: doc}} <- safe_buffer_view(pid),
+         l when is_binary(l) <- Doc.line(doc, line),
          [{s, e} | _] <- Search.line_matches(l, query) do
       set_cursor({line, e})
       sel = Selection.new({line, s}) |> Selection.extend({line, e})
@@ -5913,14 +5905,6 @@ defmodule Geex.Loop do
             notice:
               "the match isn't on line #{line + 1} here (an unsaved edit, or bytes git matched)"
         }
-    end
-  end
-
-  # Line `n` of `text`, reading no further than it.
-  defp nth_line(text, n) do
-    case String.split(text, "\n", parts: n + 2) do
-      lines when length(lines) > n -> Enum.at(lines, n)
-      _ -> nil
     end
   end
 
@@ -6061,7 +6045,7 @@ defmodule Geex.Loop do
       # The rest of the motion cluster on the input (2026-11-13): a word back and forward by the
       # editor's own word rule, the line's start and end, and Home and End as the same.
       {:cmd, word} when word in [:word_back, :word_forward] ->
-        {:move, {0, col}} = Keymap.resolve({:cmd, word}, {0, mb.cursor}, mb.input)
+        {:move, {0, col}} = Keymap.resolve({:cmd, word}, {0, mb.cursor}, Doc.new(mb.input))
         schedule_repaint(%{state | minibuffer: Minibuffer.move_to(mb, col)})
 
       {:cmd, start} when start in [:line_start, :top] ->
@@ -6337,19 +6321,18 @@ defmodule Geex.Loop do
   defp do_grid({:cut, range}, %State{} = state), do: grid_clip(range, state, :cut)
 
   defp grid_goto(coord, %State{} = state) do
-    with {:ok, %{text: text}} <- safe_session_view(),
-         {:ok, cursor} <- Coord.to_caret(cast_coord(coord, text, state.tab_size), Doc.new(text)) do
+    with {:ok, %{doc: doc}} <- safe_session_view(),
+         {:ok, cursor} <- Coord.to_caret(cast_coord(coord, doc, state.tab_size), doc) do
       set_cursor(cursor)
-      %{state | goal: Keymap.goal_column(cursor, text), selection: nil}
+      %{state | goal: Keymap.goal_column(cursor, doc), selection: nil}
     else
       _ -> state
     end
   end
 
   defp grid_clip(range, %State{} = state, op) do
-    with {:ok, %{text: text}} <- safe_session_view(),
-         {:ok, {from, to}} <-
-           Coord.to_span(cast_range(range, text, state.tab_size), Doc.new(text)) do
+    with {:ok, %{doc: doc}} <- safe_session_view(),
+         {:ok, {from, to}} <- Coord.to_span(cast_range(range, doc, state.tab_size), doc) do
       if from == to do
         # Both endpoints clamped to the same caret (each overshot a short line, the "to end of
         # line" idiom on both ends) → a genuine no-op. Clear the selection so the next motion has
@@ -6361,7 +6344,7 @@ defmodule Geex.Loop do
         # Set the resolved span as the selection (so the region is visible), then reuse the
         # clipboard op — copy = slice+push, cut = push + a recorded delete; both clear it.
         state = %{state | selection: Selection.new(from) |> Selection.extend(to)}
-        if op == :copy, do: do_copy(state, text), else: do_cut(state, text)
+        if op == :copy, do: do_copy(state, doc), else: do_cut(state, doc)
       end
     else
       _ -> state
@@ -6371,19 +6354,19 @@ defmodule Geex.Loop do
   # Cast a display-column coordinate to a grapheme one against its target line (ADR-0027 §"display
   # ruler"). `y` past EOF leaves `x` cast against "" — harmless, since `to_caret`/`to_span` reject
   # the out-of-range `y` anyway.
-  defp cast_coord(%Coord{x: x, y: y}, text, tab),
-    do: %Coord{x: Width.col_at_display(Viewport.line_at(text, y - 1), x, tab), y: y}
+  defp cast_coord(%Coord{x: x, y: y}, doc, tab),
+    do: %Coord{x: Width.col_at_display(Doc.line(doc, y - 1) || "", x, tab), y: y}
 
-  defp cast_range(%Coord.Range{from: from, to: to} = range, text, tab),
-    do: %{range | from: cast_coord(from, text, tab), to: cast_coord(to, text, tab)}
+  defp cast_range(%Coord.Range{from: from, to: to} = range, doc, tab),
+    do: %{range | from: cast_coord(from, doc, tab), to: cast_coord(to, doc, tab)}
 
   # Go-to-line through the one shared resolution (ViewActions sets the cursor); on
   # success refresh the view-local goal from the landing. A jump clears the selection
   # (it is a jump, not motion — only motion extends a selection, ADR-0029).
   defp jump_to_line(n, %State{} = state) do
     with {:ok, cursor} <- safe_view_line(n),
-         {:ok, %{text: text}} <- safe_session_view() do
-      %{state | goal: Keymap.goal_column(cursor, text), selection: nil}
+         {:ok, %{doc: doc}} <- safe_session_view() do
+      %{state | goal: Keymap.goal_column(cursor, doc), selection: nil}
     else
       _ -> state
     end
@@ -6400,7 +6383,7 @@ defmodule Geex.Loop do
 
   # A typed verb needs the same cursor + text context a keystroke has — fetch it fresh.
   # :quit must work with no buffer open (you can always type `quit`); the rest no-op.
-  defp apply_verb(:quit, %State{} = state), do: apply_action(:quit, {0, 0}, "", state)
+  defp apply_verb(:quit, %State{} = state), do: apply_action(:quit, {0, 0}, Doc.new(""), state)
 
   # While a preview is current, its buffer is Session's active one: only the verbs that need no
   # cursor reach it (ADR-0043 §1).
@@ -6470,11 +6453,11 @@ defmodule Geex.Loop do
               action in [:toggle_mouse, :toggle_preview] or
               action in [:split_rows, :split_cols, :tab_next, :tab_prev] or
               (is_tuple(action) and elem(action, 0) in [:tab, :theme]),
-       do: apply_action(action, {0, 0}, "", state)
+       do: apply_action(action, {0, 0}, Doc.new(""), state)
 
   defp verb(action, %State{} = state) do
     case safe_session_view() do
-      {:ok, %{text: text, cursor: cursor}} -> apply_action(action, cursor, text, state)
+      {:ok, %{doc: doc, cursor: cursor}} -> apply_action(action, cursor, doc, state)
       _ -> state
     end
   end

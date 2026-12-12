@@ -8856,3 +8856,36 @@ change already reads as it did before (BUG-44, next).
 - **Live:** the scripted session's 56 screens are the same as before, its log without errors.
 - `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2021
   tests + 90 properties + 248 doctests, 0 failures, three times, one with `--warnings-as-errors`.
+
+### 2026-12-12 — The keys read the lines they are about (roadmap item 26.7, the end of the third part; ADR-0058)
+
+- **Tests first.** `size_cost_test.exs` now does 48 things in each file, keys, the mouse and typed
+  commands: on the code before, 43 cost over 1.25 times as much in a file of 100,000 lines as in one
+  of 1,000, and 46 handed the whole text to a call that reads all of what it is given. `nothing` and
+  the wheel are the two that didn't. Now none does either. `doc_walks_test.exs` holds
+  `Doc.lines_from/2` and `lines_back/2` to the list of lines, from any row, and to reading no further
+  than they are taken. `editing_keys_pure_test.exs` gives every function of the keymap a text cut
+  into pieces anywhere.
+- **The old keymap against this one**, a one-off in a scratch copy: every function, on 60,000 random
+  files with CRLF lines, tabs, brackets and wide characters, the same answers for every cursor in the
+  text. Below the text the old bracket search crashed and this one stays put; the buffer clamps the
+  cursor, so the loop never asks.
+- **Mutations**, in a scratch copy: 34. Twelve survived at first. Ten have tests now, most for what no
+  test covered before this: a cursor below the text, a file whose only `\r` ends no line, the bracket
+  search's last line either way, select-all's cursor, a wheel over a pane whose file got shorter, a
+  pipe's landing, a grid address past wide characters, the column kept after typing over a
+  selection. The last two change nothing: an undo's target is always in the text, and a search from
+  past a line's end finds what one from its end does.
+- **Timed** (ADR-0058's fourth amendment has the table). 15 keys in a 2.7 MB file took 9 to 33 ms each
+  with the frame and take 3 to 5, where the same screen of a 27 KB file takes 2 to 3. The bracket
+  search's worst case, 200,000 characters with no bracket, is no slower.
+- **Live:** the scripted session's 56 screens are the same as before. A second script for these keys
+  (motions, selections, moves, pairs, clipboard, undo, a pipe, the grid, a split) ran on the code
+  before and on this, on a CRLF file with wide characters and on the 2.7 MB one: 113 screens with the
+  same text and cursor. On the big file two screens' colours differed, caught while a highlight pass
+  was running; the new code run twice differs from itself on the same two.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2029
+  tests + 92 properties + 250 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+
+**Found:** opening an entry of the edits pane, and closing or deleting a file, each copy a whole
+snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 edits). Next.

@@ -69,10 +69,10 @@ defmodule Geex.Loop.LongLinesTest do
       col = rem(seed, length(gs) + 1)
       text = "first\n" <> l <> "\nlast"
 
-      assert Keymap.resolve({:cmd, :word_forward}, {1, col}, text) ==
+      assert Keymap.resolve({:cmd, :word_forward}, {1, col}, Doc.new(text)) ==
                {:move, {1, ref_word_forward(gs, col)}}
 
-      assert Keymap.resolve({:cmd, :word_back}, {1, col}, text) ==
+      assert Keymap.resolve({:cmd, :word_back}, {1, col}, Doc.new(text)) ==
                {:move, {1, ref_word_back(gs, col)}}
 
       want =
@@ -82,7 +82,7 @@ defmodule Geex.Loop.LongLinesTest do
           {a, b} -> {{1, a}, {1, b}}
         end
 
-      assert Keymap.select_more(:word, text, {1, col}, nil) == want
+      assert Keymap.select_more(:word, Doc.new(text), {1, col}, nil) == want
     end
   end
 
@@ -98,7 +98,8 @@ defmodule Geex.Loop.LongLinesTest do
       b = min(a + len, length(b_gs))
       text = "first\n" <> l <> "\nlast"
 
-      with {%Replace{} = cmd, {1, f}, {1, t}} <- Keymap.move_text(text, {{1, a}, {1, b}}, how) do
+      with {%Replace{} = cmd, {1, f}, {1, t}} <-
+             Keymap.move_text(Doc.new(text), {{1, a}, {1, b}}, how) do
         moved = run(text, cmd)
         [_, new_l, _] = String.split(moved, "\n")
         assert String.ends_with?(new_l, if(String.ends_with?(l, "\r"), do: "\r", else: ""))
@@ -119,7 +120,7 @@ defmodule Geex.Loop.LongLinesTest do
 
         if how in [:left, :right] and same_segments? do
           back = if how == :left, do: :right, else: :left
-          {cmd2, {1, ^a}, {1, ^b}} = Keymap.move_text(moved, {{1, f}, {1, t}}, back)
+          {cmd2, {1, ^a}, {1, ^b}} = Keymap.move_text(Doc.new(moved), {{1, f}, {1, t}}, back)
           assert run(moved, cmd2) == text
         end
       end
@@ -135,9 +136,9 @@ defmodule Geex.Loop.LongLinesTest do
       if brackets != [] do
         c = Enum.at(brackets, rem(seed, length(brackets)))
 
-        case Keymap.matching_bracket({1, c}, text) do
+        case Keymap.matching_bracket({1, c}, Doc.new(text)) do
           nil -> :ok
-          pair -> assert Keymap.matching_bracket(pair, text) == {1, c}
+          pair -> assert Keymap.matching_bracket(pair, Doc.new(text)) == {1, c}
         end
       end
     end
@@ -147,7 +148,7 @@ defmodule Geex.Loop.LongLinesTest do
     setup do
       line = String.duplicate("ab, cd ", 300_000)
       n = String.length(line)
-      %{text: "x(\n" <> line <> "\n)\n", c: n - 10}
+      %{doc: Doc.new("x(\n" <> line <> "\n)\n"), c: n - 10}
     end
 
     # Counted in reductions, the work this process does, not in wall-clock time, which also
@@ -159,36 +160,36 @@ defmodule Geex.Loop.LongLinesTest do
       assert reductions < bound, "#{reductions} reductions"
     end
 
-    test "Alt+O, Alt+U, Alt+8 and Alt+8 again near its end", %{text: text, c: c} do
-      cheap(fn -> Keymap.resolve({:cmd, :word_forward}, {1, c}, text) end)
-      cheap(fn -> Keymap.resolve({:cmd, :word_back}, {1, c}, text) end)
-      cheap(fn -> Keymap.select_more(:word, text, {1, c}, nil) end)
-      cheap(fn -> Keymap.select_more(:word, text, {1, c}, {{1, c - 3}, {1, c}}) end)
+    test "Alt+O, Alt+U, Alt+8 and Alt+8 again near its end", %{doc: doc, c: c} do
+      cheap(fn -> Keymap.resolve({:cmd, :word_forward}, {1, c}, doc) end)
+      cheap(fn -> Keymap.resolve({:cmd, :word_back}, {1, c}, doc) end)
+      cheap(fn -> Keymap.select_more(:word, doc, {1, c}, nil) end)
+      cheap(fn -> Keymap.select_more(:word, doc, {1, c}, {{1, c - 3}, {1, c}}) end)
     end
 
-    test "the sideways moves near its end", %{text: text, c: c} do
+    test "the sideways moves near its end", %{doc: doc, c: c} do
       for how <- [:left, :right, :word_back, :word_forward] do
-        cheap(fn -> Keymap.move_text(text, {{1, c - 3}, {1, c - 1}}, how) end)
+        cheap(fn -> Keymap.move_text(doc, {{1, c - 3}, {1, c - 1}}, how) end)
       end
     end
 
-    test "Alt+\\ near its end, and from the line below it", %{text: text, c: c} do
+    test "Alt+\\ near its end, and from the line below it", %{doc: doc, c: c} do
       # Alt+\\ may read its whole 200,000-character budget (ADR-0052 §4), so it costs that, not a
       # window: about 3.2 million reductions (OTP 28). Without the budget it reads the whole
       # line, about 33 million, and before BUG-12's fix it took 0.66–0.9 s.
-      cheap(fn -> Keymap.matching_bracket({1, c}, text) end, 10_000_000)
-      cheap(fn -> Keymap.matching_bracket({2, 0}, text) end, 10_000_000)
+      cheap(fn -> Keymap.matching_bracket({1, c}, doc) end, 10_000_000)
+      cheap(fn -> Keymap.matching_bracket({2, 0}, doc) end, 10_000_000)
     end
   end
 
   test "backward, a pair at the end of a 1 MB line above the cursor's is found" do
     text = String.duplicate("a", 1_000_000) <> "(\n)"
-    assert Keymap.matching_bracket({1, 0}, text) == {0, 1_000_000}
-    assert Keymap.matching_bracket({0, 1_000_000}, text) == {1, 0}
+    assert Keymap.matching_bracket({1, 0}, Doc.new(text)) == {0, 1_000_000}
+    assert Keymap.matching_bracket({0, 1_000_000}, Doc.new(text)) == {1, 0}
     # From inside the pair, the bracket around.
-    assert Keymap.matching_bracket({1, 2}, "(\n  x)") == {0, 0}
+    assert Keymap.matching_bracket({1, 2}, Doc.new("(\n  x)")) == {0, 0}
     long = String.duplicate("a", 1_000_000) <> "(\n  x)"
-    assert Keymap.matching_bracket({1, 2}, long) == {0, 1_000_000}
+    assert Keymap.matching_bracket({1, 2}, Doc.new(long)) == {0, 1_000_000}
   end
 
   test "a combining mark just past an ASCII window joins the character before it" do
@@ -201,19 +202,24 @@ defmodule Geex.Loop.LongLinesTest do
         " \u0301" <>
         String.duplicate("y", 10)
 
-    assert Keymap.select_more(:word, line, {0, 4000}, nil) ==
+    assert Keymap.select_more(:word, Doc.new(line), {0, 4000}, nil) ==
              {{0, 3991}, {0, String.length(line)}}
   end
 
   test "a bracket a combining mark joins isn't a bracket, read by bytes or not" do
     # `(` with a combining acute is one character, `(́`, and not a bracket.
-    assert Keymap.matching_bracket({0, 1}, "x(\u0301)") == nil
-    assert Keymap.matching_bracket({0, 2}, "x(\u0301") == nil
+    assert Keymap.matching_bracket({0, 1}, Doc.new("x(\u0301)")) == nil
+    assert Keymap.matching_bracket({0, 2}, Doc.new("x(\u0301")) == nil
+  end
+
+  test "backward, in a long CRLF line above the cursor's, the column counts from its CR" do
+    doc = Doc.new(String.duplicate("é", 500_000) <> "(ab\r\nx")
+    assert Keymap.matching_bracket({1, 1}, doc) == {0, 500_000}
   end
 
   test "a non-ASCII long line: the pair at its end is found, counted from its end" do
     text = String.duplicate("é", 900_000) <> "(\n)"
-    assert Keymap.matching_bracket({1, 0}, text) == {0, 900_000}
+    assert Keymap.matching_bracket({1, 0}, Doc.new(text)) == {0, 900_000}
   end
 
   defp run(text, %Replace{} = cmd) do

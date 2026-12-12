@@ -188,6 +188,38 @@ defmodule Geex.Loop.MouseTest do
     assert Panes.current(state.panes).hold == nil
   end
 
+  # A pane that isn't current keeps its own cursor, and the next frame draws it where the text
+  # ends. A scroll held at the cursor as it was would jump back there.
+  test "the wheel holds in a pane whose file has become shorter than its cursor", %{dir: dir} do
+    {state, long} = start(dir, "long.txt")
+    Session.set_cursor({99, 0})
+    state = repaint(state)
+    state = send_io(state, {:alt, ?=})
+    {state, _other} = open(state, Path.join(dir, "a.txt"))
+    state = repaint(state)
+    assert Panes.shown(state.panes, 1).cursor == {99, 0}
+
+    # An agent takes the last 40 lines out.
+    {:ok, cmd} =
+      Geex.Commands.Replace.parse(%{
+        start_line: 59,
+        start_col: 0,
+        end_line: 99,
+        end_col: 8,
+        text: ""
+      })
+
+    meta = %Geex.Command.Meta{actor: {:llm, "s1"}}
+    {:ok, _} = Geex.Buffer.dispatch(long, Geex.Command.put_meta(cmd, meta))
+
+    state = Enum.reduce(1..20, state, fn _, acc -> send_io(acc, mouse(:wheel, :up, 10, 5)) end)
+    held = Panes.shown(state.panes, 1).scroll
+    assert held < 30
+    state = repaint(state)
+    # 21 rows from there: the cursor's row is below them.
+    assert %{scroll: ^held, cursor: {59, 0}} = Panes.shown(state.panes, 1)
+  end
+
   # BUG-33: the wheel's scroll held only while the pane kept its size, so showing the edits pane
   # jumped the pane back to its cursor.
   test "the wheel's scroll holds when the pane gets shorter", %{dir: dir} do

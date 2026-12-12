@@ -3,6 +3,7 @@ defmodule Geex.RevertTest do
   doctest Geex.Revert
 
   alias Geex.{Blame, Buffer, Command, History, Reconcile, Revert}
+  alias Geex.Buffer.Doc
   alias Geex.Command.Meta
   alias Geex.Commands.Insert
   alias Geex.Ledger
@@ -133,13 +134,13 @@ defmodule Geex.RevertTest do
     assert Geex.Loop.Keymap.resolve(
              Geex.Loop.Bindings.translate({:alt, ?r}, Geex.Loop.Bindings.defaults()),
              {3, 2},
-             "a\nb\nc\nd"
+             Doc.new("a\nb\nc\nd")
            ) == :revert_hunk
 
     assert Geex.Loop.Keymap.resolve(
              Geex.Loop.Bindings.translate({:alt, ?h}, Geex.Loop.Bindings.defaults()),
              {3, 2},
-             "a\nb\nc\nd"
+             Doc.new("a\nb\nc\nd")
            ) == {:move, {3, 0}}
   end
 
@@ -147,7 +148,7 @@ defmodule Geex.RevertTest do
     assert Geex.Loop.Keymap.resolve(
              Geex.Loop.Bindings.translate({:alt, ?R}, Geex.Loop.Bindings.defaults()),
              {3, 2},
-             "a\nb\nc\nd"
+             Doc.new("a\nb\nc\nd")
            ) == :revert_call
   end
 

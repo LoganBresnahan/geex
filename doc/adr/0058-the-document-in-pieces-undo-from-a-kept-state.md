@@ -2,7 +2,7 @@
 
 - **Status:** Accepted 2026-12-11 (the maintainer's go for a tree-based `Doc`, with leave to
   accept the ADR), item 26.7 of the [roadmap](../roadmap.md). Built 2026-12-12 (the amendments
-  below), but for the last one's "next"
+  below)
 - **Date:** 2026-12-11
 - **Amends:** [ADR-0031](0031-undo-redo-history-operations.md) §2 (an undo replays from the base),
   [ADR-0032](0032-listener-first-agent-integration.md)'s step-e amendment (a blame is one entry per
@@ -219,3 +219,37 @@ A frame on 900 KB, with the key before it (medians of 41, an idle machine):
 
 What a `Down` and a typed character still take over a repaint is the key's own work, which reads
 the text as a whole (`Geex.Loop.Keymap`). It is next.
+
+## Amendment (2026-12-12, fourth): a key reads the lines it is about
+
+§2, for the keys. `Geex.Loop.Keymap`, and what the loop works out around it (where the cursor lands
+after an insert, the column Up and Down keep, a copied selection, a grid address), took the text
+and split it, most keys several times. They take the `Doc` now and ask it for a line, for a few, or
+for the lines from one on: `Doc.lines_from/2` and `lines_back/2` read a piece at a time as they are
+taken, for the bracket search and the next word.
+
+- **Each key does what it did.** The keymap from before and this one gave the same answers on
+  60,000 random files, each cut into pieces anywhere.
+- **`line N` took a snapshot** for the number of lines: every line, the blame and the history,
+  copied twice (`Geex.MCP.ViewActions.line/1`). It reads the view.
+- **`size_cost_test.exs` holds them to it, two ways.** Each of 48 keys, mouse actions and typed
+  commands, with its frame, costs at most 1.25 times as many reductions in a file of 100,000 lines
+  as in one of 1,000 (1.14 measured; before, 43 of them cost more, up to 5.6 times). And none calls
+  what reads a text whole: `Doc.text/1`, `lines/1`, `new/1`, a snapshot, or `:binary`'s `match`,
+  `matches` and `split` on more than a few pieces' bytes. One walk by a BIF is too cheap for the
+  first check to see: 46 made such a call before, and it passed three of those.
+
+A key and the frame after it, in 2.7 MB (100,000 lines), before and now, and in a file of 27 KB with
+the same screen (medians of 61, an idle machine):
+
+| | 2.7 MB | 27 KB |
+| --- | --- | --- |
+| `Down` | 16.9 → 3.2 ms | 2.2 ms |
+| a typed character | 10.3 → 4.0 ms | 2.4 ms |
+| Enter | 19.1 → 4.6 ms | 2.8 ms |
+| Backspace | 17.8 → 4.4 ms | 2.9 ms |
+| a selection copied | 10.1 → 3.1 ms | 3.0 ms |
+| `line 500`, typed | 33.1 → 3.8 ms | 2.9 ms |
+
+**What still reads all of a text** is what is about all of it: a search, a replace's plan, a hash,
+a save. Those that take long run off the key loop ([ADR-0035](0035-the-loop-never-waits.md)).

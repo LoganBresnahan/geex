@@ -177,41 +177,12 @@ defmodule Geex.Loop.LongLineLoopTest do
   defp compiled?(_pattern), do: false
 
   # Every pattern `:binary.match/2,3`, `matches/2,3` and `split/2,3` were given in `pids` while
-  # `f` ran: call tracing, collected by a process of its own.
+  # `f` ran.
   defp given_patterns(pids, f) do
-    collector = spawn_link(fn -> collect(MapSet.new()) end)
-
-    for fun <- [:match, :matches, :split],
-        arity <- [2, 3],
-        do: :erlang.trace_pattern({:binary, fun, arity}, true, [:global])
-
-    for pid <- pids, do: :erlang.trace(pid, true, [:call, {:tracer, collector}])
-
-    try do
-      f.()
-    after
-      for pid <- pids, do: :erlang.trace(pid, false, [:call])
-      :erlang.trace_pattern({:binary, :_, :_}, false, [:global])
-    end
-
-    for pid <- pids do
-      ref = :erlang.trace_delivered(pid)
-      assert_receive {:trace_delivered, ^pid, ^ref}, 5_000
-    end
-
-    send(collector, {:done, self()})
-    assert_receive {:patterns, patterns}, 5_000
-    MapSet.to_list(patterns)
-  end
-
-  defp collect(seen) do
-    receive do
-      {:trace, _pid, :call, {:binary, _fun, [_subject, pattern | _]}} ->
-        collect(MapSet.put(seen, pattern))
-
-      {:done, to} ->
-        send(to, {:patterns, seen})
-    end
+    functions = for fun <- [:match, :matches, :split], arity <- [2, 3], do: {:binary, fun, arity}
+    pattern = fn _name, [_subject, pattern | _] -> pattern end
+    {patterns, _} = Geex.Cost.calls(pids, functions, pattern, f)
+    patterns
   end
 
   test "a long non-ASCII line is measured in well under a second" do

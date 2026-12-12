@@ -5,6 +5,7 @@ defmodule Geex.Loop.BindingsTest do
 
   doctest Geex.Loop.Bindings
 
+  alias Geex.Buffer.Doc
   alias Geex.Command.Catalog
   alias Geex.Loop.{Bindings, Keymap, Verbs}
 
@@ -282,10 +283,10 @@ defmodule Geex.Loop.BindingsTest do
       # The editor's own commands are turned into their keys by the loop (`line break` is Enter),
       # so the keymap never resolves one itself.
       for command <- Bindings.own_commands(),
-          do: assert(Keymap.resolve({:cmd, command}, {0, 1}, "ab") == :ignore)
+          do: assert(Keymap.resolve({:cmd, command}, {0, 1}, Doc.new("ab")) == :ignore)
 
       for command <- Enum.uniq(Map.values(@defaults)) do
-        resolved = Keymap.resolve({:cmd, command}, {0, 1}, "ab")
+        resolved = Keymap.resolve({:cmd, command}, {0, 1}, Doc.new("ab"))
 
         if command in @front,
           do: assert(resolved == :ignore, inspect(command)),

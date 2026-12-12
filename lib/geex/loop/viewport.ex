@@ -39,10 +39,6 @@ defmodule Geex.Loop.Viewport do
   @spec gutter_width(pos_integer()) :: pos_integer()
   def gutter_width(lines), do: max(length(Integer.digits(lines)), 2) + 2
 
-  @doc "Line `line` of `text` (0-based), or `\"\"` past its end."
-  @spec line_at(String.t(), integer()) :: String.t()
-  def line_at(text, line), do: text |> String.split("\n") |> Enum.at(line, "")
-
   @doc """
   The viewport top (first visible buffer line) that keeps cursor `line` visible in
   a window of `h` rows, given the previous `scroll`. Keeps `scrolloff` rows of

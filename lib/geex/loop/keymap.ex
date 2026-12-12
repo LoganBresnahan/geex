@@ -1,7 +1,9 @@
 defmodule Geex.Loop.Keymap do
   @moduledoc """
   The **editor's keymap**: a command or one of the editor's own keys + the current cursor + the
-  buffer text → an action. Pure, so it is unit-tested without a terminal. Which key runs which
+  buffer's text → an action. Pure, so it is unit-tested without a terminal. The text is a
+  `Geex.Buffer.Doc`, asked for the lines a key is about, so a key costs the same in a file of any
+  size (ADR-0035, ADR-0058). Which key runs which
   command is `Geex.Loop.Bindings`' (data, ADR-0047); the loop translates a bound key before it
   gets here, so this module never sees a chord, only `{:cmd, command}` and the keys that are
   the editor's own (characters, Enter, Tab, Shift+Tab, Backspace, Delete, Esc).
@@ -20,6 +22,7 @@ defmodule Geex.Loop.Keymap do
   semantics); motion is clamped to the text and wraps at line ends.
   """
 
+  alias Geex.Buffer.Doc
   alias Geex.Commands.{Delete, Insert, Replace}
 
   @type cursor :: {non_neg_integer(), non_neg_integer()}
@@ -128,70 +131,70 @@ defmodule Geex.Loop.Keymap do
   Resolve a command (`{:cmd, command}`, ADR-0047) or one of the editor's own keys against the
   cursor and buffer text.
   """
-  @spec resolve(tuple(), cursor(), String.t()) :: action()
-  def resolve(event, cursor, text)
+  @spec resolve(tuple(), cursor(), Doc.t()) :: action()
+  def resolve(event, cursor, doc)
 
   # Printable grapheme → insert it, advance one column.
-  def resolve({:char, g}, {line, col}, _text),
+  def resolve({:char, g}, {line, col}, _doc),
     do: {:edit, insert(line, col, g), {line, col + 1}}
 
   # Enter → newline; cursor to the start of the new line.
-  def resolve({:key, :enter}, {line, col}, text),
-    do: {:edit, insert(line, col, eol(text)), {line + 1, 0}}
+  def resolve({:key, :enter}, {line, col}, doc),
+    do: {:edit, insert(line, col, eol(doc)), {line + 1, 0}}
 
   # Tab → the default tab size's spaces; the loop passes the setting and the file's indent
   # style to `indent/3`, and indents a selection's lines (ADR-0050). Shift+Tab → un-indent the
   # cursor's line (`shift_lines/3`). `indent-other` (`Alt+1`) → the other kind, which the loop
   # works out the same way (`other_indent/1`); without the loop's context, a tab.
-  def resolve({:key, :tab}, cursor, _text), do: indent(cursor, 2, :spaces)
+  def resolve({:key, :tab}, cursor, _doc), do: indent(cursor, 2, :spaces)
 
-  def resolve({:key, :shift_tab}, {line, _col} = cursor, text) do
-    case shift_lines(text, {line, line}, {:unindent, 2}) do
+  def resolve({:key, :shift_tab}, {line, _col} = cursor, doc) do
+    case shift_lines(doc, {line, line}, {:unindent, 2}) do
       nil -> :ignore
       {cmd, shifts} -> {:edit, cmd, shift_caret(cursor, shifts)}
     end
   end
 
-  def resolve({:cmd, :indent_other}, cursor, _text), do: indent(cursor, 2, :tabs)
+  def resolve({:cmd, :indent_other}, cursor, _doc), do: indent(cursor, 2, :tabs)
 
   # Backspace within a line → delete the grapheme before the cursor.
-  def resolve({:key, :backspace}, {line, col}, _text) when col > 0,
+  def resolve({:key, :backspace}, {line, col}, _doc) when col > 0,
     do: {:edit, delete(line, col - 1), {line, col - 1}}
 
   # Backspace at column 0 → join onto the previous line (delete the newline). Delete
   # is single-line, so the join is a Replace across the line boundary.
-  def resolve({:key, :backspace}, {line, 0}, text) when line > 0 do
-    prev = line_len(text, line - 1)
+  def resolve({:key, :backspace}, {line, 0}, doc) when line > 0 do
+    prev = line_len(doc, line - 1)
     {:edit, join(line, prev), {line - 1, prev}}
   end
 
-  def resolve({:key, :backspace}, {0, 0}, _text), do: :ignore
+  def resolve({:key, :backspace}, {0, 0}, _doc), do: :ignore
 
   # Delete → the grapheme under the cursor; at a line's end it joins the next line (the
   # mirror of Backspace at column 0). The cursor stays put.
-  def resolve({:key, :delete}, {line, col} = cursor, text) do
+  def resolve({:key, :delete}, {line, col} = cursor, doc) do
     cond do
-      col < line_len(text, line) -> {:edit, delete(line, col), cursor}
-      line < last_line(text) -> {:edit, join(line + 1, col), cursor}
+      col < line_len(doc, line) -> {:edit, delete(line, col), cursor}
+      line < last_line(doc) -> {:edit, join(line + 1, col), cursor}
       true -> :ignore
     end
   end
 
   # Esc clears the selection, as the `no` command does.
-  def resolve({:key, :esc}, _cursor, _text), do: :select_clear
+  def resolve({:key, :esc}, _cursor, _doc), do: :select_clear
 
   # A command (ADR-0047): the loop turned a bound key into one (`Geex.Loop.Bindings`), or it
   # was typed. Motion moves the cursor; the rest are the loop's actions, run as they are. A
   # command named for one of the editor's own keys (`line-break` …) never gets here: the loop
   # turns it into its key first, so the tab size, "Indent with" and the assists apply.
-  def resolve({:cmd, command}, cursor, text) when command in @motions,
-    do: {:move, motion(command, cursor, text)}
+  def resolve({:cmd, command}, cursor, doc) when command in @motions,
+    do: {:move, motion(command, cursor, doc)}
 
-  def resolve({:cmd, {:tab, i}}, _cursor, _text), do: {:tab, i}
-  def resolve({:cmd, command}, _cursor, _text) when command in @actions, do: command
+  def resolve({:cmd, {:tab, i}}, _cursor, _doc), do: {:tab, i}
+  def resolve({:cmd, command}, _cursor, _doc) when command in @actions, do: command
 
   # A chord bound to nothing, and any other event: nothing.
-  def resolve(_event, _cursor, _text), do: :ignore
+  def resolve(_event, _cursor, _doc), do: :ignore
 
   ## Command builders — Insert/Delete/Replace.parse are pure (validate → struct).
 
@@ -228,35 +231,39 @@ defmodule Geex.Loop.Keymap do
 
   ## Cursor motion, clamped to the text.
 
-  defp left({line, col}, _text) when col > 0, do: {line, col - 1}
-  defp left({line, 0}, text) when line > 0, do: {line - 1, line_len(text, line - 1)}
-  defp left({0, 0}, _text), do: {0, 0}
+  defp left({line, col}, _doc) when col > 0, do: {line, col - 1}
+  defp left({line, 0}, doc) when line > 0, do: {line - 1, line_len(doc, line - 1)}
+  defp left({0, 0}, _doc), do: {0, 0}
 
-  defp right({line, col}, text) do
+  defp right({line, col}, doc) do
     cond do
-      col < line_len(text, line) -> {line, col + 1}
-      line < last_line(text) -> {line + 1, 0}
+      col < line_len(doc, line) -> {line, col + 1}
+      line < last_line(doc) -> {line + 1, 0}
       true -> {line, col}
     end
   end
 
-  defp vert({line, col}, text, dir) do
-    new_line = clamp(line + dir, 0, last_line(text))
-    {new_line, min(col, line_len(text, new_line))}
+  defp vert({line, col}, doc, dir) do
+    new_line = clamp(line + dir, 0, last_line(doc))
+    {new_line, min(col, line_len(doc, new_line))}
   end
 
-  defp lines(text), do: String.split(text, "\n")
-  defp last_line(text), do: length(lines(text)) - 1
+  defp last_line(doc), do: Doc.line_count(doc) - 1
+
+  # Lines `first..last`, a CRLF file's `\r` at the end of each.
+  defp lines(doc, first, last), do: Doc.lines(doc, first, last - first + 1)
+
+  # Line `line`, `""` past the end.
+  defp line_text(doc, line), do: Doc.line(doc, line) || ""
+
+  # Without a CRLF file's trailing `\r`, which is the line's end, not its content.
+  defp line_body(doc, line), do: body(line_text(doc, line))
+  defp body(l), do: String.replace_suffix(l, "\r", "")
+
   # A line's length for the cursor: a CRLF line's trailing `\r` is its end, not a place the
   # cursor stops after (the review of roadmap item 19: End then typing wrote past the `\r`, and
   # Backspace or Delete at a line's end left a stray one).
-  defp line_len(text, line),
-    do:
-      text
-      |> lines()
-      |> Enum.at(line, "")
-      |> String.replace_suffix("\r", "")
-      |> Geex.Text.length()
+  defp line_len(doc, line), do: doc |> line_body(line) |> Geex.Text.length()
 
   defp clamp(v, lo, hi), do: v |> max(lo) |> min(hi)
 
@@ -293,33 +300,34 @@ defmodule Geex.Loop.Keymap do
 
   @doc """
   Indent (`{:indent, unit}`, `unit` a tab or spaces) or un-indent (`{:unindent, tab_size}`) lines
-  `first..last` of `text` (ADR-0050): one replace from the first changed line's start to the
+  `first..last` of `doc` (ADR-0050): one replace from the first changed line's start to the
   last's end, and how many graphemes each changed line gained (or lost, negative), for
   `shift_caret/2`. `nil` when no line changes.
 
   Indenting leaves a blank line (empty, or only whitespace) alone. Un-indenting takes a leading tab, or leading spaces back
   to the previous tab stop, as Backspace does in leading spaces (`dedent/3`).
 
-      iex> {cmd, shifts} = Geex.Loop.Keymap.shift_lines("a\\n\\nb\\n", {0, 2}, {:indent, "  "})
+      iex> alias Geex.Buffer.Doc
+      iex> alias Geex.Loop.Keymap
+      iex> {cmd, shifts} = Keymap.shift_lines(Doc.new("a\\n\\nb\\n"), {0, 2}, {:indent, "  "})
       iex> {cmd.text, shifts}
       {"  a\\n\\n  b", %{0 => 2, 2 => 2}}
-      iex> {cmd, shifts} = Geex.Loop.Keymap.shift_lines("\\tx\\n   y\\nz", {0, 2}, {:unindent, 2})
+      iex> {cmd, shifts} = Keymap.shift_lines(Doc.new("\\tx\\n   y\\nz"), {0, 2}, {:unindent, 2})
       iex> {cmd.text, shifts}
       {"x\\n  y", %{0 => -1, 1 => -1}}
-      iex> Geex.Loop.Keymap.shift_lines("x\\ny", {0, 1}, {:unindent, 4})
+      iex> Keymap.shift_lines(Doc.new("x\\ny"), {0, 1}, {:unindent, 4})
       nil
   """
   @spec shift_lines(
-          String.t(),
+          Doc.t(),
           {non_neg_integer(), non_neg_integer()},
           {:indent, String.t()} | {:unindent, pos_integer()}
         ) ::
           {struct(), %{non_neg_integer() => integer()}} | nil
-  def shift_lines(text, {first, last}, how) when first <= last do
+  def shift_lines(doc, {first, last}, how) when first <= last do
     changes =
-      text
-      |> String.split("\n", parts: last + 2)
-      |> Enum.slice(first..last//1)
+      doc
+      |> lines(first, last)
       |> Enum.with_index(first)
       |> Enum.map(fn {l, i} -> {i, l, line_shift(l, how)} end)
 
@@ -425,25 +433,27 @@ defmodule Geex.Loop.Keymap do
   def other_indent(:tabs), do: :spaces
 
   @doc """
-  What one indent level is in the file at `path` holding `text` (roadmap item 19), by the
+  What one indent level is in the file at `path` holding `doc` (roadmap item 19), by the
   "Indent with" setting: `:follow` (the default) gives tabs to a file whose kind uses them (Go,
   tab-separated data, git's config files) and otherwise follows its indented lines
   (`indent_style/1`); `:spaces` and `:tabs` force one. A Makefile gets tabs whatever the
   setting, since a recipe indented with spaces doesn't run.
 
-      iex> Geex.Loop.Keymap.indent_with("", "/p/main.go", :follow)
+      iex> alias Geex.Buffer.Doc
+      iex> alias Geex.Loop.Keymap
+      iex> Keymap.indent_with(Doc.new(""), "/p/main.go", :follow)
       :tabs
-      iex> Geex.Loop.Keymap.indent_with("x:\\n  y\\n", "/p/Makefile", :spaces)
+      iex> Keymap.indent_with(Doc.new("x:\\n  y\\n"), "/p/Makefile", :spaces)
       :tabs
-      iex> Geex.Loop.Keymap.indent_with("\\tx\\n", "/p/a.py", :spaces)
+      iex> Keymap.indent_with(Doc.new("\\tx\\n"), "/p/a.py", :spaces)
       :spaces
-      iex> Geex.Loop.Keymap.indent_with("\\tx\\n", "/p/a.py", :follow)
+      iex> Keymap.indent_with(Doc.new("\\tx\\n"), "/p/a.py", :follow)
       :tabs
-      iex> Geex.Loop.Keymap.indent_with("", nil, :follow)
+      iex> Keymap.indent_with(Doc.new(""), nil, :follow)
       :spaces
   """
-  @spec indent_with(String.t(), String.t() | nil, :follow | :spaces | :tabs) :: :tabs | :spaces
-  def indent_with(text, path, setting) do
+  @spec indent_with(Doc.t(), String.t() | nil, :follow | :spaces | :tabs) :: :tabs | :spaces
+  def indent_with(doc, path, setting) do
     name = if path, do: Path.basename(path), else: ""
     ext = Path.extname(name)
 
@@ -451,7 +461,7 @@ defmodule Geex.Loop.Keymap do
       makefile?(name) -> :tabs
       setting in [:spaces, :tabs] -> setting
       name in @tabs_by_kind or ext in @tabs_by_kind_ext -> :tabs
-      true -> indent_style(text)
+      true -> indent_style(doc)
     end
   end
 
@@ -465,24 +475,25 @@ defmodule Geex.Loop.Keymap do
   end
 
   @doc """
-  What `text` indents with (roadmap item 18.7, the maintainer's "follows the file"): `:tabs`
+  What `doc` indents with (roadmap item 18.7, the maintainer's "follows the file"): `:tabs`
   when more of its indented lines start with a tab than with a space, else `:spaces` (so a file
   with no indented line gets spaces). A line of only whitespace doesn't count. Only the first
   #{@indent_lines} lines are read, so the cost doesn't grow with the file (ADR-0035).
 
-      iex> Geex.Loop.Keymap.indent_style("func f() {\\n\\tx := 1\\n\\ty := 2\\n  // aside\\n}")
+      iex> alias Geex.Buffer.Doc
+      iex> alias Geex.Loop.Keymap
+      iex> Keymap.indent_style(Doc.new("func f() {\\n\\tx := 1\\n\\ty := 2\\n  // aside\\n}"))
       :tabs
-      iex> Geex.Loop.Keymap.indent_style("def f\\n  x\\n\\ty\\n  z\\nend")
+      iex> Keymap.indent_style(Doc.new("def f\\n  x\\n\\ty\\n  z\\nend"))
       :spaces
-      iex> Geex.Loop.Keymap.indent_style("no indent at all\\n")
+      iex> Keymap.indent_style(Doc.new("no indent at all\\n"))
       :spaces
   """
-  @spec indent_style(String.t()) :: :tabs | :spaces
-  def indent_style(text) when is_binary(text) do
+  @spec indent_style(Doc.t()) :: :tabs | :spaces
+  def indent_style(doc) do
     {tabs, spaces} =
-      text
-      |> String.split("\n", parts: @indent_lines + 1)
-      |> Enum.take(@indent_lines)
+      doc
+      |> Doc.lines(0, @indent_lines)
       |> Enum.reduce({0, 0}, fn line, {t, s} ->
         cond do
           String.trim(line) == "" -> {t, s}
@@ -530,57 +541,57 @@ defmodule Geex.Loop.Keymap do
   @bracket_close Map.new(@bracket_open, fn {o, c} -> {c, o} end)
 
   @doc """
-  Copy lines `first..last` of `text` below themselves (ADR-0052 §1): an insert at the last line's
+  Copy lines `first..last` of `doc` below themselves (ADR-0052 §1): an insert at the last line's
   end (before a CRLF line's `\\r`) of the file's line break and the lines, and how many lines the
   copy is below them, for `follow_lines/3`.
 
-      iex> {cmd, n} = Geex.Loop.Keymap.duplicate_lines("a\\nb\\nc", {0, 1})
+      iex> alias Geex.Buffer.Doc
+      iex> alias Geex.Loop.Keymap
+      iex> {cmd, n} = Keymap.duplicate_lines(Doc.new("a\\nb\\nc"), {0, 1})
       iex> {cmd.line, cmd.col, cmd.text, n}
       {1, 1, "\\na\\nb", 2}
-      iex> {cmd, 1} = Geex.Loop.Keymap.duplicate_lines("a\\r\\nb\\r\\n", {1, 1})
+      iex> {cmd, 1} = Keymap.duplicate_lines(Doc.new("a\\r\\nb\\r\\n"), {1, 1})
       iex> {cmd.line, cmd.col, cmd.text}
       {1, 1, "\\r\\nb"}
   """
-  @spec duplicate_lines(String.t(), {non_neg_integer(), non_neg_integer()}) ::
+  @spec duplicate_lines(Doc.t(), {non_neg_integer(), non_neg_integer()}) ::
           {struct(), pos_integer()}
-  def duplicate_lines(text, {first, last}) when first <= last do
-    bodies =
-      text
-      |> lines()
-      |> Enum.slice(first..last//1)
-      |> Enum.map(&String.replace_suffix(&1, "\r", ""))
-
-    eol = eol(text)
-    {insert(last, line_len(text, last), eol <> Enum.join(bodies, eol)), last - first + 1}
+  def duplicate_lines(doc, {first, last}) when first <= last do
+    eol = eol(doc)
+    copy = doc |> lines(first, last) |> Enum.map_join(eol, &body/1)
+    {insert(last, line_len(doc, last), eol <> copy), last - first + 1}
   end
 
   @doc """
-  Swap lines `first..last` of `text` with the line above (`:up`) or below (`:down`) (ADR-0052
+  Swap lines `first..last` of `doc` with the line above (`:up`) or below (`:down`) (ADR-0052
   §6): one replace over the lines and their neighbour, each line's ending staying where it was,
   and how far the lines moved (`-1` or `1`), for `follow_lines/3`. `nil` at the top or the bottom;
   the empty line after a final line break isn't one to swap with.
 
-      iex> {cmd, d} = Geex.Loop.Keymap.move_lines("a\\nb\\nc\\n", {1, 1}, :up)
+      iex> alias Geex.Buffer.Doc
+      iex> alias Geex.Loop.Keymap
+      iex> {cmd, d} = Keymap.move_lines(Doc.new("a\\nb\\nc\\n"), {1, 1}, :up)
       iex> {cmd.start_line, cmd.end_line, cmd.text, d}
       {0, 1, "b\\na", -1}
-      iex> {cmd, 1} = Geex.Loop.Keymap.move_lines("a\\r\\nb\\r\\nc", {0, 1}, :down)
+      iex> {cmd, 1} = Keymap.move_lines(Doc.new("a\\r\\nb\\r\\nc"), {0, 1}, :down)
       iex> cmd.text
       "c\\r\\na\\r\\nb"
-      iex> Geex.Loop.Keymap.move_lines("a\\nb\\n", {1, 1}, :down)
+      iex> Keymap.move_lines(Doc.new("a\\nb\\n"), {1, 1}, :down)
       nil
   """
-  @spec move_lines(String.t(), {non_neg_integer(), non_neg_integer()}, :up | :down) ::
+  @spec move_lines(Doc.t(), {non_neg_integer(), non_neg_integer()}, :up | :down) ::
           {struct(), -1 | 1} | nil
-  def move_lines(text, {first, last}, dir) when first <= last do
-    all = lines(text)
-    top = if String.ends_with?(text, "\n"), do: length(all) - 2, else: length(all) - 1
+  def move_lines(doc, {first, last}, dir) when first <= last do
+    final = last_line(doc)
+    # The last line to swap with: the one before the empty line a final line break leaves.
+    bottom = if line_text(doc, final) == "", do: final - 1, else: final
     {a, b, d} = if dir == :up, do: {first - 1, last, -1}, else: {first, last + 1, 1}
 
-    if a < 0 or b > top do
+    if a < 0 or b > bottom do
       nil
     else
-      span = Enum.slice(all, a..b//1)
-      bodies = Enum.map(span, &String.replace_suffix(&1, "\r", ""))
+      span = lines(doc, a, b)
+      bodies = Enum.map(span, &body/1)
       ends = Enum.map(span, &if(String.ends_with?(&1, "\r"), do: "\r", else: ""))
 
       rotated =
@@ -629,23 +640,25 @@ defmodule Geex.Loop.Keymap do
   end
 
   @doc """
-  Comment out lines `first..last` of `text` with `marker` (ADR-0052 §5), or take it off when
+  Comment out lines `first..last` of `doc` with `marker` (ADR-0052 §5), or take it off when
   every non-blank one has it: one replace from the first non-blank line to the last, and where
   each changed line changed (`{column, graphemes gained or lost}`), for `comment_caret/2`. Adding
   puts `marker ` after the indent the lines share (the smallest, when they indent alike); taking off removes the marker and a
   space after it. Blank lines are left alone; `nil` when every line is blank.
 
-      iex> {cmd, at} = Geex.Loop.Keymap.comment_lines("  a\\n\\n    b\\n", {0, 2}, "#")
+      iex> alias Geex.Buffer.Doc
+      iex> alias Geex.Loop.Keymap
+      iex> {cmd, at} = Keymap.comment_lines(Doc.new("  a\\n\\n    b\\n"), {0, 2}, "#")
       iex> {cmd.text, at}
       {"  # a\\n\\n  #   b", %{0 => {2, 2}, 2 => {2, 2}}}
-      iex> {cmd, at} = Geex.Loop.Keymap.comment_lines("  # a\\n  #b\\n", {0, 1}, "#")
+      iex> {cmd, at} = Keymap.comment_lines(Doc.new("  # a\\n  #b\\n"), {0, 1}, "#")
       iex> {cmd.text, at}
       {"  a\\n  b", %{0 => {2, -2}, 1 => {2, -1}}}
   """
-  @spec comment_lines(String.t(), {non_neg_integer(), non_neg_integer()}, String.t()) ::
+  @spec comment_lines(Doc.t(), {non_neg_integer(), non_neg_integer()}, String.t()) ::
           {struct(), %{non_neg_integer() => {non_neg_integer(), integer()}}} | nil
-  def comment_lines(text, {first, last}, marker) when first <= last do
-    rows = text |> lines() |> Enum.slice(first..last//1) |> Enum.with_index(first)
+  def comment_lines(doc, {first, last}, marker) when first <= last do
+    rows = doc |> lines(first, last) |> Enum.with_index(first)
 
     case for({l, i} <- rows, not blank_line?(l), do: {i, l, indent_len(l)}) do
       [] ->
@@ -738,29 +751,30 @@ defmodule Geex.Loop.Keymap do
   jump (the maintainer's call, 2026-11-12); with no selection, the one the cursor is on, else the
   next on its line, else the one before it.
 
+      iex> alias Geex.Buffer.Doc
       iex> alias Geex.Loop.Keymap
-      iex> Keymap.select_more(:char, "ab\\n", {0, 1}, nil)
+      iex> Keymap.select_more(:char, Doc.new("ab\\n"), {0, 1}, nil)
       {{0, 1}, {0, 2}}
-      iex> Keymap.select_more(:word, "foo(bar, baz)", {0, 5}, nil)
+      iex> Keymap.select_more(:word, Doc.new("foo(bar, baz)"), {0, 5}, nil)
       {{0, 0}, {0, 8}}
-      iex> Keymap.select_more(:word, "foo(bar, baz)", {0, 8}, {{0, 0}, {0, 8}})
+      iex> Keymap.select_more(:word, Doc.new("foo(bar, baz)"), {0, 8}, {{0, 0}, {0, 8}})
       {{0, 0}, {0, 13}}
-      iex> Keymap.select_more(:line, "a\\nbc\\nd", {1, 1}, nil)
+      iex> Keymap.select_more(:line, Doc.new("a\\nbc\\nd"), {1, 1}, nil)
       {{1, 0}, {2, 0}}
-      iex> Keymap.select_more(:line, "a\\nbc\\nd", {2, 0}, {{1, 0}, {2, 0}})
+      iex> Keymap.select_more(:line, Doc.new("a\\nbc\\nd"), {2, 0}, {{1, 0}, {2, 0}})
       {{1, 0}, {2, 1}}
   """
-  @spec select_more(:char | :word | :line, String.t(), cursor(), {cursor(), cursor()} | nil) ::
+  @spec select_more(:char | :word | :line, Doc.t(), cursor(), {cursor(), cursor()} | nil) ::
           {cursor(), cursor()} | nil
-  def select_more(kind, text, cursor, range) do
+  def select_more(kind, doc, cursor, range) do
     {anchor, active} =
       case {kind, range} do
-        {:char, nil} -> {cursor, right(cursor, text)}
-        {:char, {from, to}} -> {from, right(to, text)}
-        {:word, nil} -> word_at(text, cursor) || {cursor, cursor}
-        {:word, {from, to}} -> {from, next_word_end(text, to) || to}
-        {:line, nil} -> {line_start(cursor), line_after(cursor, text)}
-        {:line, {from, to}} -> {line_start(from), line_after(to, text)}
+        {:char, nil} -> {cursor, right(cursor, doc)}
+        {:char, {from, to}} -> {from, right(to, doc)}
+        {:word, nil} -> word_at(doc, cursor) || {cursor, cursor}
+        {:word, {from, to}} -> {from, next_word_end(doc, to) || to}
+        {:line, nil} -> {line_start(cursor), line_after(cursor, doc)}
+        {:line, {from, to}} -> {line_start(from), line_after(to, doc)}
       end
 
     if anchor == active or (range != nil and {anchor, active} == range),
@@ -768,13 +782,13 @@ defmodule Geex.Loop.Keymap do
       else: {anchor, active}
   end
 
-  defp line_after({line, _col}, text) do
-    if line < last_line(text), do: {line + 1, 0}, else: {line, line_len(text, line)}
+  defp line_after({line, _col}, doc) do
+    if line < last_line(doc), do: {line + 1, 0}, else: {line, line_len(doc, line)}
   end
 
   # The word the cursor is on, else the next on its line, else the one before it.
-  defp word_at(text, {line, col}) do
-    with_window(text, line, col, col, fn {gs, lo, at_start?, at_end?} = w ->
+  defp word_at(doc, {line, col}) do
+    with_window(doc, line, col, col, fn {gs, lo, at_start?, at_end?} = w ->
       n = tuple_size(gs)
       c = clamp(col - lo, 0, n)
 
@@ -810,15 +824,13 @@ defmodule Geex.Loop.Keymap do
   end
 
   # The end of the next word from `{line, col}`, on this line or a later one.
-  defp next_word_end(text, {line, col}) do
-    text
-    |> lines()
-    |> Enum.drop(line)
-    |> Enum.with_index(line)
+  defp next_word_end(doc, {line, col}) do
+    doc
+    |> Doc.lines_from(line)
     |> Enum.find_value(fn {l, i} ->
       c = if i == line, do: col, else: 0
 
-      on_window(String.replace_suffix(l, "\r", ""), c, c, fn {gs, lo, _s, at_end?} = w ->
+      on_window(body(l), c, c, fn {gs, lo, _s, at_end?} = w ->
         n = tuple_size(gs)
         start = skip_fwd(clamp(c - lo, 0, n), gs, n, &(not non_space?(&1)))
 
@@ -842,28 +854,28 @@ defmodule Geex.Loop.Keymap do
   of the nearest pair around it (ADR-0052 §4). Counted in the plain text, one kind at a time, up
   to #{@bracket_lines} lines or #{@bracket_graphemes} characters away. `nil` when there is none.
 
+      iex> alias Geex.Buffer.Doc
       iex> alias Geex.Loop.Keymap
-      iex> Keymap.matching_bracket({0, 3}, "foo(a, [b])")
+      iex> Keymap.matching_bracket({0, 3}, Doc.new("foo(a, [b])"))
       {0, 10}
-      iex> Keymap.matching_bracket({0, 11}, "foo(a, [b])")
+      iex> Keymap.matching_bracket({0, 11}, Doc.new("foo(a, [b])"))
       {0, 3}
-      iex> Keymap.matching_bracket({1, 2}, "f {\\n  x\\n}")
+      iex> Keymap.matching_bracket({1, 2}, Doc.new("f {\\n  x\\n}"))
       {0, 2}
-      iex> Keymap.matching_bracket({0, 1}, "ab")
+      iex> Keymap.matching_bracket({0, 1}, Doc.new("ab"))
       nil
   """
-  @spec matching_bracket(cursor(), String.t()) :: cursor() | nil
-  def matching_bracket({line, col}, text) do
-    lt = text |> lines() |> List.to_tuple()
-    here = if line < tuple_size(lt), do: String.replace_suffix(elem(lt, line), "\r", ""), else: ""
+  @spec matching_bracket(cursor(), Doc.t()) :: cursor() | nil
+  def matching_bracket({line, col}, doc) do
+    here = line_body(doc, line)
     at = fn c -> grapheme_at(here, c) end
 
     cond do
-      bracket?(at.(col)) -> pair_of({line, col}, at.(col), lt)
-      bracket?(at.(col - 1)) -> pair_of({line, col - 1}, at.(col - 1), lt)
-      true -> enclosing({line, col}, lt)
+      bracket?(at.(col)) -> pair_of({line, col}, at.(col), doc)
+      bracket?(at.(col - 1)) -> pair_of({line, col - 1}, at.(col - 1), doc)
+      true -> enclosing({line, col}, doc)
     end
-    |> resolve_col(lt)
+    |> resolve_col(doc)
   end
 
   # The grapheme at column `c` of `l`: on an ASCII line (up to past `c`) the byte there, without
@@ -878,15 +890,15 @@ defmodule Geex.Loop.Keymap do
 
   # A pair found in the tail of a long line read backward carries its column counted from the
   # line's end (`graphemes_bwd/2`); counted once, here, from the line's length.
-  defp resolve_col({l, {:end, k}}, lt), do: {l, Geex.Text.length(elem(lt, l)) - 1 - k}
-  defp resolve_col(found, _lt), do: found
+  defp resolve_col({l, {:end, k}}, doc), do: {l, Geex.Text.length(line_text(doc, l)) - 1 - k}
+  defp resolve_col(found, _doc), do: found
 
   defp bracket?(g), do: Map.has_key?(@bracket_open, g) or Map.has_key?(@bracket_close, g)
 
-  defp pair_of({line, col}, g, lt) do
+  defp pair_of({line, col}, g, doc) do
     case @bracket_open do
-      %{^g => close} -> find_pair(graphemes_fwd(lt, {line, col + 1}), g, close)
-      _ -> find_pair(graphemes_bwd(lt, {line, col}), g, @bracket_close[g])
+      %{^g => close} -> find_pair(graphemes_fwd(doc, {line, col + 1}), g, close)
+      _ -> find_pair(graphemes_bwd(doc, {line, col}), g, @bracket_close[g])
     end
   end
 
@@ -901,8 +913,8 @@ defmodule Geex.Loop.Keymap do
     |> then(&if(is_tuple(&1), do: &1))
   end
 
-  defp enclosing(cursor, lt) do
-    Enum.reduce_while(graphemes_bwd(lt, cursor), 0, fn {g, l, c}, open ->
+  defp enclosing(cursor, doc) do
+    Enum.reduce_while(graphemes_bwd(doc, cursor), 0, fn {g, l, c}, open ->
       cond do
         Map.has_key?(@bracket_close, g) -> {:cont, open + 1}
         Map.has_key?(@bracket_open, g) and open == 0 -> {:halt, {l, c}}
@@ -914,14 +926,14 @@ defmodule Geex.Loop.Keymap do
   end
 
   # The graphemes from `{line, col}` on, and before it backwards, as `{g, line, col}`, at most
-  # @bracket_graphemes of them, read lazily so a long line costs only what is read of it. Where
-  # the cursor's line is ASCII up to it, its column is a byte and the reading starts there
-  # without walking the line (BUG-12).
-  defp graphemes_fwd(lt, {line, col}) do
-    last = min(tuple_size(lt) - 1, line + @bracket_lines)
-
-    line..last//1
-    |> Stream.flat_map(fn i -> forward_from(elem(lt, i), i, if(i == line, do: col, else: 0)) end)
+  # @bracket_graphemes of them, read lazily so a search costs only what it reads, of the file and
+  # of a long line. Where the cursor's line is ASCII up to it, its column is a byte and the
+  # reading starts there without walking the line (BUG-12).
+  defp graphemes_fwd(doc, {line, col}) do
+    doc
+    |> Doc.lines_from(line)
+    |> Stream.take(@bracket_lines + 1)
+    |> Stream.flat_map(fn {l, i} -> forward_from(l, i, if(i == line, do: col, else: 0)) end)
     |> Stream.take(@bracket_graphemes)
   end
 
@@ -949,16 +961,16 @@ defmodule Geex.Loop.Keymap do
   # bytes, and the search ends there: what comes before that tail isn't read. A tail's columns
   # are counted from the end (`{:end, k}` off a line whose length isn't known yet, resolved once
   # a pair is found, `resolve_col/2`).
-  defp graphemes_bwd(lt, {line, col}) do
-    first = max(0, line - @bracket_lines)
-
-    line..first//-1
+  defp graphemes_bwd(doc, {line, col}) do
+    doc
+    |> Doc.lines_back(line)
+    |> Stream.take(@bracket_lines + 1)
     |> Stream.transform(:go, fn
-      _i, :stop ->
+      _line, :stop ->
         {:halt, :stop}
 
-      i, :go ->
-        {gs, more?} = backward_from(elem(lt, i), i, if(i == line, do: col, else: :end))
+      {l, i}, :go ->
+        {gs, more?} = backward_from(l, i, if(i == line, do: col, else: :end))
         {gs, if(more?, do: :stop, else: :go)}
     end)
     |> Stream.take(@bracket_graphemes)
@@ -1009,23 +1021,24 @@ defmodule Geex.Loop.Keymap do
   lies between stays), `:line_start` (after the indent)/`:line_end`. One replace on the line and the text's new
   `{from, to}`; `nil` when the range spans lines, is empty, or can't go that way.
 
+      iex> alias Geex.Buffer.Doc
       iex> alias Geex.Loop.Keymap
-      iex> {cmd, from, to} = Keymap.move_text("foo(bar, baz)", {{0, 9}, {0, 13}}, :word_back)
+      iex> {cmd, from, to} = Keymap.move_text(Doc.new("foo(bar, baz)"), {{0, 9}, {0, 13}}, :word_back)
       iex> {cmd.text, from, to}
       {"baz) foo(bar,", {0, 0}, {0, 4}}
-      iex> {cmd, from, to} = Keymap.move_text("one two three", {{0, 8}, {0, 13}}, :word_back)
+      iex> {cmd, from, to} = Keymap.move_text(Doc.new("one two three"), {{0, 8}, {0, 13}}, :word_back)
       iex> {cmd.text, from, to}
       {"three two", {0, 4}, {0, 9}}
-      iex> {cmd, from, to} = Keymap.move_text("abcd", {{0, 1}, {0, 2}}, :right)
+      iex> {cmd, from, to} = Keymap.move_text(Doc.new("abcd"), {{0, 1}, {0, 2}}, :right)
       iex> {cmd.text, from, to}
       {"cb", {0, 2}, {0, 3}}
-      iex> Keymap.move_text("abcd", {{0, 0}, {0, 2}}, :left)
+      iex> Keymap.move_text(Doc.new("abcd"), {{0, 0}, {0, 2}}, :left)
       nil
   """
-  @spec move_text(String.t(), {cursor(), cursor()}, atom()) ::
+  @spec move_text(Doc.t(), {cursor(), cursor()}, atom()) ::
           {struct(), cursor(), cursor()} | nil
-  def move_text(text, {{line, a}, {line, b}}, how) when a < b do
-    with_window(text, line, a, b, fn {gs, lo, _s, _e} = w ->
+  def move_text(doc, {{line, a}, {line, b}}, how) when a < b do
+    with_window(doc, line, a, b, fn {gs, lo, _s, _e} = w ->
       {a, b} = {a - lo, b - lo}
 
       # A word or line-end move takes the selection's words, not the spaces at its ends: those
@@ -1040,7 +1053,7 @@ defmodule Geex.Loop.Keymap do
     end)
   end
 
-  def move_text(_text, _range, _how), do: nil
+  def move_text(_doc, _range, _how), do: nil
 
   # The move in the window `w`, `a`..`b` its local columns: `{:ok, result}`, or `:edge` when the
   # move needs more of the line than the window has.
@@ -1205,24 +1218,26 @@ defmodule Geex.Loop.Keymap do
     steps over it; one already in the file, or typed, is typed again.
   A line's trailing `\r` (a CRLF file) is its end. `nil` when none applies.
 
-      iex> {:edit, %{text: "()"}, {0, 2}} = Geex.Loop.Keymap.autoclose({:char, "("}, {0, 1}, "f", [])
-      iex> Geex.Loop.Keymap.autoclose({:char, ")"}, {0, 2}, "f()", [{0, 1, 2}])
+      iex> alias Geex.Buffer.Doc
+      iex> alias Geex.Loop.Keymap
+      iex> {:edit, %{text: "()"}, {0, 2}} = Keymap.autoclose({:char, "("}, {0, 1}, Doc.new("f"), [])
+      iex> Keymap.autoclose({:char, ")"}, {0, 2}, Doc.new("f()"), [{0, 1, 2}])
       {:move, {0, 3}}
-      iex> Geex.Loop.Keymap.autoclose({:char, ")"}, {0, 2}, "f()", [])
+      iex> Keymap.autoclose({:char, ")"}, {0, 2}, Doc.new("f()"), [])
       nil
-      iex> Geex.Loop.Keymap.autoclose({:char, "\\""}, {0, 6}, "f\\"{x}", [])
+      iex> Keymap.autoclose({:char, "\\""}, {0, 6}, Doc.new("f\\"{x}"), [])
       nil
-      iex> Geex.Loop.Keymap.autoclose({:char, "'"}, {0, 3}, "don", [])
+      iex> Keymap.autoclose({:char, "'"}, {0, 3}, Doc.new("don"), [])
       nil
   """
-  @spec autoclose(tuple(), cursor(), String.t(), [pair()], keyword()) :: action() | nil
-  def autoclose(event, cursor, text, pairs, opts \\ [])
+  @spec autoclose(tuple(), cursor(), Doc.t(), [pair()], keyword()) :: action() | nil
+  def autoclose(event, cursor, doc, pairs, opts \\ [])
 
-  def autoclose({:char, g}, {line, col}, text, pairs, opts)
+  def autoclose({:char, g}, {line, col}, doc, pairs, opts)
       when g in @closers or g in @quotes or g in @openers do
     # Only the characters either side of the cursor are read (BUG-12: a typed character near the
     # end of a 2 MB line took a second), and the line before it only for a quote.
-    l = line_body(text, line)
+    l = line_body(doc, line)
     {col, prev, next} = around(l, col)
 
     cond do
@@ -1240,7 +1255,7 @@ defmodule Geex.Loop.Keymap do
     end
   end
 
-  def autoclose(_event, _cursor, _text, _pairs, _opts), do: nil
+  def autoclose(_event, _cursor, _doc, _pairs, _opts), do: nil
 
   # Whether a quote typed at column `col` of `l` opens a string (and so gets its closer).
   defp opens_string?(g, l, col, prev, opts) do
@@ -1285,21 +1300,23 @@ defmodule Geex.Loop.Keymap do
   Backspace between an empty pair geex closed (`(|)`, `"|"`) deletes both, as one edit (VS
   Code's "auto" rule: a pair typed by hand loses only its opener); `nil` otherwise.
 
-      iex> {:edit, %{col: 1, count: 2}, {0, 1}} = Geex.Loop.Keymap.unpair({0, 2}, "f()", [{0, 1, 2}])
-      iex> Geex.Loop.Keymap.unpair({0, 2}, "f()", [])
+      iex> alias Geex.Buffer.Doc
+      iex> alias Geex.Loop.Keymap
+      iex> {:edit, %{col: 1, count: 2}, {0, 1}} = Keymap.unpair({0, 2}, Doc.new("f()"), [{0, 1, 2}])
+      iex> Keymap.unpair({0, 2}, Doc.new("f()"), [])
       nil
   """
-  @spec unpair(cursor(), String.t(), [pair()]) :: action() | nil
-  def unpair({line, col}, text, pairs) when col > 0 do
+  @spec unpair(cursor(), Doc.t(), [pair()]) :: action() | nil
+  def unpair({line, col}, doc, pairs) when col > 0 do
     with true <- tracked?(pairs, line, col),
-         l = line_body(text, line),
+         l = line_body(doc, line),
          prev = grapheme_at(l, col - 1),
          true <- Map.has_key?(@pairs, prev) and grapheme_at(l, col) == @pairs[prev],
          do: {:edit, delete(line, col - 1, 2), {line, col - 1}},
          else: (_ -> nil)
   end
 
-  def unpair(_cursor, _text, _pairs), do: nil
+  def unpair(_cursor, _doc, _pairs), do: nil
 
   @doc """
   The pairs geex closed, after `action` (the result of `event` at `cursor`): a new pair is
@@ -1307,11 +1324,12 @@ defmodule Geex.Loop.Keymap do
   step-over drops the closer stepped over, a move keeps only the pairs the cursor is still
   inside, and anything else (Enter, a paste, an undo …) drops them all. Pure.
 
+      iex> alias Geex.Buffer.Doc
       iex> alias Geex.Loop.Keymap
-      iex> pair = Keymap.autoclose({:char, "("}, {0, 1}, "f", [])
+      iex> pair = Keymap.autoclose({:char, "("}, {0, 1}, Doc.new("f"), [])
       iex> pairs = Keymap.track([], {:char, "("}, pair, {0, 1})
       [{0, 1, 2}]
-      iex> Keymap.track(pairs, {:char, "x"}, Keymap.resolve({:char, "x"}, {0, 2}, "f()"), {0, 2})
+      iex> Keymap.track(pairs, {:char, "x"}, Keymap.resolve({:char, "x"}, {0, 2}, Doc.new("f()")), {0, 2})
       [{0, 1, 3}]
       iex> Keymap.track(pairs, {:key, :up}, {:move, {1, 0}}, {0, 2})
       []
@@ -1372,17 +1390,18 @@ defmodule Geex.Loop.Keymap do
   def wrap_closer(g), do: Map.get(@pairs, g)
 
   @doc """
-  The line break `text` uses: CRLF when its first one is, else LF.
+  The line break `doc` uses: CRLF when its first one is, else LF.
 
-      iex> {Geex.Loop.Keymap.eol("a\\r\\nb"), Geex.Loop.Keymap.eol("a\\nb"), Geex.Loop.Keymap.eol("a")}
+      iex> alias Geex.Buffer.Doc
+      iex> alias Geex.Loop.Keymap
+      iex> {Keymap.eol(Doc.new("a\\r\\nb")), Keymap.eol(Doc.new("a\\nb")), Keymap.eol(Doc.new("a"))}
       {"\\r\\n", "\\n", "\\n"}
   """
-  @spec eol(String.t()) :: String.t()
-  def eol(text) do
-    case :binary.match(text, "\n") do
-      {at, 1} when at > 0 -> if binary_part(text, at - 1, 1) == "\r", do: "\r\n", else: "\n"
-      _ -> "\n"
-    end
+  @spec eol(Doc.t()) :: String.t()
+  def eol(doc) do
+    if last_line(doc) > 0 and String.ends_with?(line_text(doc, 0), "\r"),
+      do: "\r\n",
+      else: "\n"
   end
 
   @doc """
@@ -1394,16 +1413,18 @@ defmodule Geex.Loop.Keymap do
   file's own (`eol/1`), and a CRLF line's `\r` is its end. With `indent: false` (data), a bare
   break.
 
-      iex> {:edit, %{text: "\\n  "}, {1, 2}} = Geex.Loop.Keymap.newline({0, 3}, "  x", "  ")
-      iex> {:edit, %{text: "\\n    \\n  "}, {1, 4}} = Geex.Loop.Keymap.newline({0, 4}, "  f{}", "  ")
-      iex> {:edit, %{text: "\\n\\t"}, {1, 1}} = Geex.Loop.Keymap.newline({0, 3}, "if:", "\\t", colon: true)
-      iex> {:edit, %{text: "\\n"}, {1, 0}} = Geex.Loop.Keymap.newline({0, 3}, "if:", "\\t")
-      iex> {:edit, %{text: "\\n  "}, {1, 2}} = Geex.Loop.Keymap.newline({0, 2}, "  ", "  ")
+      iex> alias Geex.Buffer.Doc
+      iex> alias Geex.Loop.Keymap
+      iex> {:edit, %{text: "\\n  "}, {1, 2}} = Keymap.newline({0, 3}, Doc.new("  x"), "  ")
+      iex> {:edit, %{text: "\\n    \\n  "}, {1, 4}} = Keymap.newline({0, 4}, Doc.new("  f{}"), "  ")
+      iex> {:edit, %{text: "\\n\\t"}, {1, 1}} = Keymap.newline({0, 3}, Doc.new("if:"), "\\t", colon: true)
+      iex> {:edit, %{text: "\\n"}, {1, 0}} = Keymap.newline({0, 3}, Doc.new("if:"), "\\t")
+      iex> {:edit, %{text: "\\n  "}, {1, 2}} = Keymap.newline({0, 2}, Doc.new("  "), "  ")
   """
-  @spec newline(cursor(), String.t(), String.t(), keyword()) :: action()
-  def newline({line, col}, text, unit, opts \\ []) do
-    eol = eol(text)
-    l = line_body(text, line)
+  @spec newline(cursor(), Doc.t(), String.t(), keyword()) :: action()
+  def newline({line, col}, doc, unit, opts \\ []) do
+    eol = eol(doc)
+    l = line_body(doc, line)
     {col, _prev, _next} = around(l, col)
 
     if Keyword.get(opts, :indent, true) do
@@ -1461,26 +1482,22 @@ defmodule Geex.Loop.Keymap do
   every `tab_size` columns (roadmap item 19); `nil` anywhere else (tabs are one grapheme each
   already).
 
-      iex> {:edit, %{col: 2, count: 2}, {0, 2}} = Geex.Loop.Keymap.dedent({0, 4}, "    x", 2)
-      iex> {:edit, %{col: 4, count: 1}, {0, 4}} = Geex.Loop.Keymap.dedent({0, 5}, "     x", 2)
-      iex> Geex.Loop.Keymap.dedent({0, 5}, "    x", 2)
+      iex> alias Geex.Buffer.Doc
+      iex> alias Geex.Loop.Keymap
+      iex> {:edit, %{col: 2, count: 2}, {0, 2}} = Keymap.dedent({0, 4}, Doc.new("    x"), 2)
+      iex> {:edit, %{col: 4, count: 1}, {0, 4}} = Keymap.dedent({0, 5}, Doc.new("     x"), 2)
+      iex> Keymap.dedent({0, 5}, Doc.new("    x"), 2)
       nil
   """
-  @spec dedent(cursor(), String.t(), pos_integer()) :: action() | nil
-  def dedent({line, col}, text, tab_size) when col > 0 do
-    if leading_bytes(line_text(text, line), [?\s]) >= col do
+  @spec dedent(cursor(), Doc.t(), pos_integer()) :: action() | nil
+  def dedent({line, col}, doc, tab_size) when col > 0 do
+    if leading_bytes(line_text(doc, line), [?\s]) >= col do
       n = if rem(col, tab_size) == 0, do: tab_size, else: rem(col, tab_size)
       {:edit, delete(line, col - n, n), {line, col - n}}
     end
   end
 
-  def dedent(_cursor, _text, _tab_size), do: nil
-
-  # Line `line` of `text`, reading only as far as it (the lines before it, not after).
-  defp line_text(text, line), do: text |> String.split("\n", parts: line + 2) |> Enum.at(line, "")
-
-  # Without a CRLF file's trailing `\r`, which is the line's end, not its content.
-  defp line_body(text, line), do: text |> line_text(line) |> String.replace_suffix("\r", "")
+  def dedent(_cursor, _doc, _tab_size), do: nil
 
   # The line's leading spaces and tabs, by grapheme: a space a combining mark joins isn't one,
   # nor is a form feed.
@@ -1564,43 +1581,43 @@ defmodule Geex.Loop.Keymap do
   tracks the end of each line, an empty line included), else the grapheme column. The
   loop refreshes the goal with this after every *non-vertical* cursor change.
   """
-  @spec goal_column(cursor(), String.t()) :: :eol | non_neg_integer()
-  def goal_column({line, col}, text), do: if(col >= line_len(text, line), do: :eol, else: col)
+  @spec goal_column(cursor(), Doc.t()) :: :eol | non_neg_integer()
+  def goal_column({line, col}, doc), do: if(col >= line_len(doc, line), do: :eol, else: col)
 
   @doc """
   Resolve the landing column of a vertical move into `{line, _}` from the `goal`: the
   line end for `:eol`, else the goal clamped to the line. Reused across a run of up/down
   so the column is preserved instead of eroding toward the front.
   """
-  @spec apply_goal(cursor(), :eol | non_neg_integer(), String.t()) :: cursor()
-  def apply_goal({line, _col}, :eol, text), do: {line, line_len(text, line)}
+  @spec apply_goal(cursor(), :eol | non_neg_integer(), Doc.t()) :: cursor()
+  def apply_goal({line, _col}, :eol, doc), do: {line, line_len(doc, line)}
 
-  def apply_goal({line, _col}, goal, text) when is_integer(goal),
-    do: {line, min(goal, line_len(text, line))}
+  def apply_goal({line, _col}, goal, doc) when is_integer(goal),
+    do: {line, min(goal, line_len(doc, line))}
 
   ## Motion commands.
 
-  defp motion(:up, cursor, text), do: vert(cursor, text, -1)
-  defp motion(:down, cursor, text), do: vert(cursor, text, +1)
-  defp motion(:left, cursor, text), do: left(cursor, text)
-  defp motion(:right, cursor, text), do: right(cursor, text)
-  defp motion(:word_back, cursor, text), do: word_back(cursor, text)
-  defp motion(:word_forward, cursor, text), do: word_forward(cursor, text)
-  defp motion(:line_start, cursor, _text), do: line_start(cursor)
-  defp motion(:line_end, cursor, text), do: line_end(cursor, text)
+  defp motion(:up, cursor, doc), do: vert(cursor, doc, -1)
+  defp motion(:down, cursor, doc), do: vert(cursor, doc, +1)
+  defp motion(:left, cursor, doc), do: left(cursor, doc)
+  defp motion(:right, cursor, doc), do: right(cursor, doc)
+  defp motion(:word_back, cursor, doc), do: word_back(cursor, doc)
+  defp motion(:word_forward, cursor, doc), do: word_forward(cursor, doc)
+  defp motion(:line_start, cursor, _doc), do: line_start(cursor)
+  defp motion(:line_end, cursor, doc), do: line_end(cursor, doc)
   # Home and End (2026-11-13): the file's first line's start, its last line's end.
-  defp motion(:top, _cursor, _text), do: {0, 0}
-  defp motion(:bottom, _cursor, text), do: line_end({last_line(text), 0}, text)
-  defp motion(:matching_bracket, cursor, text), do: matching_bracket(cursor, text) || cursor
+  defp motion(:top, _cursor, _doc), do: {0, 0}
+  defp motion(:bottom, _cursor, doc), do: line_end({last_line(doc), 0}, doc)
+  defp motion(:matching_bracket, cursor, doc), do: matching_bracket(cursor, doc) || cursor
 
   defp line_start({line, _col}), do: {line, 0}
-  defp line_end({line, _col}, text), do: {line, line_len(text, line)}
+  defp line_end({line, _col}, doc), do: {line, line_len(doc, line)}
 
   # Word motion within the line, whitespace-delimited. Forward lands on the next word's
   # start (skip the rest of this word, then the spaces); backward lands on the previous
   # word's start. Clamped to the line ends; line-crossing is a later refinement.
-  defp word_forward({line, col}, text) do
-    with_window(text, line, col, col, fn {gs, lo, _s, _e} = w ->
+  defp word_forward({line, col}, doc) do
+    with_window(doc, line, col, col, fn {gs, lo, _s, _e} = w ->
       n = tuple_size(gs)
       i = skip_fwd(clamp(col - lo, 0, n), gs, n, &non_space?/1)
       r = skip_fwd(i, gs, n, &space?/1)
@@ -1608,8 +1625,8 @@ defmodule Geex.Loop.Keymap do
     end)
   end
 
-  defp word_back({line, col}, text) do
-    with_window(text, line, col, col, fn {gs, lo, _s, _e} = w ->
+  defp word_back({line, col}, doc) do
+    with_window(doc, line, col, col, fn {gs, lo, _s, _e} = w ->
       i = skip_bwd(clamp(col - lo, 0, tuple_size(gs)), gs, &space?/1)
       r = skip_bwd(i, gs, &non_space?/1)
       if edge?(w, r), do: :edge, else: {:ok, {line, r + lo}}
@@ -1633,7 +1650,7 @@ defmodule Geex.Loop.Keymap do
   @long_line 4096
   # A line is read without a CRLF's \r (`line_body/2`): the cursor stops before it, and no word or
   # move takes it (mod-verify's review of ADR-0052).
-  defp with_window(text, line, from, to, fun), do: on_window(line_body(text, line), from, to, fun)
+  defp with_window(doc, line, from, to, fun), do: on_window(line_body(doc, line), from, to, fun)
 
   defp on_window(l, from, to, fun) do
     case fun.(window(l, from, to)) do

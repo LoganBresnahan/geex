@@ -7,9 +7,8 @@ defmodule Geex.Buffer.DocWalksTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
-  alias Geex.Blame
+  alias Geex.{Blame, Cost, Gen}
   alias Geex.Buffer.Doc
-  alias Geex.Gen
 
   defmodule Was do
     @moduledoc false
@@ -223,6 +222,34 @@ defmodule Geex.Buffer.DocWalksTest do
       assert Doc.line(doc, row) == Enum.at(lines, row)
       assert Doc.lines(doc, max(row, 0), n) == Enum.slice(lines, max(row, 0), n)
     end
+  end
+
+  property "lines_from/2 and lines_back/2 are the list's, with their rows, from any row on" do
+    check all(doc <- doc(), row <- integer(0..14)) do
+      rows = doc |> Doc.text() |> String.split("\n") |> Enum.with_index()
+      assert Enum.to_list(Doc.lines_from(doc, row)) == Enum.drop(rows, row)
+
+      assert Enum.to_list(Doc.lines_back(doc, row)) ==
+               rows |> Enum.take(row + 1) |> Enum.reverse()
+    end
+  end
+
+  test "lines_from/2 and lines_back/2 read no further than they are taken" do
+    cost = fn lines ->
+      doc = Doc.new(Enum.map_join(1..lines, "\n", &"line #{&1}"))
+
+      for read <- [&Doc.lines_from/2, &Doc.lines_back/2] do
+        {count, taken} =
+          Cost.reductions(fn -> doc |> read.(div(lines, 2)) |> Enum.take(3) end)
+
+        assert length(taken) == 3
+        count
+      end
+    end
+
+    # The long one has 160 times as many pieces, half of them passed over.
+    for {short, long} <- Enum.zip(cost.(1_000), cost.(160_000)),
+        do: assert(long < short + 5_000, "#{long} reductions, #{short} for 1,000 lines")
   end
 
   property "slice/2 is the text from caret to caret" do

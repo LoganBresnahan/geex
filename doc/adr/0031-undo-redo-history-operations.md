@@ -170,6 +170,6 @@ taxonomy + the typed twin's future home), [ADR-0022](0022-capability-reactor.md)
 shift rides),
 `lib/geex/buffer.ex` (`undo/1`, `redo/1`, `revert/4`, `base`/`redo`/`seq` state, `revert_footprint`),
 `lib/geex/edit/footprint.ex` (`between/2` — the undo/redo splice),
-`lib/geex/loop.ex` (`do_undo`/`do_redo`, `edit_start`/`edit_landing`, `clamp_cursor`),
+`lib/geex/loop.ex` (`do_undo`/`do_redo`, `edit_start`/`edit_landing`),
 `lib/geex/highlight/reactor.ex` (orders overlays by `seq`),
 `lib/geex/loop/keymap.ex` (`Alt+Z`/`Alt+Shift+Z`/`Alt+B`).

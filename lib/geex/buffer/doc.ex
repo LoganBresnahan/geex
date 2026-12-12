@@ -19,10 +19,11 @@ defmodule Geex.Buffer.Doc do
   a list of lines cost every line before it (BUG-39).
 
   Only this module knows of the pieces. Everything else asks for a line (`line/2`), some of them
-  (`lines/3`), all of them (`lines/1`) or the text (`text/1`), or works something out piece by
-  piece and keeps it through an edit (`by_piece/3`). How a text is cut follows from the
-  text it was loaded from and the edits since, so replaying the same commands makes an equal
-  `Doc`. Two that hold the same text may still be cut differently: compare their texts.
+  (`lines/3`), those from one on until it has what it looks for (`lines_from/2`, `lines_back/2`),
+  all of them (`lines/1`) or the text (`text/1`), or works something out piece by piece and keeps
+  it through an edit (`by_piece/3`). How a text is cut follows from the text it was loaded from and
+  the edits since, so replaying the same commands makes an equal `Doc`. Two that hold the same text
+  may still be cut differently: compare their texts.
   """
 
   # A new piece has as many whole lines as fit in both, and at least one. An edit may take a piece
@@ -110,6 +111,50 @@ defmodule Geex.Buffer.Doc do
     here = min(lines - skip, n)
     (piece |> split() |> Enum.slice(skip, here)) ++ take_lines(rest, 0, n - here)
   end
+
+  @doc """
+  The lines from row `from` on, each with its row. They are read a piece at a time as they are
+  taken, so looking for something costs the lines up to it, not the file's.
+
+      iex> doc = Geex.Buffer.Doc.new("a\\nb\\nc")
+      iex> doc |> Geex.Buffer.Doc.lines_from(1) |> Enum.to_list()
+      [{"b", 1}, {"c", 2}]
+  """
+  @spec lines_from(t(), non_neg_integer()) :: Enumerable.t()
+  def lines_from(%__MODULE__{pieces: pieces}, from) when from >= 0,
+    do: lines_from(pieces, from, 0)
+
+  defp lines_from([{lines, _text} | rest], from, row) when row + lines <= from,
+    do: lines_from(rest, from, row + lines)
+
+  defp lines_from(pieces, from, row),
+    do: pieces |> Stream.flat_map(&split/1) |> Stream.with_index(row) |> Stream.drop(from - row)
+
+  @doc """
+  The lines from row `from` back to the first, each with its row, read as `lines_from/2`'s are.
+
+      iex> doc = Geex.Buffer.Doc.new("a\\nb\\nc")
+      iex> doc |> Geex.Buffer.Doc.lines_back(1) |> Enum.to_list()
+      [{"b", 1}, {"a", 0}]
+  """
+  @spec lines_back(t(), non_neg_integer()) :: Enumerable.t()
+  def lines_back(%__MODULE__{pieces: pieces}, from) when from >= 0 do
+    {pieces, last} = back_from(pieces, from, [], -1)
+
+    pieces
+    |> Stream.flat_map(&(&1 |> split() |> Enum.reverse()))
+    |> Stream.transform(last, fn line, row -> {[{line, row}], row - 1} end)
+    |> Stream.drop(max(last - from, 0))
+  end
+
+  # The pieces up to the one row `from` is in, that one first, and the row of its last line.
+  defp back_from([{lines, _text} = piece | rest], from, before, last) do
+    if last + lines < from,
+      do: back_from(rest, from, [piece | before], last + lines),
+      else: {[piece | before], last + lines}
+  end
+
+  defp back_from([], _from, before, last), do: {before, last}
 
   @doc """
   The caret nearest `{row, col}`: the row clamped to the document, the column to its line's

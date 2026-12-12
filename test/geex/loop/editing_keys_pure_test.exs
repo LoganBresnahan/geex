@@ -56,6 +56,60 @@ defmodule Geex.Loop.EditingKeysPureTest do
   # endings staying put doesn't hold for it. The properties about endings leave such lines out.
   defp clear_endings?(lines), do: not Enum.any?(lines, &String.ends_with?(&1, "\r\r"))
 
+  # ADR-0058: the text comes in pieces of whole lines, and no answer of the keymap's shows where
+  # one ends.
+  property "every answer is the same however the text is cut into pieces" do
+    check all(
+            lines <- list_of(line(), min_length: 1, max_length: 12),
+            text = Enum.join(lines, "\n"),
+            doc <- Geex.Gen.doc_of(text),
+            [r1, r2, c1, c2] <- list_of(integer(0..12), length: 4)
+          ) do
+      whole = Doc.new(text)
+
+      [{first, col} = from, {last, _} = to] =
+        Enum.sort([Doc.clamp(whole, {r1, c1}), Doc.clamp(whole, {r2, c2})])
+
+      range = if from != to, do: {from, to}
+      {_, ending} = Doc.clamp(whole, {first, 99})
+
+      answers = fn doc ->
+        commands =
+          for command <- ~w(up down left right word_back word_forward line_start line_end top
+                            bottom matching_bracket)a,
+              do: {:cmd, command}
+
+        keys = for key <- [:enter, :tab, :shift_tab, :backspace, :delete], do: {:key, key}
+
+        [
+          for(event <- [{:char, "x"} | commands ++ keys], do: Keymap.resolve(event, to, doc)),
+          Keymap.goal_column(to, doc),
+          for(goal <- [:eol, 3], do: Keymap.apply_goal(to, goal, doc)),
+          for(how <- [{:indent, "  "}, {:unindent, 2}]) do
+            Keymap.shift_lines(doc, {first, last}, how)
+          end,
+          Keymap.duplicate_lines(doc, {first, last}),
+          for(dir <- [:up, :down], do: Keymap.move_lines(doc, {first, last}, dir)),
+          Keymap.comment_lines(doc, {first, last}, "#"),
+          for(kind <- [:char, :word, :line], range <- [nil, range]) do
+            Keymap.select_more(kind, doc, to, range)
+          end,
+          for(how <- ~w(left right word_back word_forward line_start line_end)a) do
+            Keymap.move_text(doc, {from, {first, ending}}, how)
+          end,
+          for(g <- ["(", ")", "\""], do: Keymap.autoclose({:char, g}, to, doc, [])),
+          Keymap.unpair(from, doc, [{first, col - 1, col}]),
+          Keymap.newline(to, doc, "  ", colon: true),
+          Keymap.dedent(to, doc, 2),
+          Keymap.eol(doc),
+          Keymap.indent_with(doc, "/p/a.ex", :follow)
+        ]
+      end
+
+      assert answers.(doc) == answers.(whole)
+    end
+  end
+
   property "moving lines up then down (or down then up) gives the text back; endings stay put" do
     check all(
             lines <- filter(list_of(line(), min_length: 1, max_length: 10), &clear_endings?/1),
@@ -69,7 +123,7 @@ defmodule Geex.Loop.EditingKeysPureTest do
       count = length(String.split(text, "\n"))
       top = if String.ends_with?(text, "\n"), do: count - 2, else: count - 1
 
-      case Keymap.move_lines(text, {a, b}, dir) do
+      case Keymap.move_lines(Doc.new(text), {a, b}, dir) do
         nil ->
           assert b > top or (dir == :up and a == 0) or (dir == :down and b == top)
 
@@ -85,7 +139,7 @@ defmodule Geex.Loop.EditingKeysPureTest do
 
           back = if dir == :up, do: :down, else: :up
 
-          case Keymap.move_lines(moved, {a + d, b + d}, back) do
+          case Keymap.move_lines(Doc.new(moved), {a + d, b + d}, back) do
             # The one way back refused: the text's last line was moved up past an empty line, so
             # the text now ends in a line break, and the empty line after it isn't one to swap
             # with (ADR-0052 §6).
@@ -107,7 +161,7 @@ defmodule Geex.Loop.EditingKeysPureTest do
             b <- integer(a..(length(lines) - 1))
           ) do
       text = text_of(lines, final)
-      {cmd, n} = Keymap.duplicate_lines(text, {a, b})
+      {cmd, n} = Keymap.duplicate_lines(Doc.new(text), {a, b})
       assert n == b - a + 1
       old = String.split(text, "\n")
       new = String.split(run(text, cmd), "\n")
@@ -131,7 +185,7 @@ defmodule Geex.Loop.EditingKeysPureTest do
           ) do
       text = Enum.join(lines, "\n")
 
-      case Keymap.comment_lines(text, {a, b}, marker) do
+      case Keymap.comment_lines(Doc.new(text), {a, b}, marker) do
         nil ->
           assert Enum.all?(Enum.slice(lines, a..b), &blank?/1)
 
@@ -147,7 +201,7 @@ defmodule Geex.Loop.EditingKeysPureTest do
           all? = Enum.all?(filled, &(&1 |> trim_indent() |> String.starts_with?(marker)))
 
           if not all? do
-            {cmd2, _} = Keymap.comment_lines(commented, {a, b}, marker)
+            {cmd2, _} = Keymap.comment_lines(Doc.new(commented), {a, b}, marker)
             assert run(commented, cmd2) == text
           end
       end
@@ -183,7 +237,7 @@ defmodule Geex.Loop.EditingKeysPureTest do
             {a + Geex.Text.length(raw) - Geex.Text.length(String.trim_leading(raw, " ")),
              b - Geex.Text.length(raw) + Geex.Text.length(String.trim_trailing(raw, " "))}
 
-      with {cmd, {1, f}, {1, t}} <- Keymap.move_text(text, {{1, a}, {1, b}}, how) do
+      with {cmd, {1, f}, {1, t}} <- Keymap.move_text(Doc.new(text), {{1, a}, {1, b}}, how) do
         moved = run(text, cmd)
         [first, new_l, last] = String.split(moved, "\n")
         assert {first, last} == {"first", "last"}
@@ -202,7 +256,7 @@ defmodule Geex.Loop.EditingKeysPureTest do
             space?.(Geex.Text.at(l, b))
 
         if back[how] && (how in [:left, :right] or whole_word? or a == 0) do
-          {cmd2, {1, ^a}, {1, ^b}} = Keymap.move_text(moved, {{1, f}, {1, t}}, back[how])
+          {cmd2, {1, ^a}, {1, ^b}} = Keymap.move_text(Doc.new(moved), {{1, f}, {1, t}}, back[how])
           assert run(moved, cmd2) == text
         end
       end
@@ -223,9 +277,9 @@ defmodule Geex.Loop.EditingKeysPureTest do
       g = Geex.Text.at(Enum.at(lines, l), c)
 
       if g in ~w|( ) [ ] { }| do
-        case Keymap.matching_bracket({l, c}, text) do
+        case Keymap.matching_bracket({l, c}, Doc.new(text)) do
           nil -> :ok
-          pair -> assert Keymap.matching_bracket(pair, text) == {l, c}
+          pair -> assert Keymap.matching_bracket(pair, Doc.new(text)) == {l, c}
         end
       end
     end
@@ -240,13 +294,13 @@ defmodule Geex.Loop.EditingKeysPureTest do
           ) do
       text = Enum.join(lines, "\n")
 
-      with {from, to} = range <- Keymap.select_more(kind, text, {l, c}, nil) do
+      with {from, to} = range <- Keymap.select_more(kind, Doc.new(text), {l, c}, nil) do
         assert from < to
         # A word never takes a CRLF's \r: it ends by the line's last character.
         {wl, wc} = to
         if kind == :word, do: assert(wc <= Geex.Text.length(body(Enum.at(lines, wl))))
 
-        with {from2, to2} <- Keymap.select_more(kind, text, to, range) do
+        with {from2, to2} <- Keymap.select_more(kind, Doc.new(text), to, range) do
           assert from2 <= from and to2 >= to and {from2, to2} != range
         end
       end
@@ -255,50 +309,60 @@ defmodule Geex.Loop.EditingKeysPureTest do
 
   describe "the cases" do
     test "a word runs from space to space: punctuation is part of it" do
-      assert Keymap.select_more(:word, "foo(bar_1, baz)", {0, 3}, nil) == {{0, 0}, {0, 10}}
-      assert Keymap.select_more(:word, "  x", {0, 0}, nil) == {{0, 2}, {0, 3}}
-      assert Keymap.select_more(:word, "x ()", {0, 4}, nil) == {{0, 2}, {0, 4}}
-      assert Keymap.select_more(:word, " \t ", {0, 1}, nil) == nil
+      assert Keymap.select_more(:word, Doc.new("foo(bar_1, baz)"), {0, 3}, nil) ==
+               {{0, 0}, {0, 10}}
+
+      assert Keymap.select_more(:word, Doc.new("  x"), {0, 0}, nil) == {{0, 2}, {0, 3}}
+      assert Keymap.select_more(:word, Doc.new("x ()"), {0, 4}, nil) == {{0, 2}, {0, 4}}
+      assert Keymap.select_more(:word, Doc.new(" \t "), {0, 1}, nil) == nil
       # A tab separates words as a space does.
-      assert Keymap.select_more(:word, "a\tb.c", {0, 3}, nil) == {{0, 2}, {0, 5}}
+      assert Keymap.select_more(:word, Doc.new("a\tb.c"), {0, 3}, nil) == {{0, 2}, {0, 5}}
       # Taking in the next word crosses a line.
-      assert Keymap.select_more(:word, "ab\n cd", {0, 2}, {{0, 0}, {0, 2}}) == {{0, 0}, {1, 3}}
+      assert Keymap.select_more(:word, Doc.new("ab\n cd"), {0, 2}, {{0, 0}, {0, 2}}) ==
+               {{0, 0}, {1, 3}}
     end
 
     test "select line: the last line ends at its end; an empty last line is nothing" do
-      assert Keymap.select_more(:line, "a\nbc", {1, 0}, nil) == {{1, 0}, {1, 2}}
-      assert Keymap.select_more(:line, "a\n", {1, 0}, nil) == nil
+      assert Keymap.select_more(:line, Doc.new("a\nbc"), {1, 0}, nil) == {{1, 0}, {1, 2}}
+      assert Keymap.select_more(:line, Doc.new("a\n"), {1, 0}, nil) == nil
       # A selection within a line takes in its whole line first.
-      assert Keymap.select_more(:line, "abc\nd", {0, 2}, {{0, 1}, {0, 2}}) == {{0, 0}, {1, 0}}
+      assert Keymap.select_more(:line, Doc.new("abc\nd"), {0, 2}, {{0, 1}, {0, 2}}) ==
+               {{0, 0}, {1, 0}}
     end
 
     test "select character: one grapheme, an emoji whole; at a line's end, the line break" do
-      assert Keymap.select_more(:char, "👍🏽x", {0, 0}, nil) == {{0, 0}, {0, 1}}
-      assert Keymap.select_more(:char, "a\nb", {0, 1}, nil) == {{0, 1}, {1, 0}}
-      assert Keymap.select_more(:char, "a", {0, 1}, nil) == nil
+      assert Keymap.select_more(:char, Doc.new("👍🏽x"), {0, 0}, nil) == {{0, 0}, {0, 1}}
+      assert Keymap.select_more(:char, Doc.new("a\nb"), {0, 1}, nil) == {{0, 1}, {1, 0}}
+      assert Keymap.select_more(:char, Doc.new("a"), {0, 1}, nil) == nil
     end
 
     test "the bracket around, across lines and past other pairs" do
       text = "f(a) {\n  [x]\n  y\n}"
-      assert Keymap.matching_bracket({2, 2}, text) == {0, 5}
-      assert Keymap.matching_bracket({0, 5}, text) == {3, 0}
+      assert Keymap.matching_bracket({2, 2}, Doc.new(text)) == {0, 5}
+      assert Keymap.matching_bracket({0, 5}, Doc.new(text)) == {3, 0}
       # Just after a bracket is on it: the `[` before the cursor goes to its `]`.
-      assert Keymap.matching_bracket({1, 3}, text) == {1, 4}
-      assert Keymap.matching_bracket({1, 5}, text) == {1, 2}
-      assert Keymap.matching_bracket({0, 0}, "x)") == nil
+      assert Keymap.matching_bracket({1, 3}, Doc.new(text)) == {1, 4}
+      assert Keymap.matching_bracket({1, 5}, Doc.new(text)) == {1, 2}
+      assert Keymap.matching_bracket({0, 0}, Doc.new("x)")) == nil
     end
 
     test "the search stops 10,000 lines or 200,000 characters away" do
       near = "(\n" <> String.duplicate("x\n", 20) <> ")"
-      assert Keymap.matching_bracket({0, 0}, near) == {21, 0}
-      assert Keymap.matching_bracket({21, 0}, near) == {0, 0}
-      far = "(\n" <> String.duplicate("\n", 10_001) <> ")"
-      assert Keymap.matching_bracket({0, 0}, far) == nil
-      assert Keymap.matching_bracket({10_002, 0}, far) == nil
-      long = "(" <> String.duplicate("a", 200_000) <> ")"
-      assert Keymap.matching_bracket({0, 0}, long) == nil
+      assert Keymap.matching_bracket({0, 0}, Doc.new(near)) == {21, 0}
+      assert Keymap.matching_bracket({21, 0}, Doc.new(near)) == {0, 0}
 
-      assert Keymap.matching_bracket({0, 0}, "(" <> String.duplicate("a", 1000) <> ")") ==
+      # The line 10,000 away is read, the one after it isn't.
+      edge = Doc.new("(\n" <> String.duplicate("\n", 9_999) <> ")")
+      assert Keymap.matching_bracket({0, 0}, edge) == {10_000, 0}
+      assert Keymap.matching_bracket({10_000, 0}, edge) == {0, 0}
+      far = Doc.new("(\n" <> String.duplicate("\n", 10_000) <> ")")
+      assert Keymap.matching_bracket({0, 0}, far) == nil
+      assert Keymap.matching_bracket({10_001, 0}, far) == nil
+
+      long = "(" <> String.duplicate("a", 200_000) <> ")"
+      assert Keymap.matching_bracket({0, 0}, Doc.new(long)) == nil
+
+      assert Keymap.matching_bracket({0, 0}, Doc.new("(" <> String.duplicate("a", 1000) <> ")")) ==
                {0, 1001}
     end
 
@@ -307,24 +371,24 @@ defmodule Geex.Loop.EditingKeysPureTest do
       # starts with a combining mark (or a lone VS16) makes the space and the mark one grapheme.
       for line <- ["\u0301x", "\u{FE0F}", "  \u0301", "\u0301"] do
         text = "a\n" <> line <> "\n"
-        {cmd, _} = Keymap.comment_lines(text, {1, 1}, "#")
+        {cmd, _} = Keymap.comment_lines(Doc.new(text), {1, 1}, "#")
         commented = run(text, cmd)
-        {cmd2, _} = Keymap.comment_lines(commented, {1, 1}, "#")
+        {cmd2, _} = Keymap.comment_lines(Doc.new(commented), {1, 1}, "#")
         assert run(commented, cmd2) == text, inspect(line)
       end
     end
 
     test "comment on mixed indent: the marker goes where the indents part" do
       text = "def f():\n    a = 1\n\tb = 2\n    c = 3\n"
-      {cmd, _} = Keymap.comment_lines(text, {1, 3}, "#")
+      {cmd, _} = Keymap.comment_lines(Doc.new(text), {1, 3}, "#")
       commented = run(text, cmd)
       assert commented == "def f():\n#     a = 1\n# \tb = 2\n#     c = 3\n"
-      {cmd, _} = Keymap.comment_lines(commented, {1, 3}, "#")
+      {cmd, _} = Keymap.comment_lines(Doc.new(commented), {1, 3}, "#")
       assert run(commented, cmd) == text
       # Alike, it goes after the shared indent; a form-feed line is text, as for Tab.
-      {cmd, _} = Keymap.comment_lines("  a\n    b\n", {0, 1}, "#")
+      {cmd, _} = Keymap.comment_lines(Doc.new("  a\n    b\n"), {0, 1}, "#")
       assert run("  a\n    b\n", cmd) == "  # a\n  #   b\n"
-      assert Keymap.comment_lines("\f\n", {0, 0}, "#") != nil
+      assert Keymap.comment_lines(Doc.new("\f\n"), {0, 0}, "#") != nil
     end
 
     test "comment markers by name and extension; none for block-only languages" do
@@ -340,9 +404,9 @@ defmodule Geex.Loop.EditingKeysPureTest do
     end
 
     test "commenting a CRLF line keeps its ending; uncommenting takes one space only" do
-      {cmd, _} = Keymap.comment_lines("a\r\n  b\r\n", {0, 1}, "//")
+      {cmd, _} = Keymap.comment_lines(Doc.new("a\r\n  b\r\n"), {0, 1}, "//")
       assert run("a\r\n  b\r\n", cmd) == "// a\r\n//   b\r\n"
-      {cmd, _} = Keymap.comment_lines("#  x\n", {0, 0}, "#")
+      {cmd, _} = Keymap.comment_lines(Doc.new("#  x\n"), {0, 0}, "#")
       assert run("#  x\n", cmd) == " x\n"
     end
 
@@ -354,34 +418,34 @@ defmodule Geex.Loop.EditingKeysPureTest do
             line_end: "foo baz bar",
             line_start: "bar foo baz"
           ] do
-        {cmd, from, to} = Keymap.move_text("foo bar baz", {{0, 4}, {0, 8}}, how)
+        {cmd, from, to} = Keymap.move_text(Doc.new("foo bar baz"), {{0, 4}, {0, 8}}, how)
         moved = run("foo bar baz", cmd)
         assert moved == want, inspect(how)
         assert Geex.Text.slice(moved, elem(from, 1)..(elem(to, 1) - 1)) == "bar"
       end
 
       # Only spaces after it: at the end already; they don't become indent.
-      assert Keymap.move_text("  foo  ", {{0, 2}, {0, 5}}, :line_end) == nil
-      assert Keymap.move_text("a   b", {{0, 1}, {0, 4}}, :word_back) == nil
+      assert Keymap.move_text(Doc.new("  foo  "), {{0, 2}, {0, 5}}, :line_end) == nil
+      assert Keymap.move_text(Doc.new("a   b"), {{0, 1}, {0, 4}}, :word_back) == nil
     end
 
     test "moving to a line end keeps the spacing; never past the indent" do
-      {cmd, from, _} = Keymap.move_text("  ab cd", {{0, 5}, {0, 7}}, :line_start)
+      {cmd, from, _} = Keymap.move_text(Doc.new("  ab cd"), {{0, 5}, {0, 7}}, :line_start)
       assert {run("  ab cd", cmd), from} == {"  cd ab", {0, 2}}
       # Already after the indent, or inside it: nothing.
-      assert Keymap.move_text("  cd ab", {{0, 2}, {0, 4}}, :line_start) == nil
-      assert Keymap.move_text("  ab", {{0, 1}, {0, 2}}, :line_start) == nil
-      {cmd, from, _} = Keymap.move_text("  foo bar", {{0, 2}, {0, 5}}, :line_end)
+      assert Keymap.move_text(Doc.new("  cd ab"), {{0, 2}, {0, 4}}, :line_start) == nil
+      assert Keymap.move_text(Doc.new("  ab"), {{0, 1}, {0, 2}}, :line_start) == nil
+      {cmd, from, _} = Keymap.move_text(Doc.new("  foo bar"), {{0, 2}, {0, 5}}, :line_end)
       assert {run("  foo bar", cmd), from} == {"  bar foo", {0, 6}}
       # Inside a word there is no gap to keep.
-      {cmd, _, _} = Keymap.move_text("abcd", {{0, 2}, {0, 4}}, :line_start)
+      {cmd, _, _} = Keymap.move_text(Doc.new("abcd"), {{0, 2}, {0, 4}}, :line_start)
       assert run("abcd", cmd) == "cdab"
       # A CRLF line's \r stays at its end.
-      {cmd, _, _} = Keymap.move_text("foo bar\r", {{0, 0}, {0, 3}}, :line_end)
+      {cmd, _, _} = Keymap.move_text(Doc.new("foo bar\r"), {{0, 0}, {0, 3}}, :line_end)
       assert run("foo bar\r", cmd) == "bar foo\r"
-      assert Keymap.move_text("ab", {{0, 0}, {0, 1}}, :line_start) == nil
-      assert Keymap.move_text("ab", {{0, 1}, {0, 2}}, :line_end) == nil
-      assert Keymap.move_text("ab\ncd", {{0, 1}, {1, 1}}, :right) == nil
+      assert Keymap.move_text(Doc.new("ab"), {{0, 0}, {0, 1}}, :line_start) == nil
+      assert Keymap.move_text(Doc.new("ab"), {{0, 1}, {0, 2}}, :line_end) == nil
+      assert Keymap.move_text(Doc.new("ab\ncd"), {{0, 1}, {1, 1}}, :right) == nil
     end
   end
 end
