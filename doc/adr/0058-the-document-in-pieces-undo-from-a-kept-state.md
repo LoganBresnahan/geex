@@ -1,8 +1,8 @@
 # ADR-0058: The document in pieces, and undo from a kept state
 
 - **Status:** Accepted 2026-12-11 (the maintainer's go for a tree-based `Doc`, with leave to
-  accept the ADR), item 26.7 of the [roadmap](../roadmap.md). Built 2026-12-12 but for §4 and §5,
-  which are next (the amendment below)
+  accept the ADR), item 26.7 of the [roadmap](../roadmap.md). Built 2026-12-12 (the amendments
+  below)
 - **Date:** 2026-12-11
 - **Amends:** [ADR-0031](0031-undo-redo-history-operations.md) §2 (an undo replays from the base),
   [ADR-0032](0032-listener-first-agent-integration.md)'s step-e amendment (a blame is one entry per
@@ -159,3 +159,32 @@ Measured on the code before and after, the same day (medians, mid-file, an idle 
 
 A typed character with its frame takes 13.5 ms on the 900 KB file, where it took 17: what is left
 there is the loop's, which still reads the text as a whole.
+
+---
+
+## Amendment (2026-12-12, second): the kept states, as built
+
+§4 and §5:
+
+- **`Geex.History` keeps `{n, document, blame}`** after every 100th command still applied, newest
+  first, with how many commands are applied. `History.state_after/2` gives the document and blame
+  after the first `n`, replayed from the newest one kept at or before them. An undo, a per-agent
+  revert and a ledger's compaction all ask it, so the three replay at most 99 commands. An undo
+  past a kept state drops it.
+- **A cache, held to the replay.** A property takes a history through every kind of transition,
+  half of the runs starting with 95 to 205 typed characters so that the rest cross a kept state
+  both ways, and compares each kept state with a replay from the base. An attestation credits the
+  group's lines in the kept blames as it does in the base's (ADR-0033's BUG-9).
+- **`Buffer.undo/2` and `redo/2` take `reply: :view`**, as `dispatch/3` does, and the loop asks for
+  it. An undo on a 2,000-line file copied 15,000 words into the loop, and copies 210.
+
+One undo after 5,000 edits, where the key loop waits for it (a real `Geex.Buffer`, the code before
+this ADR and now):
+
+| | 20 KB | 320 KB | 900 KB |
+| --- | --- | --- | --- |
+| one undo | 28 → 1 ms | 1,330 → 1.3 ms | 4,300 → 2 ms |
+
+After 20,000 edits it is the same 2 ms. In the terminal, `Alt+Z` on the 900 KB file reaches the
+screen in 63 ms, where it took 1.8 s. The 50 states kept by 5,000 edits take about 440 KB there.
+Opening the file still replays every command (§ Consequences).

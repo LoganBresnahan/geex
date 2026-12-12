@@ -41,8 +41,11 @@ defmodule Geex.BufferTest do
     %{buf: start_supervised!({Buffer, text: ""})}
   end
 
-  test "subscribe/2 notifies on change; unsubscribe/2 stops the notifications", %{buf: buf} do
-    {:ok, _v} = Buffer.subscribe(buf, self())
+  test "subscribe/2 answers with the version and notifies on change; unsubscribe/2 stops it",
+       %{buf: buf} do
+    {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "b"))
+    assert Buffer.subscribe(buf, self()) == {:ok, Buffer.snapshot(buf).version}
+    assert Buffer.snapshot(buf).version == 1
     {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "a"))
     # version + the edit's byte footprint (ADR-0022 optimistic overlay)
     assert_receive {:geex_buffer_change, ^buf, _, %{at: 0, removed: 0, added: 1}}, 500
@@ -255,6 +258,23 @@ defmodule Geex.BufferTest do
       assert {:ok, snap, %Insert{col: 5, text: " world"}} = Buffer.redo(buf)
       assert snap.text == "hello world"
       assert snap.version == 2
+    end
+
+    # What the key loop asks for (ADR-0058 §5): not every line, the blame and the history.
+    test "with reply: :view, undo/2 and redo/2 answer with the view and how many moved", %{
+      buf: buf
+    } do
+      {:ok, _} = Buffer.dispatch_group(buf, [insert(0, 0, "ab"), insert(0, 2, "\ncd")])
+
+      assert {:ok, undone, %Insert{col: 0}} = Buffer.undo(buf, reply: :view)
+      assert undone == Map.put(Buffer.view(buf), :step, 2)
+      assert undone.text == ""
+
+      assert {:ok, redone, %Insert{col: 2}} = Buffer.redo(buf, reply: :view)
+      assert redone == Map.put(Buffer.view(buf), :step, 2)
+      assert redone.text == "ab\ncd"
+
+      assert {:error, :nothing_to_redo} = Buffer.redo(buf, reply: :view)
     end
 
     test "undo on empty history / redo with nothing undone are errors", %{buf: buf} do

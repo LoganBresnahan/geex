@@ -105,4 +105,14 @@ defmodule Geex.Loop.FrameReadsTest do
     {words, _} = Geex.Cost.words_received(self(), fn -> Loop.handle_info(:repaint, state) end)
     assert words < 4_000, "#{words} words copied into the loop for a frame (BUG-38)"
   end
+
+  # ADR-0058 §5: an undo and a redo answered with a snapshot, every line, the blame and the history.
+  test "an undo and a redo copy into the loop the text, not the file", %{state: state} do
+    for event <- [{:alt, ?z}, {:alt, ?Z}] do
+      {words, _} = Geex.Cost.words_received(self(), fn -> key(state, event) end)
+      assert words < 4_000, "#{words} words copied into the loop for #{inspect(event)}"
+    end
+
+    assert_received {:geex_buffer_change, _, _, _}
+  end
 end

@@ -20,7 +20,7 @@ defmodule Geex.Revert do
   revert would leave text nobody wrote. Pure, but for the clock the commands' stamp is read from.
   """
 
-  alias Geex.{Blame, Command, EditorState, History, Runner}
+  alias Geex.{Blame, Command, EditorState, History}
   alias Geex.Command.Meta
   alias Geex.Commands.Replace
   alias Geex.Edit.{LineDiff, Merge}
@@ -105,15 +105,15 @@ defmodule Geex.Revert do
     end
   end
 
-  # The text just before and just after the group's commands, replayed from the base.
+  # The text just before and just after the group's commands.
   defp around(h, group) do
     {earlier, rest} =
       h |> History.commands_oldest_first() |> Enum.split_while(&(not in_group?(&1, group)))
 
-    commands = Enum.take_while(rest, &in_group?(&1, group))
+    {first, n} = {length(earlier), rest |> Enum.take_while(&in_group?(&1, group)) |> length()}
 
-    with {:ok, before} <- Runner.replay(h.base, earlier),
-         {:ok, after_state} <- Runner.replay(before, commands) do
+    with {:ok, before, _blame} <- History.state_after(h, first),
+         {:ok, after_state, _blame} <- History.state_after(h, first + n) do
       {:ok, EditorState.text(before), EditorState.text(after_state)}
     else
       _ -> {:error, :not_found}

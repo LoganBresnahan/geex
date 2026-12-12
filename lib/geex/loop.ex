@@ -5160,10 +5160,10 @@ defmodule Geex.Loop do
   # 2026-11-12 amendment) moves in one press; the notice says how many edits it was.
   defp do_undo(%State{} = state) do
     case safe_undo() do
-      {:ok, %{text: text} = snap, command} ->
+      {:ok, %{text: text} = view, command} ->
         state
-        |> place_after_history_op(edit_start(command, snap), text)
-        |> step_notice("undid", snap)
+        |> place_after_history_op(edit_start(command, view), text)
+        |> step_notice("undid", view)
 
       _ ->
         state
@@ -5172,10 +5172,10 @@ defmodule Geex.Loop do
 
   defp do_redo(%State{} = state) do
     case safe_redo() do
-      {:ok, %{text: text} = snap, command} ->
+      {:ok, %{text: text} = view, command} ->
         state
-        |> place_after_history_op(edit_landing(command, snap), text)
-        |> step_notice("redid", snap)
+        |> place_after_history_op(edit_landing(command, view), text)
+        |> step_notice("redid", view)
 
       _ ->
         state
@@ -5185,7 +5185,7 @@ defmodule Geex.Loop do
   defp step_notice(%State{} = state, verb, %{step: n}) when n > 1,
     do: %{state | notice: "#{verb} #{n} edits"}
 
-  defp step_notice(%State{} = state, _verb, _snap), do: state
+  defp step_notice(%State{} = state, _verb, _view), do: state
 
   # Move the cursor to `target` (clamped to the post-op text), refresh the goal, drop any
   # selection. The buffer's change notification also scheduled a repaint and cleared the
@@ -5201,21 +5201,21 @@ defmodule Geex.Loop do
   # A command with no coordinates of its own (the MCP `edit` tool's search/replace blocks, or any
   # command kind added later) lands where the text changed, as the buffer reports it: its start
   # for an undo, its end for a redo (BUG-14: those raised here).
-  defp edit_start(%Insert{line: l, col: c}, _snap), do: {l, c}
-  defp edit_start(%Delete{line: l, col: c}, _snap), do: {l, c}
-  defp edit_start(%Replace{start_line: l, start_col: c}, _snap), do: {l, c}
-  defp edit_start(_command, snap), do: changed(snap, 0)
+  defp edit_start(%Insert{line: l, col: c}, _view), do: {l, c}
+  defp edit_start(%Delete{line: l, col: c}, _view), do: {l, c}
+  defp edit_start(%Replace{start_line: l, start_col: c}, _view), do: {l, c}
+  defp edit_start(_command, view), do: changed(view, 0)
 
-  defp edit_landing(%Insert{line: l, col: c, text: t}, _snap), do: cursor_after_insert({l, c}, t)
-  defp edit_landing(%Delete{line: l, col: c}, _snap), do: {l, c}
+  defp edit_landing(%Insert{line: l, col: c, text: t}, _view), do: cursor_after_insert({l, c}, t)
+  defp edit_landing(%Delete{line: l, col: c}, _view), do: {l, c}
 
-  defp edit_landing(%Replace{start_line: l, start_col: c, text: t}, _snap),
+  defp edit_landing(%Replace{start_line: l, start_col: c, text: t}, _view),
     do: cursor_after_insert({l, c}, t)
 
-  defp edit_landing(_command, snap), do: changed(snap, 1)
+  defp edit_landing(_command, view), do: changed(view, 1)
 
   defp changed(%{changed: changed}, i), do: elem(changed, i)
-  defp changed(_snap, _i), do: {0, 0}
+  defp changed(_view, _i), do: {0, 0}
 
   # Clamp a {line, col} to a valid caret in `text` (a restored/removed line may be shorter).
   defp clamp_cursor({line, col}, text) do
@@ -5324,8 +5324,8 @@ defmodule Geex.Loop do
     |> Enum.join(", ")
   end
 
-  defp safe_undo, do: on_active_buffer(&Buffer.undo/1)
-  defp safe_redo, do: on_active_buffer(&Buffer.redo/1)
+  defp safe_undo, do: on_active_buffer(&Buffer.undo(&1, reply: :view))
+  defp safe_redo, do: on_active_buffer(&Buffer.redo(&1, reply: :view))
 
   defp on_active_buffer(fun) do
     case Session.active_buffer() do

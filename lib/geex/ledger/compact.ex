@@ -27,9 +27,9 @@ defmodule Geex.Ledger.Compact do
   @spec entries(History.t(), String.t(), non_neg_integer(), String.t()) :: [tuple()]
   def entries(%History{} = h, path, keep, geex) when keep >= 0 do
     commands = History.commands_oldest_first(h)
-    {dropped, kept} = Enum.split(commands, max(length(commands) - keep, 0))
+    {dropped, kept} = Enum.split(commands, max(h.count - keep, 0))
     {dropped, kept} = whole_steps(Enum.reverse(dropped), kept)
-    {:ok, base, base_blame} = Blame.replay(h.base, dropped, h.base_blame)
+    {:ok, base, base_blame} = History.state_after(h, length(dropped))
     text = EditorState.text(base)
 
     checkpoint =

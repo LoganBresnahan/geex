@@ -171,6 +171,17 @@ defmodule Geex.HistoryTest do
       refute History.unattested?(h, 7)
     end
 
+    # ADR-0058 §4: an undo past the 100th command starts from the state kept there, whose blame
+    # must name the agent too.
+    test "attest credits the group's lines in a kept state, through an undo" do
+      {:ok, h} = History.group(History.new("a\nb"), [replace(1, "B")], "a\nB")
+      h = run_op({:typed, 110}, h)
+      assert [{100, _, _}] = h.kept
+      agent = {:agent, %{harness: "claude-code", session: "s1"}}
+      {:ok, h, _} = h |> History.attest(1, agent) |> History.undo()
+      assert List.last(Blame.entries(h.blame)) == {agent, 1}
+    end
+
     # A ledger geex wrote always has one entry per line; one edited by hand, or cut short, may not.
     test "a checkpoint's blame is brought to its text's lines" do
       you = {:human, nil}
@@ -206,6 +217,53 @@ defmodule Geex.HistoryTest do
       assert blame == final.blame
       assert length(Blame.entries(final.blame)) == EditorState.line_count(final.editor)
     end
+  end
+
+  # ADR-0058 §4: the history keeps a state every 100 commands for an undo to start from. Each is a
+  # cache of what the commands before it make of the base, and one past an undo is gone.
+  property "a state kept is what a replay from the base gives, after any transition" do
+    check all({base, ops} <- transitions()) do
+      Enum.reduce(ops, History.new(base), fn op, was ->
+        h = run_op(op, was)
+        assert h.count == length(h.commands)
+        assert Enum.map(h.kept, &elem(&1, 0)) == Enum.map(div(h.count, 100)..1//-1, &(&1 * 100))
+
+        # What they hold changes when one is kept or let go, and when an attestation credits them.
+        if h.kept != was.kept or match?({:attest, _, _}, op) do
+          commands = History.commands_oldest_first(h)
+
+          for {n, editor, blame} <- h.kept do
+            first = Enum.take(commands, n)
+            assert Blame.replay(h.base, first, h.base_blame) == {:ok, editor, blame}
+          end
+        end
+
+        h
+      end)
+    end
+  end
+
+  property "state_after/2 is a replay of the first commands from the base" do
+    check all({base, ops} <- transitions(), seed <- non_negative_integer()) do
+      h = Enum.reduce(ops, History.new(base), &run_op/2)
+      n = rem(seed, h.count + 1)
+      first = h |> History.commands_oldest_first() |> Enum.take(n)
+      assert History.state_after(h, n) == Blame.replay(h.base, first, h.base_blame)
+    end
+  end
+
+  # BUG-41: an undo replayed every command the file has recorded, while the key loop waited. After
+  # 200 and after 5,000 it goes back to one command short of a kept state, so it replays 99, the
+  # most there is; after 201 to a kept state, which is there already.
+  test "an undo after 5,000 edits costs what it does after 200" do
+    cost = fn typed ->
+      h = run_op({:typed, typed}, History.new(String.duplicate("a line of text\n", 2_000)))
+      {reductions, {:ok, _, _}} = Geex.Cost.reductions(fn -> History.undo_step(h) end)
+      reductions
+    end
+
+    assert cost.(5_000) < 2 * cost.(200)
+    assert cost.(201) < cost.(200) / 10
   end
 
   # ADR-0044 §8.2: attribution is the history's. Whoever the blame names for a line is the writer
@@ -450,7 +508,17 @@ defmodule Geex.HistoryTest do
     end
   end
 
-  defp transitions, do: tuple({Gen.text(), list_of(transition(), max_length: 100)})
+  # Half of them start by typing for about as long as it takes to reach a state the history keeps
+  # (ADR-0058 §4), so the rest go back and forth over one.
+  defp transitions do
+    gen all(
+          base <- Gen.text(),
+          typed <- frequency([{1, constant(0)}, {1, integer(95..205)}]),
+          ops <- list_of(transition(), max_length: 100)
+        ) do
+      {base, [{:typed, typed} | ops]}
+    end
+  end
 
   # What a buffer's history goes through: edits (an insert's line and column are seeds, taken
   # modulo the document as it is when the insert runs, so every insert lands somewhere valid and
@@ -481,6 +549,13 @@ defmodule Geex.HistoryTest do
   defp run_op(:undo, h), do: step(History.undo(h), h)
   defp run_op(:redo, h), do: step(History.redo(h), h)
   defp run_op(:sync, h), do: History.sync(h)
+
+  defp run_op({:typed, n}, h) do
+    Enum.reduce(1..n//1, h, fn i, h ->
+      {:ok, h} = History.dispatch(h, insert(0, 0, if(rem(i, 9) == 0, do: "\n", else: "x")))
+      h
+    end)
+  end
 
   defp run_op({:delete, line_seed, col_seed, actor}, h) do
     lines = EditorState.lines(h.editor)

@@ -8791,3 +8791,34 @@ real run (the next push).
 **Not checked:**
 - a file of more than 900 KB, or of more than about 24,000 lines;
 - the maintainer's own ledgers, which weren't read.
+
+### 2026-12-12 — Undo from a kept state (roadmap item 26.7, the second part; BUG-41, ADR-0058)
+
+- **Tests first**, each failing on the code before: the states a history keeps are held to a replay
+  from the base after every kind of transition, over runs that start just short of the 100th or
+  200th command so that the rest cross it both ways; `History.state_after/2` to a replay of the
+  first commands; an undo after 5,000 edits to the reductions of one after 200; and the words an
+  undo and a redo copy into the key loop (15,234 before, 210 now).
+- **At 10,000 runs** (`GEEX_PROPERTY_RUNS`), `history_test.exs`'s ten properties pass, in 4.5
+  minutes.
+- **Mutations**, in a scratch copy: 27. Four survived at first and have tests now: an attestation
+  that credits no kept state; a kept state not used by an undo that lands right on it; a ledger
+  with more undos than commands; the version `subscribe/2` answers with.
+- **`save_undo_perf_test.exs` counts reductions** where it timed (ADR-0057 §7). With the document
+  in pieces, a replay for each undone command takes 0.8 s, so its 3 s bound had stopped catching
+  the regression it is there for. Counted, it costs 50 times what the fold does.
+- **Measured** on a real `Geex.Buffer`, the code before ADR-0058 and now: ADR-0058's second
+  amendment has the table. 1,000 undos in a row on the 900 KB file: 1.4 ms each in the middle, 4.9
+  the longest; with 20,000 edits recorded, 11 the longest.
+- **Live**, a 900 KB file with 5,000 edits recorded and not saved, reopened in tmux on a scratch
+  ledger: geex says the changes were restored, and one `Alt+Z` reaches the screen in 63 ms, where
+  it took 1.8 s. 40 more sent at once have all landed, at the right line, when the screen is read
+  two seconds later; the code before hadn't finished them, and didn't answer Ctrl-X. The scripted
+  session's 56 screens are the same as before, its log without errors.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2017
+  tests + 88 properties + 248 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+
+**Found:** a revert of a line whose change a compaction folded into the checkpoint answers that the
+change already reads as it did before (BUG-44, next).
+
+**Not checked:** the maintainer's own ledgers, which weren't read.

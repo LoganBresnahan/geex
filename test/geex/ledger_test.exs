@@ -277,6 +277,24 @@ defmodule Geex.LedgerTest do
       close(buf)
     end
 
+    test "more undos than commands stop replay at the one too many", ctx do
+      File.write!(ctx.doc, "a\n")
+      buf = open(ctx)
+      type(buf, 0, 0, "1")
+      {:ok, _, _} = Buffer.undo(buf)
+      crash(buf)
+      file = Ledger.file(ctx.ledger, ctx.doc)
+      undo = List.last(ledger_lines(ctx))
+      assert JSON.decode!(undo)["t"] == "undo"
+      File.write!(file, undo <> "\n", [:append])
+
+      buf = open(ctx)
+      assert Buffer.snapshot(buf).text == "a\n"
+      assert {:ok, %{text: "1a\n"}, _} = Buffer.redo(buf)
+      assert [_aside] = Path.wildcard(file <> ".corrupt-*")
+      close(buf)
+    end
+
     test "a sync whose hash doesn't match stops at the last verified point", ctx do
       File.write!(ctx.doc, "a\n")
       buf = open(ctx)

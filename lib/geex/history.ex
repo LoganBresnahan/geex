@@ -9,13 +9,17 @@ defmodule Geex.History do
 
   Fields:
 
-    * `base` — the loaded `EditorState`. Undo replays `base` plus the remaining commands
+    * `base` — the loaded `EditorState`. Replaying the commands over it gives every later state
       (ADR-0031), the §15c replay backbone.
     * `base_blame` — who wrote each line of `base`: all unwritten for a loaded file; for a
       compacted ledger, the blame its checkpoint carries, so undo keeps it (ADR-0033 §6).
     * `editor` — the current `EditorState`.
     * `commands` — the applied commands, **newest first** (O(1) prepend);
-      `commands_oldest_first/1` for callers.
+      `commands_oldest_first/1` for callers. `count` is how many.
+    * `kept` — the document and its blame as they stood after every 100th command still applied,
+      newest first, so an undo replays at most the 99 after one rather than all of them
+      ([ADR-0058](`e:doc/adr/0058-the-document-in-pieces-undo-from-a-kept-state.md`) §4). A cache:
+      a replay from `base` gives the same.
     * `redo` — undone commands, newest first: the redo future. A new edit clears it.
     * `blame` — who last wrote each line (`Geex.Blame`): advanced by every applied command,
       rebuilt on undo, relabelled by an attestation.
@@ -37,6 +41,9 @@ defmodule Geex.History do
   alias Geex.Buffer.Doc
   alias Geex.Command.Meta
 
+  # A state is kept after every this many commands.
+  @keep_every 100
+
   @enforce_keys [:base, :editor, :synced, :blame]
   defstruct [
     :base,
@@ -45,6 +52,8 @@ defmodule Geex.History do
     :synced,
     :blame,
     commands: [],
+    count: 0,
+    kept: [],
     redo: [],
     dirty: false,
     seq: 0,
@@ -59,6 +68,8 @@ defmodule Geex.History do
           synced: String.t(),
           blame: Blame.t(),
           commands: [struct()],
+          count: non_neg_integer(),
+          kept: [{pos_integer(), EditorState.t(), Blame.t()}],
           redo: [struct()],
           dirty: boolean(),
           seq: non_neg_integer(),
@@ -110,21 +121,38 @@ defmodule Geex.History do
   def commands_oldest_first(%__MODULE__{commands: commands}), do: Enum.reverse(commands)
 
   @doc """
+  The document and its blame as they stood after the first `n` commands: replayed from the newest
+  state kept at or before them, so at most 99 commands, however many there are (ADR-0058 §4).
+
+      iex> h = Geex.History.new("ab")
+      iex> {:ok, c} = Geex.Commands.Insert.parse(%{line: 0, col: 0, text: "x"})
+      iex> {:ok, h} = Geex.History.dispatch(h, Geex.Command.put_meta(c, Geex.Command.Meta.human()))
+      iex> {:ok, editor, blame} = Geex.History.state_after(h, 0)
+      iex> {Geex.EditorState.text(editor), blame}
+      {"ab", [{1, nil}]}
+  """
+  @spec state_after(t(), non_neg_integer()) ::
+          {:ok, EditorState.t(), Blame.t()} | {:error, {term(), struct()}}
+  def state_after(%__MODULE__{count: count} = h, n) when n >= 0 and n <= count do
+    {from, editor, blame} =
+      Enum.find(h.kept, {0, h.base, h.base_blame}, fn {at, _, _} -> at <= n end)
+
+    Blame.replay(editor, h.commands |> Enum.slice(count - n, n - from) |> Enum.reverse(), blame)
+  end
+
+  @doc """
   Apply one command and record it. A fresh edit clears the redo future; it is dirty unless it
   brought the text back to `synced`.
   Returns the new history, or the command's error with nothing changed.
   """
   @spec dispatch(t(), struct()) :: {:ok, t()} | {:error, term()}
   def dispatch(%__MODULE__{} = h, command) do
-    with {:ok, editor} <- Runner.apply_command(command, h.editor) do
+    with {:ok, h} <- apply_all(h, [command]) do
       {:ok,
        %{
          h
-         | editor: editor,
-           commands: [command | h.commands],
-           blame: advance(h.blame, h.editor, editor, command),
-           redo: [],
-           dirty: differs?(editor, h.synced),
+         | redo: [],
+           dirty: differs?(h.editor, h.synced),
            seq: h.seq + 1,
            # A command replayed from a compacted ledger keeps its group's step; later ids pass it.
            next_step: max(h.next_step, (step_of(command) || 0) + 1)
@@ -161,30 +189,15 @@ defmodule Geex.History do
         do: keep_steps(commands, h.next_step),
         else: stamp_step(commands, h.next_step)
 
-    applied =
-      Enum.reduce_while(commands, {:ok, h.editor, h.blame}, fn command, {:ok, editor, blame} ->
-        case Runner.apply_command(command, editor) do
-          {:ok, next} -> {:cont, {:ok, next, advance(blame, editor, next, command)}}
-          {:error, _reason} = error -> {:halt, error}
-        end
-      end)
-
-    with {:ok, editor, blame} <- applied do
-      {synced, dirty} =
-        case baseline do
-          nil -> {h.synced, differs?(editor, h.synced)}
-          baseline -> {baseline, differs?(editor, baseline)}
-        end
+    with {:ok, h} <- apply_all(h, commands) do
+      synced = baseline || h.synced
 
       {:ok,
        %{
          h
-         | editor: editor,
-           blame: blame,
-           commands: Enum.reverse(commands) ++ h.commands,
-           redo: if(commands == [], do: h.redo, else: []),
+         | redo: if(commands == [], do: h.redo, else: []),
            synced: synced,
-           dirty: dirty,
+           dirty: differs?(h.editor, synced),
            seq: h.seq + 1,
            next_group: next_group,
            next_step: next_step
@@ -193,21 +206,13 @@ defmodule Geex.History do
   end
 
   @doc """
-  Undo the newest command: it moves onto the redo stack, and `base` plus the remaining
-  commands are replayed to rebuild the document and its blame (ADR-0031). Returns the new
-  history and the undone command, or `{:error, :nothing_to_undo}`.
+  Undo the newest command: it moves onto the redo stack, and the document and its blame are the
+  ones before it (`state_after/2`, ADR-0031). Returns the new history and the undone command, or
+  `{:error, :nothing_to_undo}`.
   """
   @spec undo(t()) :: {:ok, t(), struct()} | {:error, :nothing_to_undo}
-  def undo(%__MODULE__{commands: []}), do: {:error, :nothing_to_undo}
-
-  def undo(%__MODULE__{commands: [command | rest]} = h) do
-    # These all applied once, so replay can't fail; a (theoretically impossible) failure
-    # changes nothing. Blame.replay folds Runner.apply_command/2 exactly as
-    # Runner.replay/2 does, rebuilding the blame alongside.
-    case Blame.replay(h.base, Enum.reverse(rest), h.base_blame) do
-      {:ok, editor, blame} -> {:ok, revert(h, editor, blame, rest, [command | h.redo]), command}
-      {:error, _reason} -> {:error, :nothing_to_undo}
-    end
+  def undo(%__MODULE__{} = h) do
+    with {:ok, h, [command]} <- undo_many(h, 1), do: {:ok, h, command}
   end
 
   @doc """
@@ -219,10 +224,7 @@ defmodule Geex.History do
   def redo(%__MODULE__{redo: []}), do: {:error, :nothing_to_redo}
 
   def redo(%__MODULE__{redo: [command | rest_redo]} = h) do
-    with {:ok, editor} <- Runner.apply_command(command, h.editor) do
-      blame = advance(h.blame, h.editor, editor, command)
-      {:ok, revert(h, editor, blame, [command | h.commands], rest_redo), command}
-    end
+    with {:ok, h} <- apply_all(h, [command]), do: {:ok, moved(h, rest_redo, 1), command}
   end
 
   @doc """
@@ -260,15 +262,17 @@ defmodule Geex.History do
   :nothing_to_undo}` when fewer than `k` (or none) are applied.
   """
   @spec undo_many(t(), pos_integer()) :: {:ok, t(), [struct()]} | {:error, :nothing_to_undo}
-  def undo_many(%__MODULE__{commands: commands} = h, k)
-      when is_integer(k) and k > 0 and length(commands) >= k do
-    {taken, rest} = Enum.split(commands, k)
+  def undo_many(%__MODULE__{count: count} = h, k) when is_integer(k) and k > 0 and k <= count do
+    left = count - k
+    {taken, rest} = Enum.split(h.commands, k)
 
-    case Blame.replay(h.base, Enum.reverse(rest), h.base_blame) do
+    case state_after(h, left) do
       {:ok, editor, blame} ->
-        h = revert(h, editor, blame, rest, Enum.reverse(taken) ++ h.redo)
-        {:ok, %{h | seq: h.seq - 1 + k}, taken}
+        kept = Enum.drop_while(h.kept, fn {at, _, _} -> at > left end)
+        h = %{h | editor: editor, blame: blame, commands: rest, count: left, kept: kept}
+        {:ok, moved(h, Enum.reverse(taken) ++ h.redo, k), taken}
 
+      # They all applied once, so a replay can't fail; if one ever did, nothing changes.
       {:error, _reason} ->
         {:error, :nothing_to_undo}
     end
@@ -288,18 +292,8 @@ defmodule Geex.History do
   def redo_step(%__MODULE__{redo: [first | _] = redo} = h) do
     {taken, rest_redo} = take_step(redo, step_of(first))
 
-    applied =
-      Enum.reduce_while(taken, {:ok, h.editor, h.blame}, fn command, {:ok, editor, blame} ->
-        case Runner.apply_command(command, editor) do
-          {:ok, next} -> {:cont, {:ok, next, advance(blame, editor, next, command)}}
-          {:error, _reason} = error -> {:halt, error}
-        end
-      end)
-
-    with {:ok, editor, blame} <- applied do
-      h = revert(h, editor, blame, Enum.reverse(taken) ++ h.commands, rest_redo)
-      {:ok, %{h | seq: h.seq - 1 + length(taken)}, taken}
-    end
+    with {:ok, h} <- apply_all(h, taken),
+         do: {:ok, moved(h, rest_redo, length(taken)), taken}
   end
 
   # The run of `commands` at the top sharing `step`; a `nil` step is a run of one.
@@ -316,10 +310,10 @@ defmodule Geex.History do
   Relabel every command of reconcile `group` (and the lines they last wrote) with `actor`:
   an attestation took effect (ADR-0032). That includes the group's undone commands waiting on
   the redo stack, so a redo brings them back credited and the group never ends up half
-  attested (BUG-8, found by the history property, ADR-0044). And the group's lines in
-  `base_blame`, which a compacted ledger's checkpoint carries for commands it folded in, so the
-  blame an undo rebuilds from it keeps them credited (BUG-9). Replay is unaffected: `meta`
-  never feeds `run/2`.
+  attested (BUG-8, found by the history property, ADR-0044). And the group's lines in the blames
+  an undo starts from, so it keeps them credited: `base_blame`, which a compacted ledger's
+  checkpoint carries for commands it folded in (BUG-9), and each kept state's. Replay is
+  unaffected: `meta` never feeds `run/2`.
   """
   @spec attest(t(), pos_integer(), Meta.actor()) :: t()
   def attest(%__MODULE__{} = h, group, actor) do
@@ -332,7 +326,9 @@ defmodule Geex.History do
       | commands: Enum.map(h.commands, relabel),
         redo: Enum.map(h.redo, relabel),
         blame: Blame.relabel(h.blame, group, actor),
-        base_blame: Blame.relabel(h.base_blame, group, actor)
+        base_blame: Blame.relabel(h.base_blame, group, actor),
+        kept:
+          for({n, editor, blame} <- h.kept, do: {n, editor, Blame.relabel(blame, group, actor)})
     }
   end
 
@@ -425,34 +421,36 @@ defmodule Geex.History do
   defp in_group?(command, group),
     do: match?(%{reconcile: %{group: ^group}}, command.meta)
 
-  # An undo/redo: swap in the rebuilt editor and blame, set the command and redo stacks, bump
-  # the change clock (an undo is a forward step on it, though it lowers the command count), and
-  # recompute `dirty` against the synced baseline, since an undo can land exactly on it.
-  defp revert(h, editor, blame, commands, redo) do
-    %{
-      h
-      | editor: editor,
-        blame: blame,
-        commands: commands,
-        redo: redo,
-        dirty: differs?(editor, h.synced),
-        seq: h.seq + 1
-    }
+  # The commands applied in order, each recorded with the document and blame it left, and every
+  # 100th of those states kept. All of them land, or none do: the first error is returned.
+  defp apply_all(h, commands) do
+    Enum.reduce_while(commands, {:ok, h}, fn command, {:ok, h} ->
+      case Runner.apply_command(command, h.editor) do
+        {:ok, editor} -> {:cont, {:ok, applied(h, command, editor)}}
+        {:error, _reason} = error -> {:halt, error}
+      end
+    end)
   end
+
+  defp applied(h, command, editor) do
+    {before, later} = {EditorState.doc(h.editor), EditorState.doc(editor)}
+    blame = Blame.step(h.blame, before, later, Blame.writer(command))
+    count = h.count + 1
+    kept = if rem(count, @keep_every) == 0, do: [{count, editor, blame} | h.kept], else: h.kept
+    commands = [command | h.commands]
+    %{h | editor: editor, blame: blame, commands: commands, count: count, kept: kept}
+  end
+
+  # An undo or a redo of `k` commands, its document and commands in place: the redo stack, the
+  # change clock bumped for each (an undo is a forward step on it, though it lowers the command
+  # count), and `dirty` against the synced baseline again, since an undo can land exactly on it.
+  defp moved(h, redo, k),
+    do: %{h | redo: redo, dirty: differs?(h.editor, h.synced), seq: h.seq + k}
 
   # Whether the editor's text differs from `synced`. The sizes first, the editor's kept with it
   # (`Doc.bytes/1`, BUG-39): they differ for almost every keystroke, and only equal sizes join
   # the text to compare it.
   defp differs?(editor, synced) do
     Doc.bytes(EditorState.doc(editor)) != byte_size(synced) or EditorState.text(editor) != synced
-  end
-
-  defp advance(blame, before, after_editor, command) do
-    Blame.step(
-      blame,
-      EditorState.doc(before),
-      EditorState.doc(after_editor),
-      Blame.writer(command)
-    )
   end
 end

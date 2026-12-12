@@ -77,7 +77,7 @@ defmodule Geex.Ledger.Restore do
     run = if String.contains?(line, ~s("undo")), do: undo_run(lines, 0, nil), else: nil
 
     case run do
-      {k, last_end, rest} when k > 1 and k <= length(acc.history.commands) ->
+      {k, last_end, rest} when k > 1 and k <= acc.history.count ->
         {:ok, history, _taken} = History.undo_many(acc.history, k)
 
         acc = %{

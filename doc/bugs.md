@@ -44,13 +44,13 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
-## BUG-41 — One undo replays every edit the file has recorded, and the key loop waits for it
+## BUG-41 — One undo replays every edit the file has recorded, and the key loop waits for it  ✅ FIXED (2026-12-12)
 
-- **Status:** open, the fix decided
-  ([ADR-0058](adr/0058-the-document-in-pieces-undo-from-a-kept-state.md), roadmap item 26.7). Found
-  2026-12-11 measuring what a tree `Doc` would save. Pre-existing since undo was built: ADR-0031 §2
-  accepted the replay for v1 and named a stack of past states as the fix "if profiling ever shows
-  it bites".
+- **Status:** fixed 2026-12-12
+  ([ADR-0058](adr/0058-the-document-in-pieces-undo-from-a-kept-state.md), roadmap item 26.7;
+  verification in testing.md). Found 2026-12-11 measuring what a tree `Doc` would save.
+  Pre-existing since undo was built: ADR-0031 §2 accepted the replay for v1 and named a stack of
+  past states as the fix "if profiling ever shows it bites".
 - **Symptom:** `Alt+Z` gets slower the more has been typed into the file, in this session or an
   earlier one, and the larger the file is; the editor takes no key meanwhile. After 5,000 typed
   characters one undo takes 32 ms on a 20 KB file and 2.2 s on a 320 KB one. On a 900 KB file it
@@ -65,12 +65,13 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
   call's 5 s it catches the exit and changes nothing. `redo` applies one step and is quick.
 - **The same cost on opening:** `Buffer.init/1` replays the file's ledger: 5,000 edits take 0.15 s
   on a 20 KB file, 0.6 s on 100 KB, 2.1 s on 320 KB and 6.6 s on 900 KB.
-- **Half the fix is in** (2026-12-12): the document in pieces and the blame in runs, so a command
-  costs about the same on any file. After 5,000 edits on the 900 KB file, what the undo replays
-  went from 4.8 s to 0.1, and opening the file again from 4.0 s to 0.14. It still grows with the
-  edits recorded.
-- **Recommended fix:** the rest of ADR-0058: a state kept every 100 commands, so an undo replays at
-  most 99.
+- **Fix, in two parts:** the document in pieces and the blame in runs, so a command costs about the
+  same on any file; and the history keeps the document and blame after every 100th command
+  (`History.state_after/2`), so an undo replays at most 99, and a revert and a compaction with it.
+  After 5,000 edits one undo takes 2 ms on the 900 KB file, and the same after 20,000. It answers
+  the loop with the text, not a snapshot.
+- **Left:** opening the file still replays every command: 0.14 s for 5,000 edits on the 900 KB
+  file, where it took 4.0.
 - **Ruled out:** the ledger's decoding (25 ms of a 5,000-edit reopening).
 
 ---

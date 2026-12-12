@@ -249,24 +249,30 @@ defmodule Geex.Buffer do
 
   @doc """
   Undo the most recent step (ADR-0031): the newest command, or every command one group applied
-  with it (a fast-forward's hunks, a revert's; its 2026-11-12 amendment), onto the redo stack,
-  replaying `base + the remainder` to reconstruct the document — the §15c replay backbone
-  (ADR-0014), so the reverted state is exactly what produced it. Returns
-  `{:ok, snapshot, command}` (the snapshot of the reverted buffer, its `:step` the number of
-  commands undone, + the step's topmost **undone** command, so the view can place its cursor
-  where the change began), or `{:error, :nothing_to_undo}` when there is nothing to undo. Not itself a recorded edit; emits a byte-footprint change so overlays shift.
+  with it (a fast-forward's hunks, a revert's; its 2026-11-12 amendment), onto the redo stack. The
+  document is the one before it, replayed from the newest state the history keeps (ADR-0058 §4).
+  Returns `{:ok, snapshot, command}` (the snapshot of the reverted buffer, its `:step` the number
+  of commands undone, + the step's topmost **undone** command, so the view can place its cursor
+  where the change began), or `{:error, :nothing_to_undo}` when there is nothing to undo. Not
+  itself a recorded edit; emits a byte-footprint change so overlays shift. With `reply: :view`,
+  `view/2`'s map in place of the snapshot, as for `dispatch/3`.
   """
-  @spec undo(GenServer.server()) :: {:ok, map(), struct()} | {:error, :nothing_to_undo}
-  def undo(server), do: GenServer.call(server, :undo)
+  @spec undo(GenServer.server(), keyword()) ::
+          {:ok, map(), struct()} | {:error, :nothing_to_undo}
+  def undo(server, opts \\ []),
+    do: GenServer.call(server, {:undo, Keyword.get(opts, :reply, :snapshot)})
 
   @doc """
   Redo the most recently undone step (ADR-0031) — re-applies its commands to the current state
   and moves them from the redo stack back onto history. Returns `{:ok, snapshot, command}`
-  (`:step` the number redone, and the step's newest **redone** command, for cursor placement) or `{:error, :nothing_to_redo}`. The redo stack is cleared by
-  any fresh `dispatch/2`, so redo is only available on an unbroken run of undos.
+  (`:step` the number redone, and the step's newest **redone** command, for cursor placement) or
+  `{:error, :nothing_to_redo}`. The redo stack is cleared by any fresh `dispatch/2`, so redo is
+  only available on an unbroken run of undos. `reply: :view` as for `undo/2`.
   """
-  @spec redo(GenServer.server()) :: {:ok, map(), struct()} | {:error, :nothing_to_redo}
-  def redo(server), do: GenServer.call(server, :redo)
+  @spec redo(GenServer.server(), keyword()) ::
+          {:ok, map(), struct()} | {:error, :nothing_to_redo}
+  def redo(server, opts \\ []),
+    do: GenServer.call(server, {:redo, Keyword.get(opts, :reply, :snapshot)})
 
   @doc """
   Subscribe `pid` to this buffer's change stream. After every successful
@@ -521,11 +527,7 @@ defmodule Geex.Buffer do
   def handle_call({:dispatch, command, _seq, reply}, _from, state) do
     case History.dispatch(state.history, command) do
       {:ok, history} ->
-        new_state = applied(state, history, command)
-
-        {answer, new_state} =
-          if reply == :view, do: view_of(new_state, nil), else: snapshot_of(new_state)
-
+        {answer, new_state} = state |> applied(history, command) |> answer_of(reply)
         {:reply, {:ok, answer}, new_state}
 
       {:error, _reason} = error ->
@@ -544,11 +546,11 @@ defmodule Geex.Buffer do
     end
   end
 
-  def handle_call(:undo, _from, state),
-    do: history_op(state, :undo, History.undo_step(state.history))
+  def handle_call({:undo, reply}, _from, state),
+    do: history_op(state, :undo, History.undo_step(state.history), reply)
 
-  def handle_call(:redo, _from, state),
-    do: history_op(state, :redo, History.redo_step(state.history))
+  def handle_call({:redo, reply}, _from, state),
+    do: history_op(state, :redo, History.redo_step(state.history), reply)
 
   def handle_call({:revert, line, scope}, _from, state) do
     with {:ok, commands, info} <- Revert.plan(state.history, line, scope),
@@ -646,7 +648,7 @@ defmodule Geex.Buffer do
   def handle_call({:subscribe, pid}, _from, state) do
     ref = Process.monitor(pid)
     if state.opened_notice, do: send(pid, {:geex_buffer_notice, self(), state.opened_notice})
-    {:reply, {:ok, length(state.history.commands)}, put_in(state.subscribers[ref], pid)}
+    {:reply, {:ok, state.history.count}, put_in(state.subscribers[ref], pid)}
   end
 
   def handle_call({:snapshot, cursor}, _from, state) do
@@ -1145,8 +1147,8 @@ defmodule Geex.Buffer do
   # per command, so a ledger replays through the single-command `History.undo/1` and `redo/1`
   # unchanged. The reply carries the command the view places the cursor by: for an undo the
   # step's topmost (a group's hunks run bottom up, so an earlier line's coordinates hold in the
-  # text it left), for a redo its newest; and the snapshot's `step` says how many moved.
-  defp history_op(state, entry, {:ok, history, commands}) do
+  # text it left), for a redo its newest; and its `step` says how many moved.
+  defp history_op(state, entry, {:ok, history, commands}, reply) do
     {before, state} = text_of(state)
 
     new_state =
@@ -1163,27 +1165,27 @@ defmodule Geex.Buffer do
     footprint = Footprint.between(before, after_text)
     notify_change(new_state, footprint)
 
-    {snapshot, new_state} = snapshot_of(new_state)
-    snapshot = Map.put(snapshot, :step, length(commands))
+    {answer, new_state} = answer_of(new_state, reply)
+    answer = Map.put(answer, :step, length(commands))
 
     # Where the text changed, in the text it left, for a command with no coordinates of its own
     # (the MCP `edit` tool's search/replace blocks): the view places the cursor by it (BUG-14).
     # Only then: it reads the text up to the change.
-    snapshot =
+    answer =
       if elem(edit_start(command), 0) == 1 do
         changed =
           {position_at(after_text, footprint.at),
            position_at(after_text, footprint.at + footprint.added)}
 
-        Map.put(snapshot, :changed, changed)
+        Map.put(answer, :changed, changed)
       else
-        snapshot
+        answer
       end
 
-    {:reply, {:ok, snapshot, command}, new_state}
+    {:reply, {:ok, answer, command}, new_state}
   end
 
-  defp history_op(state, _entry, {:error, _reason} = error), do: {:reply, error, state}
+  defp history_op(state, _entry, {:error, _reason} = error, _reply), do: {:reply, error, state}
 
   # A command's start, to pick a step's topmost; one with no coordinates sorts after any that
   # has them (BUG-14: an MCP `edit` raised here).
@@ -1382,16 +1384,19 @@ defmodule Geex.Buffer do
     %{state | ledger: ledger, ledger_timer: timer, opened_notice: nil}
   end
 
+  # What a call that changed the text answers with: the key loop's get the view.
+  defp answer_of(state, :view), do: view_of(state, nil)
+  defp answer_of(state, :snapshot), do: snapshot_of(state)
+
   # The snapshot (`snapshot/2`), and the state keeping the text it joined (`text_of/1`).
   defp snapshot_of(%{history: h} = state) do
     {text, state} = text_of(state)
-    commands = History.commands_oldest_first(h)
 
     snapshot = %{
       path: state.path,
       text: text,
       lines: EditorState.lines(h.editor),
-      version: length(commands),
+      version: h.count,
       # The monotonic change clock (ADR-0031): the reactor reads this (not `version`) so its
       # overlay ordering survives an undo, which lowers `version` but advances `seq`.
       seq: h.seq,
@@ -1399,7 +1404,7 @@ defmodule Geex.Buffer do
       synced: h.synced,
       # `nil`, or `%{sha256, at}`: the file on disk has changed since `synced` (ADR-0034).
       behind: state.behind,
-      history: commands,
+      history: History.commands_oldest_first(h),
       # One writer per line (`Geex.Blame.entries/1`): who last wrote it.
       blame: Blame.entries(h.blame)
     }

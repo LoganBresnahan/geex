@@ -37,6 +37,10 @@ decision record (`doc/adr/`) or the bug (`doc/bugs.md`) behind it. Install or up
   matched the saved one and to work out who wrote what. The text is now kept in pieces of a few
   dozen lines, and an edit changes the one it is in: a few milliseconds saved a key on a 900 KB
   file (BUG-39, ADR-0058).
+- **Undo is quick however much you have typed.** geex rebuilt the file from every edit it had
+  recorded, in this session and earlier ones, to take back the last, and took no key meanwhile:
+  after 5,000 edits an `Alt+Z` took over a second on a 320 KB file and over 4 on a 900 KB one. It
+  now takes about 2 milliseconds there, after 5,000 edits or 20,000 (BUG-41, ADR-0058).
 - **A file you have edited a lot opens quickly again.** geex replays a file's recorded edits as it
   opens it, and the bigger the file, the longer each one took: with 5,000 of them a 320 KB file
   took 1.4 seconds to open and a 900 KB one 4. Both now take about 0.1 (ADR-0058).

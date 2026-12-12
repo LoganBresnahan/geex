@@ -1,11 +1,12 @@
 defmodule Geex.SaveUndoPerfTest do
   # mod-verify's review of `save-undo`: a big trimming save was quadratic (one command per line),
   # and a reopen after undoing a big step replayed the document once per undone command. Each
-  # must now cost about one pass over the document. The bounds are generous: the old costs were
-  # seconds to tens of seconds.
-  use ExUnit.Case, async: false
+  # costs about one pass over the document, counted in the reductions of the buffer's process
+  # (ADR-0057). Each bound has what it costs and what those two cost beside it, 2026-12-12; since
+  # ADR-0058 the second takes under a second, which the clock bounds here before let through.
+  use ExUnit.Case, async: true
 
-  alias Geex.{Buffer, Reconcile}
+  alias Geex.{Buffer, Cost, Reconcile}
 
   setup do
     dir = Path.join(System.tmp_dir!(), "geex_save_undo_perf_#{Geex.Fixtures.uniq()}")
@@ -22,9 +23,17 @@ defmodule Geex.SaveUndoPerfTest do
 
   defp close(buf), do: GenServer.stop(buf, :shutdown)
 
-  defp ms(fun) do
-    {us, result} = :timer.tc(fun)
-    {div(us, 1000), result}
+  # The work `fun` gives the buffer.
+  defp work(buf, fun) do
+    {_mine, [work], result} = Cost.reductions(fun, [buf])
+    {work, result}
+  end
+
+  # The work of a buffer just opened: all it has done is open and give its text.
+  defp opened(buf) do
+    text = Buffer.get_text(buf)
+    {:reductions, work} = Process.info(buf, :reductions)
+    {work, text}
   end
 
   test "a trimming save of 20,000 lines, every one trailing, is one pass; so is its reopen",
@@ -33,19 +42,22 @@ defmodule Geex.SaveUndoPerfTest do
     File.write!(ctx.doc, text)
     buf = open(ctx)
 
-    {took, {:ok, _}} =
-      ms(fn -> Buffer.save(buf, trim_trailing_whitespace: true, final_newline: true) end)
+    {work, {:ok, _}} =
+      work(buf, fn -> Buffer.save(buf, trim_trailing_whitespace: true, final_newline: true) end)
 
-    assert took < 1000, "the save took #{took} ms"
+    # 2.3 million; a command per line, 240.
+    assert work < 15_000_000, "the save cost #{work} reductions"
     assert File.read!(ctx.doc) == Enum.map_join(1..20_000, &"line #{&1}\n")
 
-    {took, {:ok, %{step: 1}, _}} = ms(fn -> Buffer.undo(buf) end)
-    assert took < 1000, "the undo took #{took} ms"
+    # 51,000; a command per line, 4.3 million.
+    {work, {:ok, %{step: 1}, _}} = work(buf, fn -> Buffer.undo(buf) end)
+    assert work < 500_000, "the undo cost #{work} reductions"
     close(buf)
 
-    {took, buf} = ms(fn -> open(ctx) end)
-    assert took < 2000, "the reopen took #{took} ms"
-    assert Buffer.get_text(buf) == text
+    # 1.9 million; a command per line, 72.
+    buf = open(ctx)
+    assert {work, ^text} = opened(buf)
+    assert work < 12_000_000, "the reopen cost #{work} reductions"
     close(buf)
   end
 
@@ -66,8 +78,10 @@ defmodule Geex.SaveUndoPerfTest do
     {:ok, %{step: 1000}, _} = Buffer.undo(buf)
     close(buf)
 
-    {took, buf} = ms(fn -> open(ctx) end)
-    assert took < 3000, "the reopen took #{took} ms"
+    # 1.4 million; a replay for each command undone, 74.
+    buf = open(ctx)
+    {work, _text} = opened(buf)
+    assert work < 10_000_000, "the reopen cost #{work} reductions"
     assert {:ok, %{step: 1000}, _} = Buffer.redo(buf)
     close(buf)
   end
