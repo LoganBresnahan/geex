@@ -323,6 +323,15 @@ defmodule Geex.Buffer do
   @spec get_text(GenServer.server()) :: String.t()
   def get_text(server), do: GenServer.call(server, :get_text)
 
+  @doc """
+  The text and the change clock it is at (`seq`, ADR-0031), read together: what a highlight pass
+  needs (`Geex.Highlight.Reactor`). Unlike `snapshot/1` it copies no lines, blame or history,
+  which grow with the file and the session: on a 900 KB file a snapshot is about 230,000 words to
+  copy, this 11 (BUG-35).
+  """
+  @spec seq_text(GenServer.server()) :: {non_neg_integer(), String.t()}
+  def seq_text(server), do: GenServer.call(server, :seq_text)
+
   @doc "The recorded command history, oldest first (each carrying its `meta`)."
   @spec history(GenServer.server()) :: [struct()]
   def history(server), do: GenServer.call(server, :history)
@@ -626,6 +635,9 @@ defmodule Geex.Buffer do
   end
 
   def handle_call(:get_text, _from, state), do: {:reply, History.text(state.history), state}
+
+  def handle_call(:seq_text, _from, %{history: h} = state),
+    do: {:reply, {h.seq, History.text(h)}, state}
 
   def handle_call(:history, _from, state),
     do: {:reply, History.commands_oldest_first(state.history), state}

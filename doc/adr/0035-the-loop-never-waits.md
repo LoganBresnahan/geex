@@ -464,3 +464,59 @@ that grows with the file, against the rule: the reactor shifts every span (`Span
 the frame's `render/3` sorts a new index for the shifted overlay (`SpanIndex.build/1`), about 4
 million reductions on that file; the buffer's insert costs about half a reduction per byte of the
 file. Filed as BUG-35; the guard's typing bound is a ratchet until it is fixed.
+
+## Amendment (2026-12-11, later): a typed character costs the screen (BUG-35)
+
+**The overlay keeps the edits, and a frame applies them to what it shows.** What a frame paints
+is `Geex.Highlight.Optimistic`: the last highlight pass, indexed in the pass's own process
+(`SpanIndex.build/1`, the one sort), and the edits made since it, each a byte footprint with its
+version. An edit is kept, not applied. `Reactor.render/3` looks the window up in the pass's
+index, widened by the bytes the edits added (no span moved right by more than that), the bytes
+they removed (nor left), and the longest span. It shifts only the spans found, through each edit
+in turn (`Span.shift/2`: `shift_all/2`'s rules for one span), and keeps those over the window.
+That is what shifting every span across each edit gave. A property checks it against
+`shift_all/2` and a fresh index (`test/geex/highlight/optimistic_test.exs`), 10,000 runs deep.
+
+**A pass that lands rebases the overlay.** The overlay takes the new pass's spans and keeps only
+the edits made after the text that pass highlighted (`Optimistic.landed/4`). Versions are the
+buffer's `seq`, so [ADR-0031](0031-undo-redo-history-operations.md)'s "newer is higher" holds as
+it did for `keep_optimistic`, which this replaces. Before, an overlay with an edit newer than the
+landed pass kept its old base until a pass caught up with the typing, so a comment typed while
+passes ran stayed uncoloured until the typing paused. Now each pass's colours show when it lands,
+shifted across the edits made since.
+
+**Bounded.** Each edit kept costs a frame the screen's spans once more: on the 900 KB Elixir file
+about 4,400 reductions an edit, against a look-up's 1,700. A pass over that file takes about half
+a second, so typing leaves a few edits outstanding. Past 32, each further edit applies the oldest
+to every span (the cost before the fix, less its sort, since a shift keeps the order), and a pass
+older than that base is dropped, the overlay being newer. An `:unknown` footprint (the
+multi-block `edit` tool) is kept, moves nothing, and leaves the version where the edits before it
+put it, as before.
+
+**A pass reads the text, not a snapshot.** The reactor took a full `Buffer.snapshot/1` to start
+each pass: every line, the blame and the history, about 230,000 words copied out of the buffer on
+that file, 3 ms against 1.2 ms for the text. It reads `Buffer.seq_text/1` now, the text and its
+`seq` together.
+
+**Measured** on that file, a 120 × 40 screen, the least of five runs: a typed character's frame
+waited for 3.9 million reductions in the highlighter, and now about 14,000 with one edit
+outstanding (on the 444 KB TypeScript file, 2.5 million and now 5,300). On the clock, the median of
+21 with the machine idle: a typed character's frame took 103 ms once the highlighter had caught
+up and 122 ms typing on, against a repaint's 49 ms; now 57 ms and 81 ms, against 46 ms. Typing
+on, a pass over the whole file runs beside every frame, in its own process.
+
+**The guard's typing bound is split** (`frame_cost_test.exs`): the highlighter's work under 60,000
+reductions on both files; the words the messages it receives for the character copy into it under
+1,000 (52 now; a copy is work no reduction counts, so it is counted by what the highlighter
+receives, as [ADR-0057](0057-time-count-work-not-the-clock.md)'s 2026-12-11 amendment says of work
+the count misses); and the buffer's work under 0.8 million and 0.4 million, a ratchet (BUG-39).
+Every edit shifting every span fails it with 2.0 million reductions, an index built per frame with
+2.5 million, and the full snapshot with 229,372 words.
+
+**Left, and filed.** The buffer's insert walks its list of lines four times, about 305,000
+reductions on that file (BUG-39). Each frame's `Session.snapshot/0` copies the whole snapshot out of
+the buffer and again out of the Session, 5.2 ms a frame on that file, where the text alone takes
+1 ms (BUG-38).
+
+**See** `lib/geex/highlight/optimistic.ex`, `test/geex/highlight/optimistic_test.exs`,
+`test/geex/loop/frame_cost_test.exs`, [bugs.md](../bugs.md) BUG-35, BUG-38 and BUG-39.

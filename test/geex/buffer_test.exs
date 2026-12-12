@@ -98,6 +98,17 @@ defmodule Geex.BufferTest do
     assert [%Insert{}] = Buffer.history(buf)
   end
 
+  test "seq_text/1 is the snapshot's text and seq, read together; the seq advances on an undo",
+       %{buf: buf} do
+    {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "data"))
+    snap = Buffer.snapshot(buf)
+    assert Buffer.seq_text(buf) == {snap.seq, "data"}
+
+    {:ok, _, _} = Buffer.undo(buf)
+    assert {seq, ""} = Buffer.seq_text(buf)
+    assert seq > snap.seq
+  end
+
   test "a Replace command edits a multi-line range through the dispatcher", %{buf: buf} do
     {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "one\ntwo\nthree"))
     {:ok, snap} = Buffer.dispatch(buf, replace(0, 1, 2, 2, "X\nY"))

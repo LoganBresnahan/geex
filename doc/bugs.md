@@ -7,6 +7,53 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
+## BUG-39 — An insert costs the buffer work that grows with the file's lines
+
+- **Status:** open. Found 2026-12-11 tracing BUG-35's buffer half. Pre-existing: the buffer's
+  text is a list of lines (`Geex.Buffer.Doc`), and an insert walks it.
+- **Symptom:** a key on a big file takes longer the more lines the file has, before its frame
+  starts. On `frame_cost_test.exs`'s 900 KB Elixir file (23,451 lines) a typed character costs the
+  buffer about 350,000 reductions, and the key alone, without its frame, takes 13–16 ms (the
+  median of 21, the machine idle).
+- **Cause (verified: each piece's reductions counted on that file, a one-character insert
+  mid-file):** dispatching the insert costs the buffer about 305,000 reductions, in four walks of
+  the list: `Footprint.of/2`'s `Doc.byte_offset/2` sums the sizes of the lines before the edit
+  (71,848); `Doc.insert` splits the list there and rebuilds it (82,133); `History.differs?/2` sums
+  every line's size to compare with the saved text (70,363); and `Blame.step/4` compares the lines
+  before and after (38,237). The rest of a typed character's buffer work is its frame's snapshot
+  (BUG-38) and the text a highlight pass reads (`Doc.text/1`, 38,234).
+- **Recommended fix:** a `Doc` that keeps its lines in a tree holding each part's byte size and
+  line count, so an offset, an insert and the size each walk one path. `Doc` is the pure core
+  every command runs on, so that needs an ADR. Smaller steps first: keep the byte size with the
+  `Doc`, so `differs?` compares sizes without a walk, and take the footprint's offset from the walk
+  the insert makes anyway. `frame_cost_test.exs`'s buffer bound (0.8 million on that file) is a
+  ratchet until then.
+- **Ruled out:** the highlighter (BUG-35, fixed: its part of a key is about 14,000 reductions).
+
+---
+
+## BUG-38 — Each frame copies the buffer's whole snapshot, twice
+
+- **Status:** open. Found 2026-12-11 measuring BUG-35's fix. Pre-existing.
+- **Symptom:** nothing on screen by itself; on a big file each frame spends time copying what it
+  doesn't draw. On `frame_cost_test.exs`'s 900 KB Elixir file a repaint takes 46–52 ms, and
+  `Session.snapshot/0`, which every frame calls, takes 5.2 ms of it, where the text alone takes
+  1 ms (medians of 21, the machine idle).
+- **Cause (verified):** the frame calls `Session.snapshot/0`, a call into the Session, which calls
+  `Buffer.snapshot/1`. A snapshot holds every line (181,909 words on that file), the blame (46,907)
+  and the command history, 229,642 words in all, copied from the buffer to the Session and again
+  from the Session to the loop. A copy is work no reduction counts, so `frame_cost_test.exs`
+  doesn't see it: a repaint counts about 41,000 reductions in the buffer, most of them joining the
+  text. A repaint's calls to the buffer, traced: `:snapshot`, `:status`, `:status`.
+- **Recommended fix:** a frame takes from the buffer what it draws: the text, and the rows' lines
+  and blame on screen; the history only when a pane that shows it is open. Then
+  `frame_cost_test.exs` counts the words a frame receives, as it does the highlighter's since
+  BUG-35's fix.
+- **Ruled out:** the highlighter, which took a full snapshot for each pass until BUG-35's fix and
+  now reads `Buffer.seq_text/1`.
+
+---
+
 ## BUG-37 — The HTTP listener's libraries had published security advisories, and CI only printed them  ✅ FIXED (2026-12-11)
 
 - **Status:** fixed 2026-12-11, the day it was found (verification in testing.md), when `mix
@@ -59,10 +106,12 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
-## BUG-35 — A typed character's frame waits on work that grows with the file
+## BUG-35 — A typed character's frame waits on work that grows with the file  ✅ FIXED (2026-12-11)
 
-- **Status:** open. Found 2026-12-11 measuring BUG-32. Pre-existing: the cost is ADR-0022's
-  shifted overlay and ADR-0035's index, which grow with the file's spans.
+- **Status:** fixed 2026-12-11, the day it was found (ADR-0035's second 2026-12-11 amendment;
+  verification in testing.md). Found measuring BUG-32. Pre-existing: the cost was ADR-0022's
+  shifted overlay and ADR-0035's index, which grow with the file's spans. The buffer's half is
+  BUG-39.
 - **Symptom:** on a big highlighted file each typed character's frame takes longer than a repaint
   or a Down, more the bigger the file: on `frame_cost_test.exs`'s 943 KB Elixir file (185,040
   spans), 68–100 ms against 25–44 ms; on its 444 KB TypeScript file (108,007 spans), 48–68 ms
@@ -75,10 +124,16 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
   the Elixir file (the index build alone 2.67 million), about 2.5 million on the TypeScript file,
   where a repaint's look-up costs 1–2 thousand. The buffer's insert also grows with the file:
   about 450,000 reductions on the 943 KB file and 186,000 on the 444 KB one (cause not traced).
-- **Recommended fix:** don't rebuild the index for an edit: an insert or a delete keeps the
-  spans' order, so the index can be shifted with the overlay in one pass, or better, the edit kept
-  as an offset applied at look-up time, so a key costs a look-up. Trace the buffer's per-byte
-  cost. Then tighten `frame_cost_test.exs`'s typing bound to what a repaint costs.
+- **Fix:** the edit is kept and applied at look-up time (`Geex.Highlight.Optimistic`). The
+  overlay a frame paints is the last pass, indexed once in the pass's own process, and the edits
+  made since it. A frame looks its window up in the pass's index, widened by the bytes the edits
+  added and removed, and shifts only the spans found. A pass that lands rebases the overlay,
+  keeping the edits made after its text; past 32 edits the oldest is applied to every span. A pass
+  reads `Buffer.seq_text/1`, not a full snapshot. On `frame_cost_test.exs`'s 900 KB Elixir file, a
+  typed character now costs the highlighter about 14,000 reductions, and its frame takes 57 ms
+  once the highlighter has caught up, against a repaint's 46 ms (it took 103 ms). The test bounds
+  the highlighter's work, the words copied into it, and the buffer's work apart. The buffer's
+  per-byte cost, traced, is BUG-39.
 - **Ruled out:** the loop's own work (about the same for a repaint, a Down and a typed character:
   1.1–1.2 million reductions); the renderer (it runs after the frame, not inside it).
 

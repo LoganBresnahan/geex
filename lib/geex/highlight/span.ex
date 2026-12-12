@@ -56,6 +56,27 @@ defmodule Geex.Highlight.Span do
     end)
   end
 
+  @doc """
+  `span` shifted across one `footprint` as `shift_all/2` shifts each, or `nil` when the edit
+  deleted it. A frame shifts only the spans it shows this way, through each edit since the last
+  pass (`Geex.Highlight.Optimistic`, BUG-35).
+
+      iex> alias Geex.Highlight.Span
+      iex> span = %Span{start_byte: 4, end_byte: 9, capture: "x"}
+      iex> Span.shift(span, %{at: 0, removed: 0, added: 2})
+      %Span{start_byte: 6, end_byte: 11, capture: "x"}
+      iex> Span.shift(span, %{at: 2, removed: 8, added: 0})
+      nil
+  """
+  @spec shift(t(), Geex.Edit.Footprint.t()) :: t() | nil
+  def shift(%__MODULE__{start_byte: s, end_byte: e} = span, %{at: at, removed: r, added: added}) do
+    removed_end = at + r
+    delta = added - r
+    ns = shift_start(s, at, removed_end, delta)
+    ne = shift_end(e, at, removed_end, delta)
+    if ne > ns, do: %{span | start_byte: ns, end_byte: ne}
+  end
+
   # A START byte exactly at `at` slides right with the inserted bytes (strict `<`).
   defp shift_start(p, at, _removed_end, _delta) when p < at, do: p
   defp shift_start(p, _at, removed_end, delta) when p >= removed_end, do: p + delta

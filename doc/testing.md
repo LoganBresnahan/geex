@@ -8391,3 +8391,70 @@ real run (the next push).
 - macOS, whose watch is still the library's;
 - a reader KILLed alone in the real app (probed only);
 - FreeBSD, for which geex ships no build.
+
+### 2026-12-11 — BUG-35: a typed character costs the screen; the highlighter keeps the edits since its last pass (ADR-0035)
+
+- **Measured first** (a probe on `frame_cost_test.exs`'s 900 KB Elixir file: 176,138 spans, 23,451
+  lines; each process's reductions, the least of five runs): a typed character's frame waited for
+  3,916,785 reductions in the highlighter (`Span.shift_all/2` 1,409,112, `SpanIndex.build/1`
+  2,468,890) and 392,857 in the buffer. A pass gives its spans in start order (checked on that
+  file); 30,397 of them overlap the next.
+- **The laws:** two properties in `optimistic_test.exs`. A window of the overlay is the window of
+  every span shifted across every edit and indexed again; a pass that lands shows its spans
+  shifted across only the edits after its text. Up to 40 edits a case, past the 32 kept, with
+  `:unknown`s among them. 100 runs each in the suite, and 10,000 in a deep run
+  (`GEEX_PROPERTY_RUNS=10000`), green.
+- **Mutations**, each put back and checked identical with `cmp`:
+  - in `Optimistic`, nine: the window not widened by the bytes added (M1) or removed (M2), the
+    ranges' window not widened (M3), a landing pass keeping every edit (M4) or its own (M5), the
+    cap leaving the base version (M6), the edits applied newest first (M7), the version always the
+    pass's (M8), the cap never applying (M9). Each fails a test; M9 only the example test, since it
+    is a cost bound the laws can't see;
+  - in the reactor, three: a landing pass dropping the outstanding edits (R1), the old design's
+    newer overlay keeping its stale base (R2), a buffer change not kept (R3). Each fails;
+  - against the frame guard, three: a full snapshot per pass (229,372 words copied into the
+    highlighter on the Elixir file and 120,573 on the TypeScript one, against a bound of 1,000),
+    every edit shifting every span (1,973,414 and 1,221,153 reductions, against 60,000), an index
+    built per frame (2,533,527 and 1,538,973). Each fails both files.
+- **After:** a typed character costs the highlighter about 14,000 reductions on the Elixir file
+  with one edit since the last pass, and about 4,400 more for each further edit (TypeScript:
+  5,300, and 2,400). The messages it receives for the character copy 52 words into it. A
+  pass over the Elixir file takes 527 ms.
+- **On the clock**, on the Elixir file with a 120 × 40 screen, the medians of 21 with the machine
+  idle. The committed code was measured by stashing the four library files and putting them back
+  (checked identical with `cmp`):
+  - before the fix: a repaint 49 ms, a typed character's frame 122 ms typing on and 103 ms once
+    the highlighter had caught up, the key alone 18 ms;
+  - after it: a repaint 46–52 ms and a typed character 78–84 ms typing on (three runs); 51–57 ms
+    caught up and the key alone 14–16 ms (two). With no highlighter: a repaint 34–38 ms, a typed
+    character 45–48 ms.
+  - `Buffer.snapshot/1` takes 2.4–3.2 ms against 0.9–1.4 ms for `Buffer.seq_text/1`, and
+    `Session.snapshot/0`, which every frame calls, 5.2 ms.
+- **Found on the way, filed:** BUG-38 (each frame copies the buffer's whole snapshot through the
+  Session: 229,642 words, of which every line is 181,909 and the blame 46,907; a repaint's calls to
+  the buffer, traced: `:snapshot`, `:status`, `:status`) and BUG-39 (an insert's four walks of the
+  buffer's list of lines: `Doc.byte_offset/2` 71,848 reductions, `Doc.insert` 82,133,
+  `History.differs?/2` 70,363, `Blame.step/4` 38,237).
+- **Live** (`/dogfood`, the TUI through tmux on a scratch git repo holding the same 900 KB file,
+  scratch XDG_STATE_HOME and XDG_RUNTIME_DIR, the installed Elixir grammar and Birds of Paradise,
+  colours read from `capture-pane -e`):
+  - line 12077 (`top = if held?, do: top, else: scroll_for(…)`): 0.15 s after typing `abc_` before
+    `top`, the four new characters were uncoloured and every token after them kept its colour at
+    its new place. 2.5 s later, `abc_top` was one variable;
+  - on a new last line, `# again` and then a `z` every 120 ms for 3.6 s: at 128 ms nothing was
+    coloured. From 643 ms on, the comment colour (`#6b4e32`) covered a prefix that grew with each
+    landed pass, about every 640 ms, while the typing went on; only the last 4 to 8 characters
+    were uncoloured at each look. 2 s after the typing stopped, all of it. Before the fix, the
+    comment stayed uncoloured until the typing paused;
+  - the log held only its two lifecycle lines. The first Ctrl-X named the unsaved file ("kept for
+    next time") and the second quit, leaving no VM and no discovery file.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 1966
+  tests + 70 properties + 232 doctests, 0 failures, three times (once before this entry, then twice
+  after it, the second with `--warnings-as-errors`).
+
+**Not checked:**
+- a pass outrun by more than 32 edits in the real app: key repeat on a file whose pass takes more
+  than about a second (the example test and the property cover the overlay's side);
+- the TypeScript file live (its ranges shift the same way; the guard and the reactor's tests
+  cover them);
+- macOS, and a loaded machine on the clock (the counts are the checks).

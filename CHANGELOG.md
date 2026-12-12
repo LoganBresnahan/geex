@@ -8,6 +8,13 @@ decision record (`doc/adr/`) or the bug (`doc/bugs.md`) behind it. Install or up
 
 ### Fixed
 
+- **Typing in a big highlighted file costs what the screen shows.** Each typed character used to
+  move every coloured span in the file and sort them all again before its frame could draw: on a
+  900 KB file a typed character's frame took twice a repaint's time. Now only the spans on screen
+  move, and once highlighting has caught up a typed character's frame takes about what a repaint
+  does. Colours also catch up while you keep typing: a comment typed while highlighting runs is
+  coloured as soon as a pass over it ends, where before it waited for the typing to pause (BUG-35,
+  ADR-0035).
 - **The listener's HTTP libraries are updated past their security advisories.** geex listens on
   127.0.0.1 for the captAInHook payload's attestations, and the versions it shipped had
   published advisories: a program on your machine could make geex spend a great deal of memory

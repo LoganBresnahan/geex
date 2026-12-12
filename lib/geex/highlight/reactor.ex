@@ -14,6 +14,10 @@ defmodule Geex.Highlight.Reactor do
   `highlights/1`, never written back through `Dispatch`, never in undo history
   (highlighting has no correctness contract; staleness is free).
 
+  What a frame paints is `Geex.Highlight.Optimistic`: the last pass, indexed in the pass's own
+  process, and the edits made since it, which a frame applies to the spans it shows (BUG-35). So
+  neither a keystroke nor a frame shifts or sorts every span, and a key costs the screen.
+
   Separate from `Geex.Buffer` for async-by-construction, **crash isolation** (a bad
   grammar kills the reactor, not the buffer — unsaved edits stay safe; it is a
   `:temporary` child and it monitors the buffer, so it follows the buffer's life),
@@ -28,7 +32,7 @@ defmodule Geex.Highlight.Reactor do
   require Logger
 
   alias Geex.Highlight
-  alias Geex.Highlight.{Ranges, Span, SpanIndex}
+  alias Geex.Highlight.{Optimistic, Ranges, Span, SpanIndex}
 
   @default_timeout_ms 5_000
 
@@ -70,22 +74,24 @@ defmodule Geex.Highlight.Reactor do
   def highlights(reactor), do: GenServer.call(reactor, :highlights)
 
   @doc """
-  The overlay to **paint** — the optimistically-shifted overlay if one is live (a recent
-  edit whose exact re-highlight hasn't landed yet), else the exact `highlights/1` result.
+  The overlay to **paint**, whole: the last exact pass with every edit made since it applied (a
+  recent edit whose exact re-highlight hasn't landed yet), else the exact `highlights/1` result.
   Every edit — forward, undo, or redo — carries a byte footprint and advances the buffer's
   monotonic `seq` ([ADR-0031](`e:doc/adr/0031-undo-redo-history-operations.md`)), so the
-  shifted overlay stays the freshest one and there is no special undo case. Use this from the
-  render loop; use `highlights/1`/`await/3` when the *exact* overlay is wanted.
+  shifted overlay stays the freshest one and there is no special undo case. It shifts every
+  span: the render loop asks for its window (`render/3`); use `highlights/1`/`await/3` when the
+  *exact* overlay is wanted.
   """
   @spec render(GenServer.server()) :: overlay() | nil
   def render(reactor), do: GenServer.call(reactor, :render)
 
   @doc """
   `render/1`'s overlay with only the spans and the ranges that overlap bytes `[from, to)`: what
-  a frame paints. The reactor indexes each overlay once (`Geex.Highlight.SpanIndex` for the
-  spans, `Geex.Highlight.Ranges.index/1` for the ranges, apart, so a long range never widens
-  the spans' look-up, ADR-0056 §3), so a frame gets the window by binary search, in this
-  process, and copies only that (ADR-0035).
+  a frame paints. Each pass is indexed once, in the pass's process (`Geex.Highlight.SpanIndex`
+  for the spans, `Geex.Highlight.Ranges.index/1` for the ranges, apart, so a long range never
+  widens the spans' look-up, ADR-0056 §3). A frame gets the window by binary search, in this
+  process, with only those spans shifted through the edits since the pass
+  (`Geex.Highlight.Optimistic`), and copies only that (ADR-0035, BUG-35).
   """
   @spec render(GenServer.server(), non_neg_integer(), non_neg_integer()) :: overlay() | nil
   def render(reactor, from, to), do: GenServer.call(reactor, {:render, from, to})
@@ -207,63 +213,40 @@ defmodule Geex.Highlight.Reactor do
       buffer_ref: buffer_ref,
       lang: lang,
       timeout_ms: timeout,
+      # The last exact pass: `%{version, spans: SpanIndex.t(), ranges}`, or nil before the first.
       result: nil,
-      # An optimistically byte-shifted overlay at a version newer than `result`,
-      # painted while the async re-highlight for that version is still in flight
-      # (so the edited line's tail stays colour-aligned and doesn't flicker). `nil`
-      # when `result` is current or the edit's footprint was `:unknown`.
-      optimistic: nil,
+      # What a frame paints (`Geex.Highlight.Optimistic`): that pass and the edits made since,
+      # applied to the spans a frame asks for, so the edited line's tail stays colour-aligned
+      # and doesn't flicker while the next pass runs. nil before the first pass.
+      shown: nil,
       subscribers: %{},
       in_flight: nil,
       # An initial pass over already-loaded content, before any edit.
       pending: true,
-      pass_counter: 0,
-      # The overlay `render/3` last indexed: `{which, version, {SpanIndex, Ranges index}}`,
-      # `which` being `:optimistic` or `:result` (each overlay is one per version of its kind).
-      index: nil
+      pass_counter: 0
     }
 
     {:ok, maybe_start(state)}
   end
 
   @impl true
-  def handle_call(:highlights, _from, state), do: {:reply, state.result, state}
+  def handle_call(:highlights, _from, state), do: {:reply, exact(state.result), state}
 
-  # The optimistically-shifted overlay if one is live (any edit — forward, undo, or redo — shifts
-  # it; ADR-0031 made undo/redo ordinary byte-footprint changes), else the exact result. The
-  # buffer's monotonic `seq` keeps "optimistic is the freshest" true even across an undo.
-  def handle_call(:render, _from, state), do: {:reply, state.optimistic || state.result, state}
+  # The last pass with every edit since applied (any edit — forward, undo, or redo — shifts it;
+  # ADR-0031 made undo/redo ordinary byte-footprint changes). The buffer's monotonic `seq` keeps
+  # the shifted overlay the freshest even across an undo.
+  def handle_call(:render, _from, %{shown: nil} = state), do: {:reply, nil, state}
+  def handle_call(:render, _from, state), do: {:reply, Optimistic.whole(state.shown), state}
 
-  def handle_call({:render, from, to}, _from, state) do
-    {which, overlay} =
-      if state.optimistic, do: {:optimistic, state.optimistic}, else: {:result, state.result}
+  def handle_call({:render, _from, _to}, _from_pid, %{shown: nil} = state),
+    do: {:reply, nil, state}
 
-    case overlay do
-      nil ->
-        {:reply, nil, state}
-
-      %{version: version, spans: spans, ranges: ranges} ->
-        index =
-          case state.index do
-            {^which, ^version, index} -> index
-            _ -> {SpanIndex.build(spans), Ranges.index(ranges)}
-          end
-
-        {spans_index, ranges_index} = index
-
-        window = %{
-          overlay
-          | spans: SpanIndex.window(spans_index, from, to),
-            ranges: Ranges.window(ranges_index, from, to)
-        }
-
-        {:reply, window, %{state | index: {which, version, index}}}
-    end
-  end
+  def handle_call({:render, from, to}, _from_pid, state),
+    do: {:reply, Optimistic.window(state.shown, from, to), state}
 
   def handle_call({:subscribe, pid}, _from, state) do
     ref = Process.monitor(pid)
-    {:reply, state.result, %{state | subscribers: Map.put(state.subscribers, ref, pid)}}
+    {:reply, exact(state.result), %{state | subscribers: Map.put(state.subscribers, ref, pid)}}
   end
 
   # Unregister in-process (we own the registration) before stopping, so the key
@@ -279,9 +262,12 @@ defmodule Geex.Highlight.Reactor do
   end
 
   @impl true
+  # Kept for the frames to apply, not applied to every span (BUG-35). Before the first pass lands
+  # there is no overlay to keep an edit against, as before the fix: an edit made while that pass
+  # ran shows when the pass it starts lands.
   def handle_info({:geex_buffer_change, buffer, version, footprint}, %{buffer: buffer} = state) do
-    {:noreply,
-     maybe_start(%{state | pending: true, optimistic: shift_overlay(state, version, footprint)})}
+    shown = state.shown && Optimistic.edit(state.shown, version, footprint)
+    {:noreply, maybe_start(%{state | pending: true, shown: shown})}
   end
 
   def handle_info({:pass_result, id, version, result}, %{in_flight: %{id: id, ref: ref}} = state) do
@@ -290,11 +276,16 @@ defmodule Geex.Highlight.Reactor do
     state =
       case result do
         {:ok, %{spans: spans, ranges: ranges}} ->
+          shown =
+            if state.shown,
+              do: Optimistic.landed(state.shown, version, spans, ranges),
+              else: Optimistic.new(version, spans, ranges)
+
           fresh = %{
             state
             | in_flight: nil,
               result: %{version: version, spans: spans, ranges: ranges},
-              optimistic: keep_optimistic(state.optimistic, version)
+              shown: shown
           }
 
           notify(fresh, version)
@@ -346,38 +337,9 @@ defmodule Geex.Highlight.Reactor do
     Enum.each(Map.values(subs), &send(&1, msg))
   end
 
-  # Byte-shift the freshest overlay we have (optimistic, else exact result) across the
-  # edit's `footprint`, tagging it with the new `version` (the buffer's monotonic `seq`) —
-  # the optimistic overlay the render loop paints until the exact re-highlight lands. Undo/redo
-  # ride this path too (ADR-0031): their footprint is the minimal splice between the pre- and
-  # post-revert text, so the overlay shifts in step rather than resetting.
-  #
-  # `:unknown` footprint (the multi-block `edit` tool) can't be byte-shifted, so we
-  # **keep** the prior overlay *at its own version* rather than dropping to `nil`:
-  # dropping would regress render to the (possibly much older) exact `result`,
-  # misaligning the whole buffer until the next pass; keeping it leaves the prefix
-  # before the unknown splice correctly aligned, with only that region stale.
-  defp shift_overlay(state, _version, :unknown), do: state.optimistic || state.result
-
-  defp shift_overlay(state, version, footprint) do
-    case state.optimistic || state.result do
-      %{spans: spans, ranges: ranges} ->
-        %{
-          version: version,
-          spans: Span.shift_all(spans, footprint),
-          ranges: Ranges.shift(ranges, footprint)
-        }
-
-      nil ->
-        nil
-    end
-  end
-
-  # After an exact pass completes for `version`, keep the optimistic overlay only if it
-  # is still *ahead* (more edits arrived while the pass ran); otherwise the exact result
-  # has caught up and supersedes it.
-  defp keep_optimistic(%{version: ov} = optimistic, version) when ov > version, do: optimistic
-  defp keep_optimistic(_optimistic, _version), do: nil
+  # The exact overlay as `highlights/1` gives it: the pass's spans as a list, in start order.
+  defp exact(nil), do: nil
+  defp exact(%{spans: spans} = result), do: %{result | spans: SpanIndex.to_list(spans)}
 
   # Remove every subscription held by `pid` and demonitor it — the explicit
   # counterpart to a subscriber's `:DOWN` cleanup (used on `unsubscribe/2`).
@@ -411,8 +373,13 @@ defmodule Geex.Highlight.Reactor do
 
         pid =
           spawn(fn ->
-            # The ranges are split off and merged here, off the reactor and the loop.
-            send(parent, {:pass_result, id, version, Highlight.overlay(text, lang, timeout)})
+            # The ranges are split off and merged here, and the spans indexed (a sort), off the
+            # reactor and the loop: no frame waits on either (BUG-35).
+            result =
+              with {:ok, %{spans: spans} = overlay} <- Highlight.overlay(text, lang, timeout),
+                   do: {:ok, %{overlay | spans: SpanIndex.build(spans)}}
+
+            send(parent, {:pass_result, id, version, result})
           end)
 
         ref = Process.monitor(pid)
@@ -428,11 +395,12 @@ defmodule Geex.Highlight.Reactor do
 
   # The reactor's "version" (the tag on every overlay and in-flight pass) is the buffer's
   # **monotonic `seq`**, NOT `length(history)`: it must keep increasing across an undo (which
-  # lowers `length(history)`) so `keep_optimistic`'s "newer = higher" ordering holds (ADR-0031).
+  # lowers `length(history)`) so `Optimistic`'s "newer = higher" ordering holds (ADR-0031).
   # For a forward-only history the two coincide, so existing version assertions are unaffected.
+  # The text and its `seq` alone: a pass starts on every keystroke, and a full snapshot copies
+  # every line, the blame and the history out of the buffer (BUG-35).
   defp safe_snapshot(buffer) do
-    snap = Geex.Buffer.snapshot(buffer)
-    {snap.seq, snap.text}
+    Geex.Buffer.seq_text(buffer)
   catch
     :exit, _ -> :down
   end

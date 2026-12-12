@@ -152,6 +152,36 @@ defmodule Geex.Highlight.ReactorTest do
     assert render.spans == Geex.Highlight.Span.shift_all(exact.spans, fp)
   end
 
+  test "a pass that lands under a newer edit shows its own colours, shifted across that edit", %{
+    buf: buf,
+    reactor: reactor
+  } do
+    {:ok, exact} = Reactor.await(reactor, 0)
+    refute "comment" in captures(exact)
+    Reactor.subscribe(reactor)
+
+    # Hold the reactor while a real edit (a comment, version 1) and a newer one (version 2, the
+    # buffer's change alone) arrive: the pass the first starts highlights version 1, and lands
+    # with version 2 not yet highlighted.
+    fp = %{at: 0, removed: 0, added: 2}
+    :ok = :sys.suspend(reactor)
+    {:ok, _} = Buffer.dispatch(buf, insert(1, 0, "  # note\n"))
+    send(reactor, {:geex_buffer_change, buf, 2, fp})
+    :ok = :sys.resume(reactor)
+
+    assert_receive {:geex_highlights, ^buf, 1}, 10_000
+    pass = Reactor.highlights(reactor)
+    render = Reactor.render(reactor)
+
+    # The pass's colours, the comment among them, where the newer edit moved them (BUG-35's fix
+    # rebases onto each pass; before it, the overlay kept shifting its old base, so the comment
+    # stayed uncoloured until a pass caught up with the typing).
+    assert pass.version == 1
+    assert render.version == 2
+    assert "comment" in captures(render)
+    assert render.spans == Geex.Highlight.Span.shift_all(pass.spans, fp)
+  end
+
   test "undo re-highlights through the normal path on the monotonic seq (ADR-0031)", %{
     buf: buf,
     reactor: reactor
@@ -331,7 +361,7 @@ defmodule Geex.Highlight.ReactorTest do
       assert window.ranges == []
       assert window.spans != []
 
-      %{index: {:result, 0, {{_spans, longest}, _ranges}}} = :sys.get_state(reactor)
+      %{shown: %Geex.Highlight.Optimistic{spans: {_spans, longest}}} = :sys.get_state(reactor)
       assert longest < e - s
 
       # A window inside the declaration gets the range; one over both gets both.
