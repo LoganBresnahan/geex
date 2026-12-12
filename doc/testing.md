@@ -9095,3 +9095,30 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
 - `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2047
   tests + 100 properties + 255 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
 - **Not tested:** the starved run to its end.
+
+### 2026-12-12 — A big outside rewrite taken in at once (BUG-51, ADR-0035's amendment)
+
+- **What it cost,** found by timing an undo alone: 10 s to diff 4,000 lines changed of 8,000, and 30
+  with every line changed; the undo itself 13 ms. The same diffs take 11 and 6 ms now.
+- **Against the old diff,** on every change of a file in two repositories' history: of 6,761 changes
+  of up to 200 lines each one has as many lines in its hunks as before, and 6,518 the very same
+  hunks (209 of the other 243 have fewer, two joined into one). The 244 bigger ones have 3% more
+  lines in all, and the slowest took 90 s before and 0.2 s now. Every one applied gives the new text.
+  In six repositories, none of 12,706 changes needed a gap split more than 3 times; 10 are allowed.
+- **Properties,** at 10,000 runs: as many lines match as in the shortest way, while that is short;
+  the lines of a run are the same, the runs go down both texts and none touch; a change is as far
+  down as it can be; a merge is what comparing every pair of hunks and putting them in one at a time
+  gives.
+- **Mutations:** 24 planted in a scratch copy, all caught in the end. Five got by at first, each a
+  case no test had: a second split, a change moved down by two lines, a block moved down past a
+  longer one, a big change between lines that all repeat, a repeated line taken for one that occurs
+  once. A sixth showed guards the search didn't need, now gone.
+- **Live** in tmux, a file rewritten on disk while open: 2,000 lines changed of 4,000 taken in with
+  `Alt+D` in 104 ms, was 6.3 s; undone in 40, redone in 67; `revert-call` asks in 55 ms and is made
+  in 77, where before it answered "couldn't find that change in the history" after 5 s. For 4,000 of
+  8,000: 201, 88, 127, 131 and 864 ms, the last of which is BUG-52. The scripted session's 56
+  screens are the same as before.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2057
+  tests + 104 properties + 257 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+- **Not tested:** a save while behind and a reopened file, live, on such a rewrite; they take the same
+  diff.

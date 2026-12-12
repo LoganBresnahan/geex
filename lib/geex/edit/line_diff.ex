@@ -7,14 +7,16 @@ defmodule Geex.Edit.LineDiff do
   into **one span per changed hunk**: undo then walks back hunk by hunk, and attribution
   and display can address the lines that actually changed.
 
-  Pure: `hunks/2` runs `List.myers_difference/2` over the two texts' lines (split on
-  `"\\n"`, the `Geex.Buffer.Doc` line model), and `spans/2` turns the hunks into
+  Pure: `hunks/2` is what `Geex.Edit.LineMatch` leaves unmatched of the two texts' lines (split on
+  `"\\n"`, the `Geex.Buffer.Doc` line model): as few lines as there can be for a change of up to
+  200, and about as few for a bigger one. `spans/2` turns the hunks into
   `{range, text}` pairs for `Geex.Buffer.Doc.replace/3` — **ordered bottom-up**, so each
   span is valid against the document as it stands after the spans before it (a later
   hunk never moves the lines above it). Columns are graphemes, like every `Doc` column.
   """
 
   alias Geex.Buffer.Doc
+  alias Geex.Edit.LineMatch
 
   @typedoc "A changed run: at old line `line`, `removed` old lines become the `added` lines."
   @type hunk :: %{line: non_neg_integer(), removed: non_neg_integer(), added: [String.t()]}
@@ -31,30 +33,27 @@ defmodule Geex.Edit.LineDiff do
       [%{line: 1, removed: 1, added: ["B"]}]
   """
   @spec hunks(String.t(), String.t()) :: [hunk()]
-  def hunks(old, new) when is_binary(old) and is_binary(new) do
-    old
-    |> String.split("\n")
-    |> List.myers_difference(String.split(new, "\n"))
-    |> collect(0, nil, [])
+  def hunks(old, new) when is_binary(old) and is_binary(new),
+    do: hunks_of(lines(old), lines(new))
+
+  # The gaps between the runs of lines that match.
+  defp hunks_of(old, new) do
+    {hunks, _, _} =
+      Enum.reduce(
+        LineMatch.runs(old, new) ++ [{tuple_size(old), tuple_size(new), 0}],
+        {[], 0, 0},
+        fn {o2, n2, count}, {hunks, o, n} ->
+          added = for i <- n..(n2 - 1)//1, do: elem(new, i)
+          hunk = %{line: o, removed: o2 - o, added: added}
+          hunks = if {o, n} == {o2, n2}, do: hunks, else: [hunk | hunks]
+          {hunks, o2 + count, n2 + count}
+        end
+      )
+
+    Enum.reverse(hunks)
   end
 
-  defp collect([], _at, cur, acc), do: Enum.reverse(flush(cur, acc))
-
-  defp collect([{:eq, lines} | rest], at, cur, acc),
-    do: collect(rest, at + length(lines), nil, flush(cur, acc))
-
-  defp collect([{:del, lines} | rest], at, cur, acc) do
-    cur = cur || %{line: at, removed: 0, added: []}
-    collect(rest, at + length(lines), %{cur | removed: cur.removed + length(lines)}, acc)
-  end
-
-  defp collect([{:ins, lines} | rest], at, cur, acc) do
-    cur = cur || %{line: at, removed: 0, added: []}
-    collect(rest, at, %{cur | added: cur.added ++ lines}, acc)
-  end
-
-  defp flush(nil, acc), do: acc
-  defp flush(hunk, acc), do: [hunk | acc]
+  defp lines(text), do: text |> String.split("\n") |> List.to_tuple()
 
   @doc """
   The `Doc.replace/3` spans that turn `old` into `new`, one per hunk, **bottom-up**.
@@ -65,8 +64,8 @@ defmodule Geex.Edit.LineDiff do
   """
   @spec spans(String.t(), String.t()) :: {:ok, [span()]} | :error
   def spans(old, new) when is_binary(old) and is_binary(new) do
-    old_lines = String.split(old, "\n")
-    spans = old |> hunks(new) |> Enum.reverse() |> Enum.map(&span(&1, old_lines))
+    old_lines = lines(old)
+    spans = old_lines |> hunks_of(lines(new)) |> Enum.reverse() |> Enum.map(&span(&1, old_lines))
 
     if apply_spans(old, spans) == {:ok, new}, do: {:ok, spans}, else: :error
   end
@@ -95,17 +94,17 @@ defmodule Geex.Edit.LineDiff do
   end
 
   defp span(%{line: a, removed: 0, added: added}, old_lines) do
-    if a < length(old_lines) do
+    if a < tuple_size(old_lines) do
       {{{a, 0}, {a, 0}}, Enum.join(added, "\n") <> "\n"}
     else
-      last = length(old_lines) - 1
+      last = tuple_size(old_lines) - 1
       eol = {last, width(old_lines, last)}
       {{eol, eol}, "\n" <> Enum.join(added, "\n")}
     end
   end
 
   defp span(%{line: a, removed: n, added: []}, old_lines) do
-    count = length(old_lines)
+    count = tuple_size(old_lines)
 
     cond do
       a + n < count ->
@@ -121,5 +120,5 @@ defmodule Geex.Edit.LineDiff do
     end
   end
 
-  defp width(lines, row), do: lines |> Enum.at(row) |> Geex.Text.length()
+  defp width(lines, row), do: lines |> elem(row) |> Geex.Text.length()
 end

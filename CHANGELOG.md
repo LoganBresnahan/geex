@@ -8,6 +8,10 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 
 ### Fixed
 
+- **A big rewrite from outside is taken in at once.** When a formatter, a script or an agent had
+  changed thousands of lines of a file you have open, `Alt+D`, a save, or opening the file again held
+  the editor for seconds: 6.3 for 2,000 lines changed of 4,000, and now 0.1. `revert-call` of such a
+  change said it couldn't find it, and now takes it back (BUG-51, ADR-0035).
 - **A quote typed on a very long line doesn't stall.** To know whether to close a quote for you, geex
   reads the line before it. Near the end of a 2 MB line of minified JSON that took 0.2 s for each
   quote typed, or 0.5 s with accented letters in the line, and now takes 17 ms, or 52 (BUG-50).

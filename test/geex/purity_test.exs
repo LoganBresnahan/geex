@@ -21,6 +21,7 @@ defmodule Geex.PurityTest do
     Geex.Width,
     Geex.Edit.Footprint,
     Geex.Edit.LineDiff,
+    Geex.Edit.LineMatch,
     Geex.Edit.Merge,
     Geex.Edit.Resolve,
     Geex.Edit.Shift,

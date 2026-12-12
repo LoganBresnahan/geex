@@ -3,8 +3,8 @@ defmodule Geex.Edit.LineDiffTest do
   use ExUnitProperties
   doctest Geex.Edit.LineDiff
 
+  alias Geex.{Cost, Gen}
   alias Geex.Edit.LineDiff
-  alias Geex.Gen
 
   # spans/2 must reproduce `new` exactly, and every span must be one hunk.
   defp roundtrip(old, new) do
@@ -83,6 +83,17 @@ defmodule Geex.Edit.LineDiffTest do
         assert {:ok, spans} = LineDiff.spans(old, new)
         assert LineDiff.apply_spans(old, spans) == {:ok, new}
       end
+    end
+
+    # BUG-51, in reductions: 2.4 million. The shortest way alone took 320, and finding each hunk's
+    # last line from the top takes 16 more.
+    test "4,000 hunks in 8,000 lines cost about their lines" do
+      lines = Enum.map(1..8_000, &"line #{&1}")
+      old = Enum.join(lines, "\n")
+      new = lines |> Enum.map_every(2, &(&1 <> "!")) |> Enum.join("\n")
+      {reductions, {:ok, spans}} = Cost.reductions(fn -> LineDiff.spans(old, new) end)
+      assert length(spans) == 4_000
+      assert reductions < 8_000_000, "#{reductions} reductions"
     end
   end
 end

@@ -52,12 +52,22 @@ defmodule Geex.Edit.Merge do
   def plan(base, ours, theirs) when is_binary(base) and is_binary(ours) and is_binary(theirs) do
     ours_hunks = LineDiff.hunks(base, ours)
     theirs_hunks = LineDiff.hunks(base, theirs)
-
-    {kept, replaced} =
-      Enum.split_with(ours_hunks, fn o -> not Enum.any?(theirs_hunks, &overlap?(o, &1)) end)
-
+    {replaced, kept} = split_by_overlap(ours_hunks, theirs_hunks)
     merged = base |> String.split("\n") |> apply_hunks(kept ++ theirs_hunks) |> Enum.join("\n")
-    %{merged: merged, ours: ours_hunks, conflicts: Enum.reject(replaced, &(&1 in theirs_hunks))}
+    %{merged: merged, ours: ours_hunks, conflicts: replaced -- theirs_hunks}
+  end
+
+  # The hunks of yours that overlap one of theirs, and the others. Both lists go down the file, so
+  # one of theirs that is above one of yours is above all that follow it too.
+  defp split_by_overlap(ours, theirs) do
+    {ours, _} =
+      Enum.map_reduce(ours, theirs, fn o, theirs ->
+        theirs = Enum.drop_while(theirs, &(&1.line + &1.removed < o.line))
+        near = Enum.take_while(theirs, &(&1.line <= o.line + o.removed))
+        {{o, Enum.any?(near, &overlap?(o, &1))}, theirs}
+      end)
+
+    {for({o, true} <- ours, do: o), for({o, false} <- ours, do: o)}
   end
 
   # Removed ranges are [line, line + removed); a pure insert (removed 0) sits at `line`.
@@ -71,16 +81,24 @@ defmodule Geex.Edit.Merge do
   end
 
   @doc """
-  Apply non-overlapping hunks (all in the coordinates of `lines`) bottom-up, so each splice
-  leaves the lines above it where the hunks below expect them. At one line, a replacement goes
-  before an insert, which then lands ahead of the replaced block.
+  Apply non-overlapping hunks (all in the coordinates of `lines`), in one pass over the lines. At
+  one line, what an insert adds lands ahead of what a replacement puts there.
+
+      iex> insert = %{line: 1, removed: 0, added: ["new"]}
+      iex> Geex.Edit.Merge.apply_hunks(["a", "b", "c"], [%{line: 1, removed: 1, added: ["B"]}, insert])
+      ["a", "new", "B", "c"]
   """
   @spec apply_hunks([String.t()], [LineDiff.hunk()]) :: [String.t()]
   def apply_hunks(lines, hunks) do
-    hunks
-    |> Enum.sort_by(&{&1.line, &1.removed}, :desc)
-    |> Enum.reduce(lines, fn %{line: at, removed: n, added: added}, acc ->
-      Enum.take(acc, at) ++ added ++ Enum.drop(acc, at + n)
-    end)
+    {done, rest, _at} =
+      hunks
+      |> Enum.sort_by(&{&1.line, &1.removed})
+      |> Enum.reduce({[], lines, 0}, fn %{line: line, removed: n, added: added},
+                                        {done, rest, at} ->
+        {kept, rest} = Enum.split(rest, line - at)
+        {[added, kept | done], Enum.drop(rest, n), line + n}
+      end)
+
+    Enum.concat(Enum.reverse([rest | done]))
   end
 end

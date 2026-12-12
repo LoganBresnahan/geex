@@ -3,8 +3,8 @@ defmodule Geex.Edit.MergeTest do
   use ExUnitProperties
   doctest Geex.Edit.Merge
 
-  alias Geex.Edit.Merge
-  alias Geex.Gen
+  alias Geex.Edit.{LineDiff, Merge}
+  alias Geex.{Cost, Gen}
 
   @base "1\n2\n3\n4\n5\n"
 
@@ -46,5 +46,52 @@ defmodule Geex.Edit.MergeTest do
       assert Merge.merge(base, other, base) == {other, 0}
       assert Merge.merge(base, base, other) == {other, 0}
     end
+  end
+
+  property "the plan: every pair of hunks compared, and the kept ones put in one at a time" do
+    check all(base <- Gen.text(), ours <- Gen.text(), theirs <- Gen.text()) do
+      {mine, disk} = {LineDiff.hunks(base, ours), LineDiff.hunks(base, theirs)}
+      {replaced, kept} = Enum.split_with(mine, fn o -> Enum.any?(disk, &overlap?(o, &1)) end)
+
+      merged =
+        (kept ++ disk)
+        |> Enum.sort_by(&{&1.line, &1.removed}, :desc)
+        |> Enum.reduce(String.split(base, "\n"), fn hunk, lines ->
+          {above, below} = Enum.split(lines, hunk.line)
+          above ++ hunk.added ++ Enum.drop(below, hunk.removed)
+        end)
+
+      assert Merge.plan(base, ours, theirs) == %{
+               merged: Enum.join(merged, "\n"),
+               ours: mine,
+               conflicts: Enum.reject(replaced, &(&1 in disk))
+             }
+    end
+  end
+
+  # As the moduledoc has it: both remove a line, both insert at one point, or one inserts strictly
+  # inside what the other removes.
+  defp overlap?(%{removed: 0} = a, %{removed: 0} = b), do: a.line == b.line
+  defp overlap?(%{removed: 0} = a, b), do: a.line > b.line and a.line < b.line + b.removed
+  defp overlap?(a, %{removed: 0} = b), do: overlap?(b, a)
+
+  defp overlap?(a, b),
+    do: max(a.line, b.line) < min(a.line + a.removed, b.line + b.removed)
+
+  # BUG-51, in reductions: 3 million, and 67 with each of yours compared with all of theirs.
+  test "thousands of hunks on both sides cost about their lines" do
+    changed = fn at, mark ->
+      Enum.map_join(
+        1..8_000,
+        "\n",
+        &if(rem(&1, 2) == at, do: "line #{&1}#{mark}", else: "line #{&1}")
+      )
+    end
+
+    {base, ours, theirs} = {changed.(2, ""), changed.(0, "!"), changed.(1, "?")}
+    {reductions, plan} = Cost.reductions(fn -> Merge.plan(base, ours, theirs) end)
+    assert %{conflicts: [], ours: ours} = plan
+    assert length(ours) == 4_000
+    assert reductions < 12_000_000, "#{reductions} reductions"
   end
 end

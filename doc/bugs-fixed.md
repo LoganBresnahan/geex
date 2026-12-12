@@ -8,6 +8,28 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-51 — Taking in a big outside rewrite stalls the editor, and taking it back fails  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 (verification in testing.md). Found timing an undo that had run out of
+  its 5 s on a starved machine. In every release: it came with the line diff of
+  [ADR-0032](adr/0032-agents-edit-natively-geex-keeps-the-ledger.md)'s step a.
+- **Symptom:** a formatter, a script or an agent changes thousands of lines of a file open in geex.
+  `Alt+D` then holds the editor 6.3 s for 2,000 lines changed of 4,000, and more than 10 for 4,000 of
+  8,000. A save of such a file and opening one that changed while geex was closed wait as long.
+  `revert-call` of the change says "couldn't find that change in the history" after 5 s.
+- **Cause (verified):** the diff was `List.myers_difference/2`, the shortest way from one text to the
+  other, whose time grows with the square of the lines that differ: 0.1 s for 500 lines, 10 for
+  4,000, 30 for 8,000. A revert makes several, and the editor waits 5 s for it. Less of it: each
+  hunk's place was counted from the top of the file, each of your changes was compared with every
+  one of theirs, and the merged file was put together again for each.
+- **Fix:** `Geex.Edit.LineMatch`: still the shortest way for a change of up to 200 lines; for a bigger
+  one the lines that occur once on each side are matched first, and then what is between them
+  ([ADR-0035](adr/0035-the-loop-never-waits.md)'s amendment). The rest is one pass. `Alt+D` takes 0.1
+  s for those 2,000 lines and 0.2 for 4,000, and a revert of either works. A real change in another
+  repository's history, 90 s before, takes 0.2.
+
+---
+
 ## BUG-50 — A quote typed at the end of a long line full of strings stalls the editor  ✅ FIXED (2026-12-12)
 
 - **Status:** fixed 2026-12-12 (verification in testing.md). Found moving the tests' last cost checks

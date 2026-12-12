@@ -275,10 +275,6 @@ defmodule Geex.Reconcile do
       {:error, {:buffer_down, reason}}
   end
 
-  # A whole-buffer replace: the range spans the entire current buffer, the text is the
-  # full disk content. Coarse but always state-equivalent — the lossy diff→command step
-  # ADR-0017 flags, isolated here so a finer line-level diff (the ADR-0020 myers work)
-  # can replace it without touching the watcher or the echo-suppression.
   @doc """
   The commands that record an out-of-band disk change: one `:external` `replace` per changed
   hunk taking `buffer_text` to `target` (bottom-up, so each stays valid after the ones before

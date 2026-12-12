@@ -367,7 +367,8 @@ docs (§8), and a review checked the whole design against the code before any of
   rows are of the text the map starts from; a removed line's anchor goes to the nearest earlier
   kept line. Each tab also keeps `rows_w`, the width of the rows its scroll indexes, and draws
   those until its own width's arrive, so a resize or a split's drag keeps the place too (the
-  slice-4 review).
+  slice-4 review). (2026-12-12: the matching is `Geex.Edit.LineMatch` now, which every diff of lines
+  uses: [ADR-0035](0035-the-loop-never-waits.md)'s second amendment of that day.)
 
 ### 7. Packaging
 

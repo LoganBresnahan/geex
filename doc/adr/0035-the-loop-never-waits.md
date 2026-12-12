@@ -9,7 +9,8 @@
   amended 2026-11-18 (the user's files without OTP's file server; a FIFO is never opened: BUG-22);
   amended five times 2026-12-11 (what a frame and a typed character wait for on a big file: BUG-32,
   BUG-35, BUG-38, BUG-39, BUG-40); amended 2026-12-12 (the highlighter keeps no file on its heap,
-  and the edits since its last pass as one move: BUG-45).
+  and the edits since its last pass as one move: BUG-45); and again (a diff's time follows the texts,
+  not how much they differ: BUG-51).
   First instance built: the file tree's reader (`6a6e3df`,
   [ADR-0034](0034-panes-tree-edits-hold.md)'s 2026-10-16 amendment).
 - **Date:** 2026-10-16
@@ -692,3 +693,46 @@ what changed is the engine's to offer (`../tree_sitter_wasm`).
 **See** `lib/geex/edit/shift.ex`, `lib/geex/highlight/optimistic.ex`,
 `lib/geex/highlight/span_index.ex`, `test/geex/highlight/optimistic_test.exs`,
 [bugs-fixed.md](../bugs-fixed.md) BUG-45.
+
+## Amendment (2026-12-12, later): a diff's time follows the texts, not how much they differ (BUG-51)
+
+**Context.** Taking in a change on disk (`Alt+D`) still runs in the loop, parked in §4 after being
+timed on big files with a small change. The file isn't what it costs. `Geex.Edit.LineDiff` looked for
+the shortest way from one text to the other (`List.myers_difference/2`), and the time for that grows
+with the square of the lines that differ: 10 s for 4,000 lines changed of 8,000, which is what a
+formatter does to a file.
+
+**Decision.**
+
+- **`Geex.Edit.LineMatch` says which lines match,** for every diff of lines: a change taken in from
+  disk, a revert, geex's own merge, and the preview's line map, whose bounded matching
+  ([ADR-0043](0043-markdown-preview.md) §6) it is made from. First the lines both texts begin and end
+  with. Then the shortest way through the rest, if it removes and adds at most 200 lines in all. Past
+  that, the lines that occur once on each side, as many as are in the same order, and each gap
+  between two of them again the same way, at most 10 times over. What is left is one change.
+- **A change of up to 200 lines is recorded as small as it can be,** as before, however far apart its
+  parts are. A bigger one is about as small: over the 244 such changes in two repositories' history,
+  3% more lines in all.
+- **A change that could begin at any of a few lines begins at the last,** as before and as git has
+  it: a function added under another is its own lines, not the `end` of the one above and all but its
+  own.
+- **One pass for the rest.** A hunk's lines are looked up, not counted from the top; a merge puts its
+  hunks in going down the file once, and compares yours with theirs only where they meet.
+
+**Measured,** live in tmux, until the screen shows it:
+
+| | 2,000 lines changed of 4,000, before | after | 4,000 of 8,000, after |
+|---|---|---|---|
+| `Alt+D` | 6.3 s | 104 ms | 201 ms |
+| `revert-call`, until it asks | failed after 5 s | 55 ms | 131 ms |
+| the revert made | | 77 ms | 864 ms |
+
+**The guard** (`line_match_test.exs`, `line_diff_test.exs`, `merge_test.exs`) is in reductions: 32 to
+370 a line for four kinds of big change, one of them made to need a split for each line, under a
+bound of 1,000. The shortest way took 20,000 for every other line of 8,000.
+
+**Left.** The last number in the table: each command walks the blame's runs above its line, and after
+one such change there are thousands of them ([bugs.md](../bugs.md) BUG-52).
+
+**See** `lib/geex/edit/line_match.ex`, `lib/geex/edit/merge.ex`, [bugs-fixed.md](../bugs-fixed.md)
+BUG-51.
