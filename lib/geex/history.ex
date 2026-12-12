@@ -373,6 +373,26 @@ defmodule Geex.History do
     |> Enum.all?(&(&1.meta.actor == :external))
   end
 
+  @doc """
+  The first line, counted from 0, that tool call `tool_use`'s write still has, or `nil`: none of it
+  is left, or no write here is credited to that call. One fast-forward can take in the writes of
+  several calls (its stamp's `:chain`), and its lines are then each of theirs.
+  """
+  @spec first_line_of(t(), String.t()) :: non_neg_integer() | nil
+  def first_line_of(%__MODULE__{commands: commands, blame: blame}, tool_use) do
+    groups =
+      for %{meta: %Meta{reconcile: %{group: group, chain: chain}}} <- commands,
+          tool_use in chain,
+          uniq: true,
+          do: group
+
+    Blame.first_line(blame, fn
+      {{:agent, %{tool_use: ^tool_use}}, _group} -> true
+      {_actor, group} -> group in groups
+      nil -> false
+    end)
+  end
+
   @doc "`command` with its actor replaced."
   @spec put_actor(struct(), Meta.actor()) :: struct()
   def put_actor(command, actor), do: %{command | meta: %{command.meta | actor: actor}}

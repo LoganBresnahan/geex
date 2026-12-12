@@ -3784,23 +3784,8 @@ defmodule Geex.Loop do
     end
   end
 
-  # The first line still credited to the group that tool call's write landed in.
   defp first_line_of(pid, tool_use) do
-    snap = Buffer.snapshot(pid)
-
-    group =
-      Enum.find_value(snap.history, fn %{meta: meta} ->
-        with %{group: group} = stamp <- meta.reconcile,
-             true <-
-               match?({:agent, %{tool_use: ^tool_use}}, meta.actor) or
-                 tool_use in Map.get(stamp, :chain, []) do
-          group
-        else
-          _ -> nil
-        end
-      end)
-
-    group && Enum.find_index(snap.blame, &match?({_actor, ^group}, &1))
+    Buffer.first_line_of(pid, tool_use)
   catch
     :exit, _ -> nil
   end
@@ -4852,8 +4837,8 @@ defmodule Geex.Loop do
   end
 
   defp apply_plan(plan) do
-    case Dispatch.run_on(plan.pid, plan.cmd, expect_seq: plan.seq) do
-      {:ok, _snapshot} -> {:ok, plan}
+    case Dispatch.run_on(plan.pid, plan.cmd, expect_seq: plan.seq, reply: :view) do
+      {:ok, _view} -> {:ok, plan}
       {:error, _reason} -> {:changed, plan}
     end
   catch
@@ -5257,9 +5242,9 @@ defmodule Geex.Loop do
 
     notice =
       case result do
-        {:ok, _snapshot} -> revert_notice({:ok, nil, info})
+        :ok -> "reverted #{change_of(info.actor)} (#{info.hunks} #{hunks(info.hunks)})"
         {:error, :stale} -> "not reverted: the file changed while you were deciding"
-        other -> revert_notice(other)
+        refused -> revert_notice(refused)
       end
 
     %{state | notice: notice, selection: nil}
@@ -5286,11 +5271,9 @@ defmodule Geex.Loop do
   defp hunks(1), do: "hunk"
   defp hunks(_n), do: "hunks"
 
-  defp revert_notice(result) do
-    case result do
-      {:ok, _snapshot, %{actor: actor, hunks: n}} ->
-        "reverted #{change_of(actor)} (#{n} #{hunks(n)})"
-
+  # Why a revert wasn't made.
+  defp revert_notice(refused) do
+    case refused do
       {:error, {:overlap, actor, ranges}} ->
         "can't revert: #{line_list(ranges)} changed after #{change_of(actor)}"
 

@@ -661,7 +661,7 @@ defmodule Geex.Session do
   # The buffer can die between the `whereis` and this call (it is `:temporary`); the disk
   # rename has *already committed*, so a buffer death must degrade to the logged,
   # stale-path-recoverable-by-reopen branch above — never crash the serialized Session
-  # (matching the `catch :exit` discipline of `dirty?`/`buffer_status`/`evict`).
+  # (matching the `catch :exit` discipline of `safe_status`/`evict`).
   defp safe_rename(pid, to) do
     Buffer.rename(pid, to)
   catch
@@ -759,9 +759,9 @@ defmodule Geex.Session do
   #   * the buffer already died (it is `:temporary`, and the active pid is unmonitored —
   #     see `open_file/1`): an unguarded `GenServer.call` into a dead pid exits `:noproc`
   #     and would take the whole Session (and its view/clipboard/minibuffer state) down.
-  #     The siblings `dirty?`/`buffer_status` already `catch :exit` for exactly this; do
-  #     the same here. A dead buffer needs no unregister — its entry clears via the
-  #     monitor's `:DOWN` — so swallowing the exit is correct.
+  #     `safe_status/1` already does `catch :exit` for exactly this; do the same here. A dead
+  #     buffer needs no unregister — its entry clears via the monitor's `:DOWN` — so swallowing
+  #     the exit is correct.
   #   * the buffer is not a `BufferSupervisor` child (a directly-started pathless scratch
   #     buffer): `terminate/1` then returns `{:error, :not_found}` and the process would be
   #     left ALIVE while we report it "closed" (and, if dirty, "discarded unsaved edits") —
@@ -777,28 +777,24 @@ defmodule Geex.Session do
     :exit, _ -> :ok
   end
 
-  # Whether `pid`'s buffer holds unsaved edits — for the "discarded unsaved edits" notice.
-  # Guarded: a buffer dying between resolution and the call reports clean, never crashes.
-  defp dirty?(pid) do
-    Buffer.snapshot(pid).dirty
-  catch
-    :exit, _ -> false
-  end
+  # Whether `pid`'s buffer holds unsaved edits — for the "discarded unsaved edits" notice. A
+  # buffer dying between resolution and the call reports clean, never crashes.
+  defp dirty?(pid), do: match?(%{dirty: true}, safe_status(pid))
 
-  # One snapshot read for both the dirty flag and a display label (the buffer's path, or a
-  # placeholder for a pathless scratch buffer / a buffer that just died).
+  # The dirty flag and a display label: the buffer's path, or a placeholder for a pathless scratch
+  # buffer / a buffer that just died.
   defp buffer_status(pid, label) do
-    snapshot = Buffer.snapshot(pid)
-    {snapshot.dirty, label || snapshot.path || "active buffer"}
-  catch
-    :exit, _ -> {false, label || "buffer"}
+    case safe_status(pid) do
+      %{dirty: dirty, path: path} -> {dirty, label || path || "active buffer"}
+      nil -> {false, label || "buffer"}
+    end
   end
 
   # The active buffer read by `read` (`Buffer.snapshot/2` or `view/2`) with the view-local
   # cursor, which the buffer clamps to its text: the view cursor is stored unvalidated
   # (set_cursor can race a buffer switch/shrink, and the pointer move keeps the old cursor), so
   # the point of *read* is where every consumer is guaranteed an in-range caret. Guarded like
-  # dirty?/buffer_status: a stale dead pid (the pointer is deliberately unmonitored) degrades to
+  # `safe_status/1`: a stale dead pid (the pointer is deliberately unmonitored) degrades to
   # "no active buffer", never takes the Session down.
   defp read_active(%{view: %{buffer_pid: nil}}, _read), do: {:error, :no_active_buffer}
 

@@ -8889,3 +8889,26 @@ change already reads as it did before (BUG-44, next).
 
 **Found:** opening an entry of the edits pane, and closing or deleting a file, each copy a whole
 snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 edits). Next.
+
+### 2026-12-12 — No snapshot for a line, a flag or nothing (roadmap item 26.7's last piece; ADR-0058)
+
+- **Four places took a whole snapshot of a buffer for one answer:** opening an agent's row in the
+  edits pane (the first line its call still has), `y` to a revert (the answer was thrown away),
+  closing or deleting a file (unsaved or not), and each file of a `replace-all`.
+- **Tests.** Nothing covered where a row opens, so that test came first and passed on the old code:
+  the call's first line, the next one once you type on the first, and the file's own cursor once
+  none is left. `History.first_line_of/2` has three of its own (a call's write, a fast-forward
+  credited to several calls, a write a compaction folded into the checkpoint, which the old code
+  didn't find) and `Blame.first_line/2` a property against `Enum.find_index/2`.
+  `size_cost_test.exs` reads the compiled code for who takes a snapshot: the old code's three extra
+  callers fail it.
+- **Mutations**, in a scratch copy: 16, one survived (the label a buffer that died closes under),
+  which an assertion catches now.
+- **Timed** in the loop, a 900 KB file with 5,000 edits: a row opened 5.9 → 0.3 ms, a revert's `y`
+  6.8 → 0.9, a close 7.3 → 0.3.
+- **Live** in tmux, with a real attestation over loopback: an agent's write held, taken in with
+  `Alt+D` and credited; its row opened from another file on line 40, the call's first; `Alt+R` and
+  `y` took back the hunk under the cursor; a second revert there refused; `Alt+W` refused with
+  unsaved edits. All 12 screens are the same on the code before.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2034
+  tests + 93 properties + 251 doctests, 0 failures, twice, the second with `--warnings-as-errors`.

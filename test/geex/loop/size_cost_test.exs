@@ -5,7 +5,7 @@ defmodule Geex.Loop.SizeCostTest do
   # global Session, Renderer and Clipboard and a trace, so not async.
   use ExUnit.Case, async: false
 
-  alias Geex.{Buffer, Clipboard, Cost, Loop, Selection, Session}
+  alias Geex.{Buffer, Calls, Clipboard, Cost, Loop, Selection, Session}
   alias Geex.Buffer.Doc
 
   # The cursor is put on its `(`, and what is selected is `(a, b)`.
@@ -163,5 +163,23 @@ defmodule Geex.Loop.SizeCostTest do
           do: {name, call}
 
     assert whole == [], "read as a whole: #{inspect(whole, limit: :infinity)}"
+  end
+
+  # A snapshot copies the text's lines, the blame and the history to whoever asks. What needs a
+  # line or a flag asks for that: `Buffer.view/2`, `status/1`, `first_line_of/2`.
+  test "only taking in an outside change and the MCP surface copy a whole snapshot" do
+    callers =
+      for module <- Calls.modules(),
+          module != Buffer,
+          {{name, arity}, calls} <- Calls.functions(module),
+          Enum.any?(calls, &match?({to, :snapshot, _} when to in [Buffer, Session], &1)),
+          do: {module, name, arity}
+
+    assert Enum.sort(callers) == [
+             {Geex.MCP.Grid, :snapshot, 0},
+             {Geex.Reconcile, :run, 3},
+             # `Session.snapshot/0`, what the grid asks
+             {Geex.Session, :handle_call, 3}
+           ]
   end
 end

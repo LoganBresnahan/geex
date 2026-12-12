@@ -148,6 +148,20 @@ defmodule Geex.BlameTest do
     end
   end
 
+  property "first_line/2 is where the entries first say yes" do
+    writer = tuple({Gen.actor(), integer(1..3)})
+
+    check all(
+            entries <- list_of(one_of([constant(nil), writer]), min_length: 1, max_length: 30),
+            group <- integer(1..3)
+          ) do
+      blame = Blame.from_entries(entries, length(entries))
+
+      for yes? <- [&is_nil/1, &match?({_, ^group}, &1), &match?({:human, _}, &1)],
+          do: assert(Blame.first_line(blame, yes?) == Enum.find_index(entries, yes?))
+    end
+  end
+
   # ADR-0044 §8.2: an attestation relabels its own group's lines and nothing else. Stated without
   # restating `relabel/3`: relabelling a replayed blame gives the blame of replaying the same
   # commands with that group's actors relabelled (`History.attest/3` relies on the two agreeing).

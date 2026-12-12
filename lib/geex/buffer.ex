@@ -326,6 +326,13 @@ defmodule Geex.Buffer do
         }
   def status(server), do: GenServer.call(server, :status)
 
+  @doc """
+  The first line (0-based) that tool call `tool_use`'s write still has, or `nil`
+  (`Geex.History.first_line_of/2`): where the edits pane opens an agent's row.
+  """
+  @spec first_line_of(GenServer.server(), String.t()) :: non_neg_integer() | nil
+  def first_line_of(server, tool_use), do: GenServer.call(server, {:first_line_of, tool_use})
+
   @doc "Current buffer text."
   @spec get_text(GenServer.server()) :: String.t()
   def get_text(server), do: GenServer.call(server, :get_text)
@@ -421,10 +428,10 @@ defmodule Geex.Buffer do
     do: GenServer.call(server, {:plan_revert, line, scope})
 
   @doc """
-  Make a revert `plan_revert/3` worked out, exactly as `revert/3` would have. `{:error, :stale}`,
-  changing nothing, when the buffer changed since (its change clock moved).
+  Make a revert `plan_revert/3` worked out, exactly as `revert/3` would have: `:ok`.
+  `{:error, :stale}`, changing nothing, when the buffer changed since (its change clock moved).
   """
-  @spec apply_revert(GenServer.server(), map()) :: {:ok, map()} | {:error, :stale}
+  @spec apply_revert(GenServer.server(), map()) :: :ok | {:error, term()}
   def apply_revert(server, %{commands: _, seq: _} = plan),
     do: GenServer.call(server, {:apply_revert, plan})
 
@@ -581,12 +588,8 @@ defmodule Geex.Buffer do
 
   def handle_call({:apply_revert, %{commands: commands}}, _from, state) do
     case revert_with(commands, state) do
-      {:ok, new_state} ->
-        {snapshot, new_state} = snapshot_of(new_state)
-        {:reply, {:ok, snapshot}, new_state}
-
-      {:error, _reason} = error ->
-        {:reply, error, state}
+      {:ok, new_state} -> {:reply, :ok, new_state}
+      {:error, _reason} = error -> {:reply, error, state}
     end
   end
 
@@ -671,6 +674,9 @@ defmodule Geex.Buffer do
 
   def handle_call({:blame, from, count}, _from, state),
     do: {:reply, Blame.entries(state.history.blame, from, count), state}
+
+  def handle_call({:first_line_of, tool_use}, _from, state),
+    do: {:reply, History.first_line_of(state.history, tool_use), state}
 
   def handle_call(:status, _from, state) do
     {sha, state} = synced_sha256(state)

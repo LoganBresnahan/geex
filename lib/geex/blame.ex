@@ -89,6 +89,22 @@ defmodule Geex.Blame do
     List.duplicate(entry, here) ++ entries(blame, 0, n - here)
   end
 
+  @doc """
+  The first line, counted from 0, whose entry `fun` says yes to, or `nil`.
+
+      iex> Geex.Blame.first_line([{2, nil}, {1, {:human, nil}}], &(&1 != nil))
+      2
+      iex> Geex.Blame.first_line([{2, nil}], &(&1 != nil))
+      nil
+  """
+  @spec first_line(t(), (entry() -> boolean())) :: non_neg_integer() | nil
+  def first_line(blame, fun), do: first_line(blame, fun, 0)
+
+  defp first_line([], _fun, _line), do: nil
+
+  defp first_line([{lines, entry} | blame], fun, line),
+    do: if(fun.(entry), do: line, else: first_line(blame, fun, line + lines))
+
   @doc "The writer a recorded command stamps on the lines it changes."
   @spec writer(struct()) :: writer()
   def writer(%{meta: %Meta{actor: actor} = meta}), do: {actor, group(meta)}

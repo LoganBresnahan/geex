@@ -238,6 +238,12 @@ taken, for the bracket search and the next word.
   what reads a text whole: `Doc.text/1`, `lines/1`, `new/1`, a snapshot, or `:binary`'s `match`,
   `matches` and `split` on more than a few pieces' bytes. One walk by a BIF is too cheap for the
   first check to see: 46 made such a call before, and it passed three of those.
+- **No snapshot for one answer** (later the same day). Opening an agent's row in the edits pane,
+  answering `y` to a revert, and closing or deleting a file each took a whole one, for a line, for
+  nothing and for a flag. They ask for that instead: `Buffer.first_line_of/2`, `apply_revert/2`'s
+  `:ok`, `Buffer.status/1`. In a 900 KB file with 5,000 edits each goes from about 6 or 7 ms to
+  under 1. Only taking in an outside change and the frozen MCP surface take one now, and a test
+  reads the compiled code for that.
 
 A key and the frame after it, in 2.7 MB (100,000 lines), before and now, and in a file of 27 KB with
 the same screen (medians of 61, an idle machine):

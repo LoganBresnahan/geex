@@ -196,6 +196,41 @@ defmodule Geex.HistoryTest do
       end
     end
 
+    test "first_line_of/2 is the first line a call's write still has" do
+      agent = fn call -> {:agent, %{harness: "claude-code", session: "s1", tool_use: call}} end
+      {:ok, h} = History.group(History.new("a\nb\nc"), [replace(1, "B"), replace(2, "C")], nil)
+      assert History.first_line_of(h, "u1") == nil
+
+      h = History.attest(h, 1, agent.("u1"))
+      assert History.first_line_of(h, "u1") == 1
+      assert History.first_line_of(h, "u2") == nil
+
+      # Your own edit of its first line takes that one from it; undone, the line is the call's.
+      {:ok, typed} = History.dispatch(h, insert(1, 0, "x"))
+      assert History.first_line_of(typed, "u1") == 2
+      {:ok, undone, _} = History.undo(typed)
+      assert History.first_line_of(undone, "u1") == 1
+
+      {:ok, undone, _} = History.undo_step(undone)
+      assert History.first_line_of(undone, "u1") == nil
+    end
+
+    test "first_line_of/2: a fast-forward credited to a chain of calls is each one's" do
+      agent = {:agent, %{harness: "claude-code", session: "s1", tool_use: "u2"}}
+      command = replace(1, "B", agent)
+      stamp = Map.put(command.meta.reconcile, :chain, ["u1", nil, "u2"])
+      command = %{command | meta: %{command.meta | reconcile: stamp}}
+      {:ok, h} = History.group(History.new("a\nb\nc"), [command], nil)
+      for call <- ["u1", "u2"], do: assert(History.first_line_of(h, call) == 1)
+      assert History.first_line_of(h, "u3") == nil
+    end
+
+    test "first_line_of/2 finds a write a compaction folded into the checkpoint" do
+      agent = {:agent, %{harness: "claude-code", session: "s1", tool_use: "u1"}}
+      h = History.from_checkpoint("a\nb", [nil, {agent, 7}], "a\nb", 8)
+      assert History.first_line_of(h, "u1") == 1
+    end
+
     test "a group with no reconcile stamp leaves the counter alone" do
       {:ok, h} = History.group(History.new("a"), [insert(0, 0, "x")], nil)
       assert h.next_group == 1

@@ -1,9 +1,8 @@
 defmodule Geex.SessionTest.RenameExiter do
   @moduledoc false
-  # A stand-in registered under a path: replies to a snapshot (so dirty?/buffer_status don't
-  # crash) but EXITS on {:rename, _}, so Session.rekey_buffer's Buffer.rename hits safe_rename's
-  # `catch :exit` deterministically — pinning the Session-crash guard without a registry race.
-  # Started unlinked so its exit doesn't take the test process down.
+  # A stand-in registered under a path that EXITS on {:rename, _}, so Session.rekey_buffer's
+  # Buffer.rename hits safe_rename's `catch :exit` deterministically — pinning the Session-crash
+  # guard without a registry race. Started unlinked so its exit doesn't take the test process down.
   use GenServer
 
   def start(path),
@@ -12,12 +11,8 @@ defmodule Geex.SessionTest.RenameExiter do
   @impl true
   def init(_), do: {:ok, %{}}
 
-  @impl true
-  def handle_call({:snapshot, _cursor}, _from, state),
-    do:
-      {:reply, %{path: nil, text: "", lines: [""], version: 0, dirty: false, history: []}, state}
-
   # A rename holds the buffer first (ADR-0035's 2026-11-15 amendment): not saving.
+  @impl true
   def handle_call(:hold, _from, state), do: {:reply, :ok, state}
   def handle_call({:rename, _to}, _from, state), do: {:stop, :normal, state}
 end
@@ -484,9 +479,9 @@ defmodule Geex.SessionTest do
 
     test "a buffer whose re-key call exits does not crash Session (safe_rename guard)" do
       # Deterministically exercise safe_rename/2's `catch :exit`: a stand-in registered under
-      # `from` answers a snapshot (so dirty?/buffer_status don't crash) but EXITS on {:rename, _},
-      # so rekey_buffer's Buffer.rename hits the guard — no registry-cleanup race needed. Without
-      # the guard this :exit would propagate out of handle_call and crash the serialized Session.
+      # `from` EXITS on {:rename, _}, so rekey_buffer's Buffer.rename hits the guard — no
+      # registry-cleanup race needed. Without the guard this :exit would propagate out of
+      # handle_call and crash the serialized Session.
       from = tmp_path()
       to = tmp_path()
       File.write!(from, "x\n")
@@ -648,7 +643,7 @@ defmodule Geex.SessionTest do
 
       # the active pid is unmonitored, so it is now stale; close must tolerate the dead pid
       # (the unguarded GenServer.call it used to make would crash Session).
-      assert {:ok, {_label, false}} = Session.close_file()
+      assert {:ok, {"buffer", false}} = Session.close_file()
       assert Process.alive?(session)
       assert Session.active_buffer() == :error
     end

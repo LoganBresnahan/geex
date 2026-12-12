@@ -203,6 +203,50 @@ defmodule Geex.Loop.MouseClickTest do
       assert state.focus == :editor
     end
 
+    test "an agent's entry opens its file at the first line that call still has", %{dir: dir} do
+      {state, a} = start_panels(dir)
+      path = Path.join(dir, "b.txt")
+      {was, now} = {"b.txt\nline 2\n", "b.txt\nTWO\nthree\nfour\n"}
+      {:ok, b} = Session.open_in_background(path)
+      {:reconciled, _} = Geex.Reconcile.reconcile(b, now)
+
+      attestation = %{
+        path: path,
+        before: Geex.Ledger.Restore.sha256(was),
+        sha256: Geex.Ledger.Restore.sha256(now),
+        harness: "claude-code",
+        session: "s1",
+        turn: "t",
+        tool_use: "call-1"
+      }
+
+      :attested = Buffer.attest(b, attestation)
+      Edits.attested(attestation)
+      _ = Edits.rows()
+
+      # Enter on the agent's row, from the tab of a.txt.
+      enter = fn state ->
+        state = if active() == a, do: state, else: send_io(state, {:alt, ?,})
+        assert active() == a
+        send_io(%{repaint(state) | focus: :edits, edits_sel: 0}, {:key, :enter})
+      end
+
+      state = enter.(state)
+      assert {active(), cursor()} == {b, {1, 0}}
+
+      # A line you type on is yours from then on.
+      state = enter.(send_io(state, {:char, "x"}))
+      assert {active(), cursor()} == {b, {2, 0}}
+
+      # With none left, the cursor stays where that file had it.
+      {:ok, _, _} = Buffer.undo(b)
+      {:ok, _, _} = Buffer.undo(b)
+      assert Buffer.get_text(b) == was
+      Session.set_cursor({1, 3})
+      _ = enter.(state)
+      assert {active(), cursor()} == {b, {1, 3}}
+    end
+
     # 2026-11-13: an agent's row names its session in that session's colour, the colour of
     # its gutter marks; the rest of the row stays in the pane's foreground.
     test "an agent's edits row: the who column in the session's colour", %{dir: dir} do
