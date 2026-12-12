@@ -23,6 +23,11 @@ defmodule Geex.Ledger.Codec do
   (ADR-0002/0004): `args` are the struct's field-spec fields, and decoding goes through the
   command's real `parse/1`. A string that isn't valid UTF-8 (a file's raw bytes can be
   anything) is stored as `{"$b64": …}` so every byte survives. Pure.
+
+  A ledger is a file, and a damaged line can be any JSON. `decode/1` checks every value as it
+  reads it: a line `encode/2` wouldn't write is an error, where replay stops
+  (`Geex.Ledger.Restore`) and the file still opens. It never raises, and never puts a value of
+  another type in the history, for something that reads it later to raise on (BUG-47).
   """
 
   alias Geex.Command
@@ -42,14 +47,6 @@ defmodule Geex.Ledger.Codec do
     "during" => :during,
     "program" => :program
   }
-  @stamp_keys %{
-    "group" => :group,
-    "before_sha256" => :before_sha256,
-    "before_sha256_lf" => :before_sha256_lf,
-    "sha256" => :sha256,
-    "chain" => :chain
-  }
-
   @type baseline :: :none | :result | String.t()
   @type entry ::
           {:open, map()}
@@ -182,7 +179,8 @@ defmodule Geex.Ledger.Codec do
 
   # --- decode ---
 
-  defp entry("open", %{"path" => path, "base" => base, "geex" => geex}) do
+  defp entry("open", %{"path" => path, "base" => base, "geex" => geex})
+       when is_binary(path) and is_binary(geex) do
     with {:ok, base} <- untext(base), do: {:ok, {:open, %{path: path, base: base, geex: geex}}}
   end
 
@@ -200,31 +198,35 @@ defmodule Geex.Ledger.Codec do
   defp entry("undo", _), do: {:ok, :undo}
   defp entry("redo", _), do: {:ok, :redo}
 
-  defp entry("attest", %{"group" => group, "actor" => actor}) when is_integer(group) do
+  defp entry("attest", %{"group" => group, "actor" => actor})
+       when is_integer(group) and group > 0 do
     with {:ok, actor} <- actor(actor), do: {:ok, {:attest, group, actor}}
   end
 
   defp entry("sync", %{"sha256" => sha}) when is_binary(sha), do: {:ok, {:sync, sha}}
   defp entry("rename", %{"path" => path}) when is_binary(path), do: {:ok, {:rename, path}}
 
-  defp entry("close", %{"text_sha256" => text, "synced_sha256" => synced}),
-    do: {:ok, {:close, %{text_sha256: text, synced_sha256: synced}}}
+  defp entry("close", %{"text_sha256" => text, "synced_sha256" => synced})
+       when is_binary(text) and is_binary(synced),
+       do: {:ok, {:close, %{text_sha256: text, synced_sha256: synced}}}
 
-  defp entry("checkpoint", %{"path" => path, "text" => text, "blame" => blame} = c)
-       when is_binary(path) and is_list(blame) and is_integer(:erlang.map_get("next_group", c)) do
+  defp entry(
+         "checkpoint",
+         %{
+           "path" => path,
+           "text" => text,
+           "blame" => blame,
+           "next_group" => next,
+           "geex" => geex
+         } = c
+       )
+       when is_binary(path) and is_integer(next) and next > 0 and is_binary(geex) do
     with {:ok, text} <- untext(text),
-         {:ok, synced} <- if(c["synced"], do: untext(c["synced"]), else: {:ok, text}),
+         {:ok, synced} <- if(c["synced"] == nil, do: {:ok, text}, else: untext(c["synced"])),
          {:ok, blame} <- all(blame, &writer/1) do
       {:ok,
        {:checkpoint,
-        %{
-          path: path,
-          text: text,
-          blame: blame,
-          synced: synced,
-          next_group: c["next_group"],
-          geex: c["geex"]
-        }}}
+        %{path: path, text: text, blame: blame, synced: synced, next_group: next, geex: geex}}}
     end
   end
 
@@ -232,13 +234,14 @@ defmodule Geex.Ledger.Codec do
 
   defp writer(nil), do: {:ok, nil}
 
-  defp writer(%{"actor" => actor, "group" => group}) when is_integer(group) or is_nil(group) do
-    with {:ok, actor} <- actor(actor), do: {:ok, {actor, group}}
+  defp writer(%{"actor" => actor, "group" => group}) do
+    with {:ok, actor} <- actor(actor), {:ok, group} <- group(group), do: {:ok, {actor, group}}
   end
 
   defp writer(_), do: {:error, "malformed blame entry"}
 
-  defp command(%{"name" => name, "args" => args, "meta" => meta}) do
+  defp command(%{"name" => name, "args" => %{} = args, "meta" => meta})
+       when not is_map_key(args, "$b64") do
     with {:ok, module} <- module(name),
          {:ok, args} <- unjson(args),
          {:ok, command} <- module.parse(args),
@@ -259,6 +262,7 @@ defmodule Geex.Ledger.Codec do
   defp meta(%{"actor" => actor} = m) do
     with {:ok, actor} <- actor(actor),
          {:ok, at} <- datetime(m["at"]),
+         {:ok, prompt_hash} <- string_or_nil(m["prompt_hash"]),
          {:ok, origin} <- origin(m["origin"]),
          {:ok, stamp} <- stamp(m["reconcile"]),
          {:ok, reverts} <- reverts(m["reverts"]),
@@ -267,7 +271,7 @@ defmodule Geex.Ledger.Codec do
        %Meta{
          actor: actor,
          at: at,
-         prompt_hash: m["prompt_hash"],
+         prompt_hash: prompt_hash,
          origin: origin,
          reconcile: stamp,
          reverts: reverts,
@@ -286,12 +290,24 @@ defmodule Geex.Ledger.Codec do
   defp actor(%{"llm" => model}) when is_binary(model), do: {:ok, {:llm, model}}
   defp actor(%{"extension" => id}) when is_binary(id), do: {:ok, {:extension, id}}
 
-  defp actor(%{"agent" => who}) when is_map(who) do
+  defp actor(%{"agent" => %{"harness" => _, "session" => _} = who}) do
     agent = for({k, v} <- who, key = @agent_keys[k], into: %{}, do: {key, v})
-    {:ok, {:agent, while_kept(agent)}}
+
+    if Enum.all?(agent, &agent_field?/1),
+      do: {:ok, {:agent, while_kept(agent)}},
+      else: {:error, "malformed agent"}
   end
 
   defp actor(other), do: {:error, "unknown actor #{inspect(other)}"}
+
+  defp agent_field?({key, value}) when key in [:harness, :session], do: is_binary(value)
+  defp agent_field?({:user_modified, value}), do: is_boolean(value)
+
+  defp agent_field?({key, value}) when key in [:turn, :tool_use],
+    do: match?({:ok, _}, string_or_nil(value))
+
+  # A credit by time's, which `while_kept/1` reads.
+  defp agent_field?({key, _value}) when key in [:during, :program], do: true
 
   # A credit by time stays one: a `during` that isn't a tool name (a damaged line) reads as
   # "unknown", never as absent, which would show it as authorship (ADR-0032's 2026-11-18
@@ -312,19 +328,48 @@ defmodule Geex.Ledger.Codec do
     end
   end
 
+  defp datetime(_), do: {:error, "bad timestamp"}
+
   defp origin(nil), do: {:ok, nil}
-  defp origin(%{"turn_id" => turn, "seq" => seq}), do: {:ok, %{turn_id: turn, seq: seq}}
+
+  defp origin(%{"turn_id" => turn, "seq" => seq}) when is_binary(turn) and is_integer(seq),
+    do: {:ok, %{turn_id: turn, seq: seq}}
+
   defp origin(_), do: {:error, "malformed origin"}
 
   defp stamp(nil), do: {:ok, nil}
 
-  defp stamp(map) when is_map(map),
-    do: {:ok, for({k, v} <- map, key = @stamp_keys[k], into: %{}, do: {key, v})}
+  defp stamp(%{"group" => group, "before_sha256" => before, "sha256" => sha256} = map)
+       when is_binary(before) and is_binary(sha256) do
+    with {:ok, group} <- group(group),
+         {:ok, before_lf} <- string_or_nil(map["before_sha256_lf"]),
+         {:ok, chain} <- all(Map.get(map, "chain", []), &string_or_nil/1) do
+      stamp = %{
+        group: group,
+        before_sha256: before,
+        before_sha256_lf: before_lf,
+        sha256: sha256
+      }
+
+      {:ok, if(is_map_key(map, "chain"), do: Map.put(stamp, :chain, chain), else: stamp)}
+    end
+  end
+
+  defp stamp(_), do: {:error, "malformed reconcile stamp"}
+
+  # A reconcile group's id, or none: a change that came through no group.
+  defp group(nil), do: {:ok, nil}
+  defp group(id) when is_integer(id) and id > 0, do: {:ok, id}
+  defp group(_), do: {:error, "malformed group id"}
+
+  defp string_or_nil(nil), do: {:ok, nil}
+  defp string_or_nil(string) when is_binary(string), do: {:ok, string}
+  defp string_or_nil(_), do: {:error, "expected a string"}
 
   defp reverts(nil), do: {:ok, nil}
 
   defp reverts(%{"group" => group, "scope" => scope})
-       when is_integer(group) and scope in ["hunk", "call"],
+       when is_integer(group) and group > 0 and scope in ["hunk", "call"],
        do: {:ok, %{group: group, scope: String.to_existing_atom(scope)}}
 
   defp reverts(_), do: {:error, "malformed reverts"}
@@ -336,7 +381,7 @@ defmodule Geex.Ledger.Codec do
 
   defp untext(binary) when is_binary(binary), do: {:ok, binary}
 
-  defp untext(%{"$b64" => b64}) do
+  defp untext(%{"$b64" => b64}) when is_binary(b64) do
     case Base.decode64(b64) do
       {:ok, binary} -> {:ok, binary}
       :error -> {:error, "bad base64"}

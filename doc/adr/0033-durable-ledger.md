@@ -377,3 +377,19 @@ is worked out when the key is pressed (`Buffer.plan_revert/3`, its lines from
 worked out at, so a buffer that changed while the question was up refuses it: "not reverted:
 the file changed while you were deciding". `Buffer.revert/3` (plan and apply in one call) stays
 for callers that don't ask.
+
+## Amendment — 2026-12-12: every value in a ledger is checked (BUG-47)
+
+§5 stops replay at the first line it can't use and opens the file with what comes before. A line
+could be used that shouldn't have been: `Geex.Ledger.Codec.decode/1` checked the fields it needed
+to tell entries apart and took the others as they came, so one of another type raised as the buffer
+started, or later in whatever read it.
+
+- **A line `encode/2` wouldn't write is an error.** The decoder checks the type of each value, a
+  reconcile group's id being a whole number from 1. Read past, as before: the time a line was
+  written, and how a credit by time names its call, which reads as "unknown" so that it never turns
+  into authorship (the amendment of 2026-11-18).
+- **No `rescue` around it.** That would cover only what raises in the decoder. A property holds the
+  rest: whatever JSON stands in the place of any value of a ledger that has every kind of entry, it
+  opens or is refused, and what geex asks of the history it gives (a frame's author and colour, a
+  revert, an attestation, a compaction) raises nothing.

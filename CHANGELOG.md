@@ -8,6 +8,10 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 
 ### Fixed
 
+- **A file opens whatever has happened to its history.** geex keeps each file's history on disk. A
+  line of it damaged in a way that left it valid JSON kept the file from opening, with no word why,
+  or took the editor down as it drew the file. The history is now kept up to that line and the
+  damaged one set aside, as with any other damage (BUG-47, ADR-0033).
 - **Holding a key down in a big highlighted file keeps up.** Each frame waited for the highlighter,
   which went through every coloured word of the file again for each character once you had typed 32
   since it last caught up. In a 900 KB Elixir file a held key's frame took 36 ms and now takes 3,

@@ -8950,3 +8950,30 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
   were on their words. The scripted session's 56 screens are the same as before, three runs over.
 - `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2031
   tests + 94 properties + 251 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+
+### 2026-12-12 — A damaged line in a file's history (BUG-47; ADR-0033's amendment)
+
+- **Corrections to the entry above.** I wrote that eighteen runs beside busy loops passed, and had
+  counted none. Counted since: 25, of which 24 passed. The one that failed is an older test, on the
+  clock (`paint_window_test.exs`, a 2 MB line painted in 1,290 ms where it lets through 500), and
+  isn't fixed yet. Six tests had sent made-up changes, not five, and there were 36 mutations, not 38.
+  And before the three runs with all 56 screens the same there was one, on a loaded machine, with a
+  screen that differed: the redo hadn't been drawn when the script took it. The next screen has it.
+- **Found** by a second agent's review of the document core, and reproduced: each of five damaged
+  lines stopped a buffer from starting. A fuzz of mine, any JSON value in the place of any other,
+  found the ones that decoded and raised later. The same fuzz of the spool, the edits list, the last
+  session, a theme and a manifest, 20,000 each, raised nothing.
+- **Tests.** An empty object in the place of each value of a ledger is refused; a group's id is a
+  whole number from 1; a buffer opens such a file with its history up to the damage, the original
+  set aside; and a property, any JSON anywhere in a ledger with every kind of entry, 10,000 runs.
+  All four fail on the code before.
+- **Mutations**, in a scratch copy: 23 in the decoder. 22 were caught; the last, arguments given as
+  base64, got an example of its own, which catches it.
+- **The real ledgers**, counted and compared, not shown: 35, with 65,689 lines. Each decodes to the
+  same entry as before and none is refused.
+- **Live** in tmux, a file whose history has a number for a reconcile stamp: it didn't open, and now
+  does, with what was typed before. One whose agent has a number for a session: the terminal went
+  blank, and now the file is there. geex stayed running behind that blank terminal until Ctrl-C,
+  which is a bug of its own, next.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2034
+  tests + 95 properties + 251 doctests, 0 failures, twice, the second with `--warnings-as-errors`.

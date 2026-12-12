@@ -1,6 +1,7 @@
 defmodule Geex.LedgerTest do
   # Each test has its own files and ledger directory, so they run concurrently.
   use ExUnit.Case, async: true
+  use ExUnitProperties
   # The damage tests log warnings on purpose.
   @moduletag :capture_log
   doctest Geex.Ledger.Spool
@@ -124,6 +125,29 @@ defmodule Geex.LedgerTest do
       assert {:error, _} = Codec.decode(~s|{"v":2,"t":"undo"}|)
       assert {:error, _} = Codec.decode(~s|{"v":1,"t":"checkpoint"}|)
       assert {:error, _} = Codec.decode("{nope")
+    end
+
+    # BUG-47. Nothing a line holds is an empty object, so one put anywhere in it is damage. Read
+    # past: when the line was written, an edit block's description, and how a credit by time names
+    # its call, which reads as "unknown" so that it stays one (ADR-0032's 2026-11-18 amendment).
+    test "an empty object in place of any value is refused" do
+      for line <- sample() ++ compacted(sample()),
+          value = JSON.decode!(line),
+          at <- nodes(value),
+          at != ["at"] and List.last(at) not in ["description", "during", "program"] do
+        assert {:error, reason} = Codec.decode(JSON.encode!(damage(value, at, %{})))
+        assert is_binary(reason), "#{inspect(at)} in #{line}"
+      end
+    end
+
+    test "a group's id is a whole number from 1" do
+      for id <- [0, -1, 1.5, "1"], line <- sample() ++ compacted(sample()) do
+        value = JSON.decode!(line)
+
+        for at <- nodes(value), at != [], List.last(at) in ["group", "next_group"] do
+          assert {:error, _} = Codec.decode(JSON.encode!(damage(value, at, id)))
+        end
+      end
     end
   end
 
@@ -295,6 +319,69 @@ defmodule Geex.LedgerTest do
       close(buf)
     end
 
+    # BUG-47: each of these raised as the file was opened, so it couldn't be.
+    test "a value of the wrong type stops replay there, as garbage does", ctx do
+      File.write!(ctx.doc, "a\n")
+      buf = open(ctx)
+      type(buf, 0, 0, "1")
+      type(buf, 0, 0, "2")
+      crash(buf)
+      file = Ledger.file(ctx.ledger, ctx.doc)
+      [open_line, one, two] = ledger_lines(ctx)
+      at = &put_in(JSON.decode!(two), &1, &2)
+
+      for damaged <- [
+            at.(["cmd", "args"], []),
+            at.(["cmd", "args"], %{"$b64" => "undo"}),
+            at.(["cmd", "args", "text"], %{"$b64" => nil}),
+            at.(["cmd", "meta", "at"], 0),
+            at.(["cmd", "meta", "reconcile"], 0),
+            at.(["cmd", "meta", "reconcile"], %{"before_sha256" => "a", "sha256" => "b"})
+          ] do
+        File.write!(file, Enum.map([open_line, one, JSON.encode!(damaged)], &[&1, "\n"]))
+        buf = open(ctx)
+        assert Buffer.snapshot(buf).text == "1a\n"
+        assert [aside] = Path.wildcard(file <> ".corrupt-*")
+        assert File.read!(aside) =~ JSON.encode!(damaged)
+        File.rm!(aside)
+        crash(buf)
+      end
+
+      # A first line replay can't use: the ledger is set aside, and the file opens as it is on disk.
+      no_base = put_in(JSON.decode!(open_line), ["base"], %{"$b64" => nil})
+      File.write!(file, [JSON.encode!(no_base), "\n", one, "\n"])
+      buf = open(ctx)
+      assert Buffer.snapshot(buf).text == "a\n"
+      assert [_aside] = Path.wildcard(file <> ".corrupt-*")
+      close(buf)
+    end
+
+    # A frame names the agent of the cursor's line: a session that wasn't a string took the whole
+    # editor down.
+    property "whatever a line's JSON becomes, the ledger opens and its history can be read" do
+      ledgers = [sample(), compacted(sample())]
+      for lines <- ledgers, do: assert({:ok, %{stopped: nil}} = restore(lines))
+
+      check all(
+              lines <- member_of(ledgers),
+              line <- integer(0..(length(lines) - 1)),
+              value = JSON.decode!(Enum.at(lines, line)),
+              at <- member_of(nodes(value)),
+              damage <- frequency([{1, constant(:gone)}, {5, json()}])
+            ) do
+        damaged = JSON.encode!(damage(value, at, damage))
+
+        case lines |> List.replace_at(line, damaged) |> restore() do
+          {:ok, %{history: history, path: path}} ->
+            assert is_binary(path)
+            read_all(history)
+
+          {:error, reason} ->
+            assert is_binary(reason)
+        end
+      end
+    end
+
     test "a sync whose hash doesn't match stops at the last verified point", ctx do
       File.write!(ctx.doc, "a\n")
       buf = open(ctx)
@@ -316,6 +403,115 @@ defmodule Geex.LedgerTest do
       close(buf)
     end
   end
+
+  # A ledger with every kind of entry in it, and every kind of writer.
+  defp sample do
+    at = ~U[2026-10-15 12:00:00Z]
+    made = fn {:ok, command}, meta -> Command.put_meta(command, meta) end
+    stamp = &%{group: &1, before_sha256: hex("a"), before_sha256_lf: nil, sha256: hex("b")}
+    {:agent, who} = @agent
+    during = {:agent, Map.merge(who, %{user_modified: true, during: "Bash", program: "sed"})}
+
+    replace = fn line, text ->
+      Replace.parse(%{start_line: line, start_col: 0, end_line: line, end_col: 1, text: text})
+    end
+
+    entries = [
+      {:open, %{path: "/f", base: <<"caf", 0xE9, "\ntwo\nthree">>, geex: "0.9.0"}},
+      {:cmd, made.(Insert.parse(%{line: 0, col: 0, text: "x\n"}), Meta.human(at: at))},
+      {:group,
+       [
+         made.(replace.(2, "T"), Meta.new(:external, at: at, reconcile: stamp.(1))),
+         made.(replace.(1, "C"), Meta.new(:external, at: at, reconcile: stamp.(1)))
+       ], :result},
+      {:attest, 1, during},
+      {:cmd,
+       made.(
+         Edit.parse(%{edits: [%{search: "three", replace: "3"}]}),
+         Meta.llm("m", at: at, prompt_hash: "p", origin: %{turn_id: "t", seq: 2})
+       )},
+      :undo,
+      :redo,
+      {:group, [made.(replace.(0, "y"), Meta.human(at: at, reverts: %{group: 1, scope: :hunk}))],
+       :none},
+      {:gap,
+       [
+         made.(
+           Delete.parse(%{line: 3, col: 0, count: 1}),
+           Meta.new(@agent, at: at, reconcile: Map.put(stamp.(2), :chain, ["u1", nil]))
+         )
+       ], "disk"},
+      {:rename, "/g"}
+    ]
+
+    Enum.map(entries, &(&1 |> Codec.encode(at) |> String.trim_trailing("\n")))
+  end
+
+  # The same history as a compacted ledger has it: a checkpoint, and its last two commands.
+  defp compacted(lines) do
+    {:ok, %{history: history, path: path}} = restore(lines)
+
+    for entry <- Geex.Ledger.Compact.entries(history, path, 2, "0.9.0"),
+        do: entry |> Codec.encode(~U[2026-10-15 12:00:00Z]) |> String.trim_trailing("\n")
+  end
+
+  defp restore(lines), do: lines |> Enum.with_index(1) |> Restore.restore()
+
+  # What geex asks of a history it has: for a frame, a revert, an attestation, a compaction.
+  defp read_all(history) do
+    entries = Geex.Blame.entries(history.blame)
+
+    for {entry, line} <- Enum.with_index(entries) do
+      Geex.Loop.StatusLine.author(entries, line)
+      if entry, do: Geex.Theme.agent_colour(Geex.Theme.default(), elem(entry, 0))
+      for scope <- [:hunk, :call], do: Geex.Revert.plan(history, line, scope)
+    end
+
+    Geex.History.first_line_of(history, "u1")
+
+    for stamp <- Geex.History.attestable_groups(history) do
+      Geex.Attest.matches?(%{before: hex("a"), sha256: hex("b")}, stamp)
+      Geex.History.unattested?(history, stamp.group)
+    end
+
+    for entry <- Geex.Ledger.Compact.entries(history, "/f", 1, "0.9.0"),
+        do: Codec.encode(entry, ~U[2026-10-15 12:00:00Z])
+  end
+
+  # Any JSON, the words a ledger uses among it.
+  defp json do
+    words = ~w(human external result undo insert a) ++ ["", "é"]
+
+    keys =
+      ~w($b64 agent llm extension text group chain harness session during turn_id seq name args)
+
+    leaf =
+      one_of([constant(nil), boolean(), integer(), constant(1.5), member_of(words)])
+
+    tree(leaf, fn inner ->
+      one_of([
+        list_of(inner, max_length: 3),
+        map_of(member_of(keys), inner, max_length: 3)
+      ])
+    end)
+  end
+
+  # The path to every value in `json`, the whole of it first.
+  defp nodes(json, at \\ [])
+  defp nodes(%{} = map, at), do: [at | Enum.flat_map(map, fn {k, v} -> nodes(v, at ++ [k]) end)]
+
+  defp nodes(list, at) when is_list(list),
+    do: [at | list |> Enum.with_index() |> Enum.flat_map(fn {v, i} -> nodes(v, at ++ [i]) end)]
+
+  defp nodes(_leaf, at), do: [at]
+
+  # `json` with the value at that path another, or gone.
+  defp damage(_json, [], :gone), do: nil
+  defp damage(_json, [], value), do: value
+  defp damage(%{} = map, [key], :gone), do: Map.delete(map, key)
+  defp damage(%{} = map, [key | at], value), do: Map.update!(map, key, &damage(&1, at, value))
+  defp damage(list, [i], :gone), do: List.delete_at(list, i)
+  defp damage(list, [i | at], value), do: List.update_at(list, i, &damage(&1, at, value))
 
   describe "the file and its lock" do
     test "nothing is written for a buffer that never changes", ctx do

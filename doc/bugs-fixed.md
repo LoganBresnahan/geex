@@ -8,6 +8,26 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-47 — A damaged line in a file's history keeps the file from opening  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 ([ADR-0033](adr/0033-durable-ledger.md)'s amendment; verification in
+  testing.md). Found by a review of the document core, which put damaged ledgers to it. Pre-existing
+  since the ledger was built.
+- **Symptom (seen live):** geex keeps a file's history in its ledger, one JSON entry a line. With a
+  value of the wrong type in one of them, the file doesn't open: no tab, and no word why. With an
+  agent's session that isn't a string it opens, and geex goes down as it draws that line's author.
+- **Cause (verified):** `Geex.Ledger.Codec.decode/1` refused what it didn't recognize and let the
+  rest through as it came. Some of it raised there, as a number for a reconcile stamp does, in the
+  buffer's start, so there was no buffer. Some raised further on: a stamp with no group in the
+  history, and the agent's session in the status line.
+- **Fix:** the decoder checks the type of every value. A line it wouldn't have written is an error,
+  where replay stops as it does at any damage: the history up to there is kept, and the original set
+  aside.
+- **Who could meet it:** someone whose disk damaged a ledger, or who edited one. geex writes no such
+  line: the 65,689 in the maintainer's 35 ledgers decode to what they did.
+
+---
+
 ## BUG-45 — A key held down in a big highlighted file falls behind  ✅ FIXED (2026-12-12)
 
 - **Status:** fixed 2026-12-12, the day it was found
