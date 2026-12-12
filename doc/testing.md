@@ -8912,3 +8912,16 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
   unsaved edits. All 12 screens are the same on the code before.
 - `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2034
   tests + 93 properties + 251 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+
+### 2026-12-12 — The fixed bugs in a file of their own (roadmap item 26.8; docs)
+
+- `bugs.md` was 1,329 lines with one open bug in them. The 43 fixed entries are now in
+  `bugs-fixed.md`, and `bugs.md` keeps BUG-28. A script made the split and checked it: every entry is
+  in exactly one of the two files, word for word, and every line that was under an entry still is.
+- The roadmap's bug paragraph, 80 lines naming each fixed bug, is four lines naming the open one.
+  Every number it named has its entry.
+- Links that meant a fixed bug lead to the new file. A script follows every relative link in the docs
+  and the moduledocs, and each heading a link names: in the docs all of them arrive. Seven in the
+  moduledocs of `lib/geex/mcp/` are a folder short, from before this, and are next.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2034
+  tests + 93 properties + 251 doctests, 0 failures, twice, the second with `--warnings-as-errors`.

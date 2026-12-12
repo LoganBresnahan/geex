@@ -1006,92 +1006,17 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
       recorded, which ends BUG-41. The loop reading from the pieces — **built 2026-12-12**: a
       frame, the mouse and a key read the rows they are about, so each costs about the same in a
       file of any size, which ends BUG-40.
-   8. **The docs tidied**: fixed bugs in an archive of their own, this file's bug paragraph
-      shortened.
+   8. **The docs tidied.** The fixed bugs in a file of their own
+      ([bugs-fixed.md](bugs-fixed.md)), and this file's bug paragraph cut to what is open —
+      **done 2026-12-12**. Next: this file's "Where we are", and what else has gone stale.
 
    Then, as each is next worked on: one helper for the loop's background work, and more pieces
    out of `loop.ex` (search, the tree, the minibuffer, the mouse).
 
-**Bugs shelf:** [bugs.md](bugs.md) — BUG-1 (renderer atomicity) and BUG-2 (highlighter two-pass
-tail flicker) are both **FIXED** (2026-06-09), and BUG-3 (Ctrl-C/Z/\\ and Ctrl-S/Q taken by the
-tty) is **FIXED** (2026-10-16), and BUG-4 (a deploy removed a running geex's unpack) is **FIXED** (2026-10-18); BUG-5 and BUG-6 are **FIXED** (2026-10-18). BUG-7 (stale text after a terminal resize, found
-while dogfooding the markdown preview) is **FIXED** (2026-11-06). BUG-8 (an attestation missed the
-undone hunks of its group, found by a property test) is **FIXED** (2026-11-09). BUG-9 (an attestation didn't
-relabel a compacted ledger's checkpoint blame, found by the verify pass) is **FIXED**
-(2026-11-09). BUG-10 (a tab character drew zero columns wide, found looking at item 18.7) is
-**FIXED** (2026-11-09, on the `editor-comfort` branch). BUG-11 (a byte that isn't UTF-8 made the
-input go deaf, found by geex-d3's review of item 19) is **FIXED** (2026-11-09, on the
-`editor-assist` branch). BUG-12 (far into a very long line, the word motions, the editing keys and typing stalled
-the key loop; found by mod-verify's review of ADR-0052) and BUG-13 (every frame painted the whole
-of a long line, found measuring BUG-12) are **FIXED** (2026-11-12, on the `long-lines` branch). BUG-14 (Alt+Z after
-an MCP `edit` command crashed the loop) and BUG-15 (an invalid UTF-8 byte on screen could crash a
-paint), both older than that branch and found by mod-verify's review of it, are **FIXED**
-(2026-11-12, on the `crash-fixes` branch). BUG-16 (the markdown preview can't render a file with
-a byte that isn't UTF-8; it says "render failed", gracefully) is **FIXED** (2026-11-16, on the
-`save-followups` branch). BUG-17 (a long line with
-an emoji or © before an invalid byte froze every key on it; in 0.6.0) is **FIXED** (2026-11-13,
-on the `search` branch), released in 0.7.0. BUG-18 (a first save trimming every line's trailing
-whitespace stalled for seconds on a big file; found measuring item 9) is **FIXED** (2026-11-15, on
-the `bug-18` branch). BUG-19 (a rename into a directory that isn't there reports success and
-leaves the file; found writing a test on `save-off-loop`) and BUG-20 (closing the terminal ended
-geex at once, and could cut a save's write) are **FIXED** (2026-11-16, on the `save-followups`
-branch). BUG-21 (a disk that hung held geex's stop: 22 s from the installed binary, forever under
-`mix run`; found checking a hung write live, 2026-11-16) is **FIXED** (2026-11-17, on the `bug-21`
-branch: the stop is bounded at 10 s). BUG-22 (one file that hung stalled every file call in geex,
-and could leave no key working; BUG-21's follow-up) is **FIXED** (2026-11-18, on the `raw-files`
-branch: the user's files go through `Geex.Disk`, without OTP's file server, and a FIFO is never
-opened). BUG-23 (`search-project` crashed the loop through a link to a name past Latin-1; found in
-BUG-22's review) is **FIXED** on the same branch. BUG-24 (symlinked folders never in the tree,
-and outside git no symlink) and BUG-25 (dot folders missing outside git), both reported by the
-maintainer, are **FIXED** (2026-11-22, on the `tree-links` branch: a symlinked folder is listed
-when opened, one level at a time, ADR-0034's amendment). BUG-26 (one `Alt+N` over a project
-search's results can stat every result line in the key loop; found 2026-11-23 reviewing item 24)
-is **FIXED** (2026-11-23, with item 24: the result lines are resolved off the loop). BUG-27
-(under load, stopping a `!` can KILL it before its TERM lands; seen in a test) is **FIXED**
-(2026-12-11: the TERM went to a process group not made yet; it now waits for the group, and the
-KILL counts from the TERM; ADR-0042's amendment). BUG-28 (keys typed during a stall arrive
-together; Esc then a letter reads as Alt+letter) is parked (below).
-BUG-16 and BUG-18 to BUG-26, fixed since the 0.7.0 tag, are released in 0.8.0. BUG-29 (`Alt+Y`'s
-descriptions cut at 100 columns: four in General, most in Commands, widened 2026-12-11) is
-**FIXED** (2026-12-11: a cut line ends in "…"; ADR-0040's amendment). BUG-30 (`inotifywait`'s errors written to the terminal, scrambling the
-screen; filed 2026-12-08) is **FIXED** (2026-12-11: a watch's stderr goes to the log, and no watch
-starts on a folder that isn't there; ADR-0034's amendment). BUG-31 (a test timing a long line's insert by the wall clock
-failed CI under load, on a commit that only changed an image) is **FIXED** (2026-12-11: it counts
-the insert's reductions; ADR-0057 makes that the rule). BUG-32 (`frame_cost_test.exs`'s 150 ms
-clock bounds trip when the machine is busy) is **FIXED** (2026-12-11: it counts reductions, in each
-process a frame waits on; ADR-0057's amendment). BUG-33 (showing the
-edits pane moved some file panes' text and not others) is **FIXED** (2026-12-11, the maintainer's
-rule: a pane that changes size keeps its text until its cursor moves; ADR-0039's amendment).
-BUG-35 (a typed character's frame waits on work that grows with the file; found measuring BUG-32)
-is **FIXED** (2026-12-11: the highlighter keeps the edits since its last pass, and a frame shifts
-only the spans it shows; a pass reads the text, not a snapshot; ADR-0035's amendment). Found on the
-way: BUG-38 (each frame copies the buffer's whole snapshot, twice) is **FIXED** (2026-12-11: a key
-and a frame read a view of the text and the blame of the rows shown, the text joined once per
-change; ADR-0035's amendment), and BUG-39 (an insert costs the buffer work that grows with the
-file's lines) is **FIXED** (2026-12-12: the text is kept in pieces, and an edit rebuilds the one
-it is in; ADR-0058). Found measuring that:
-BUG-40 (each frame measures every line of the file for the horizontal scroll bar, half a repaint
-on a 900 KB file) is **FIXED** (2026-12-11: measured once per change, ADR-0035's amendment; and
-2026-12-12: only the piece of the text that changed, ADR-0058's). Found
-deciding the tree: BUG-41 (one undo
-replays every edit the file has recorded, and the key loop waits for it) is **FIXED** (2026-12-12:
-the history keeps a state every 100 commands, and an undo starts from one; ADR-0058), and found
-building that, BUG-44 (taking back a change the ledger compacted away said it already read as it
-did) is **FIXED** (2026-12-12: it says the change isn't in the history).
-BUG-42 (a file name in wide characters draws over the editor's text) is **FIXED** (2026-12-11:
-names are cut and padded by display columns). Found moving the drawing out of `loop.ex`: BUG-43 (a
-line typed past the minibuffer's right edge is out of sight) is **FIXED** (2026-12-11: the row
-scrolls with the cursor). BUG-34 (a file watch whose
-`inotifywait` exits at start is dead, and nothing says so; found fixing BUG-30) is **FIXED**
-(2026-12-11: on Linux geex runs `inotifywait` itself, under a shell that ends with it, so the
-watchers hear `:stop`; ADR-0034's amendment). BUG-36 (`long_line_loop_test.exs`'s non-ASCII
-clock check trips on a busy machine; found checking BUG-27) is **FIXED** (2026-12-11: it counts
-reductions, and a call trace checks the byte sets stay compiled, which no count sees; ADR-0057's
-amendment). BUG-28 is **parked** (2026-12-11, the maintainer's word; no
-fix is certain, the one candidate being a keyboard protocol that tells Esc from Alt).
-BUG-37 (the HTTP listener's libraries had published security advisories, which CI printed and
-passed) is **FIXED** (2026-12-11: bandit 1.16.0, hpax 1.1.1, plug 1.20.5, plug_crypto 2.2.1, and
-CI runs `mix hex.audit`, which fails on the next advisory).
+**Bugs:** [bugs.md](bugs.md) has the ones still open, and [bugs-fixed.md](bugs-fixed.md) every
+fixed one, with its cause and its fix. Open: BUG-28 (keys typed while the screen was stalled arrive
+together, so Esc then a letter reads as Alt+letter), parked 2026-12-11 at the maintainer's word. No
+fix is certain, the one candidate being a keyboard protocol that tells Esc from Alt.
 
 ---
 

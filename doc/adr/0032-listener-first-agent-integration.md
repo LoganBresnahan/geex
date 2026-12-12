@@ -512,7 +512,7 @@ with no hash match needed, a created file has a use after all. Relayed by the co
 
 An attestation credits a reconcile group as a whole, including the group's commands that are
 undone and waiting on the redo stack, so step (e)'s "an undone hunk loses its mark, and redo
-restores it" also holds after a late attestation (BUG-8, [bugs.md](../bugs.md), found by a
+restores it" also holds after a late attestation (BUG-8, [bugs-fixed.md](../bugs-fixed.md), found by a
 property test, [ADR-0044](0044-property-tests-with-stream-data.md)):
 
 - **Which group a late attestation may match.** The newest undone group (its commands on the

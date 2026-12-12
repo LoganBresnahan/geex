@@ -206,7 +206,8 @@ inject a stub via `Geex.Reconcile`'s `:start_watcher` option.
   that heading to the version and its date, `## X.Y.Z — YYYY-MM-DD` (ADR-0041's
   2026-11-23 amendment).
 - **Bugs found but not fixed → [doc/bugs.md](doc/bugs.md)**, with the verified
-  root cause; when fixed, move the verification to testing.md.
+  root cause; when one is fixed, its entry moves to the top of
+  [doc/bugs-fixed.md](doc/bugs-fixed.md), and the verification goes to testing.md.
 - **[doc/notes.md](doc/notes.md)** is design-space exploration and brain-dumps
   — non-authoritative; don't cite it as a plan.
 

@@ -193,7 +193,7 @@ character, Enter or Backspace 0.5–1.4 s → 10–12 ms.
 **The guard.** `test/geex/loop/long_line_loop_test.exs` times keys, typing (a quote on a line full
 of strings too) and the repaint after each on the 2 MB line: a key under 50 ms, a repaint under
 100 ms. A non-ASCII long line still costs a walk up to the cursor or the scroll, several times
-cheaper than before (doc/bugs.md, BUG-12's remainder).
+cheaper than before (doc/bugs-fixed.md, BUG-12's remainder).
 
 ## Amendment (2026-11-15): a save leaves the key loop and the buffer; a quit waits for it and names unsaved edits
 
@@ -338,7 +338,7 @@ they exit again it forces the exit".
   short, changes nothing (its 1 s stands). Should the loop not get as far as stopping, geex stops
   anyway after 35 s (`Geex.CLI` told under the binary, `System.stop/0` under `mix run`), past the
   wait so it never cuts a save the loop would let finish.
-- **A disk that hangs still holds the stop** ([bugs.md](../bugs.md) BUG-21, open). The second
+- **A disk that hangs still holds the stop** ([bugs-fixed.md](../bugs-fixed.md) BUG-21, open). The second
   quit and the shutdown's deadline leave the loop on time, but a file read that never returns
   holds OTP's one file server, every `File` call behind it, so the stop itself waits: 22 s from
   the installed binary (its tree's children killed at their shutdown timeouts, then the halt),
@@ -383,7 +383,7 @@ changing nothing; Esc not calling a shutdown off),
 stays).
 
 **See** `lib/geex/loop.ex` (`shutdown/0`, `shutdown/1`, `quit/1`, `saving_label/1`),
-`lib/geex/cli/signals.ex`, `lib/geex/terminal_io.ex`, [bugs.md](../bugs.md) BUG-20 and BUG-21.
+`lib/geex/cli/signals.ex`, `lib/geex/terminal_io.ex`, [bugs-fixed.md](../bugs-fixed.md) BUG-20 and BUG-21.
 
 ## Amendment (2026-11-18): the user's files without OTP's file server (BUG-22)
 
@@ -392,7 +392,7 @@ call in geex, the loop's own among them: Elixir's `File` calls that aren't `:raw
 OTP's one file server, `file_server_2`, which makes each call itself, so one that never returns
 holds every other behind it, on any file. A clean open file replaced by a FIFO was enough: the
 watcher read it, the next `open` asked `File.exists?/1`, and no key worked until a signal
-([bugs.md](../bugs.md) BUG-22).
+([bugs-fixed.md](../bugs-fixed.md) BUG-22).
 
 - **The user's files go through `Geex.Disk`.** Each call runs in the caller: `:raw` (a read, a
   write, a stat, a delete), or `:prim_file`, which the file server itself calls, where `:file` has
@@ -447,7 +447,7 @@ save and the buffer's own save answering `:not_regular`, the edit kept),
 `test/geex/search/project_test.exs` (links to `projł`, `日本` and `café`, BUG-23), and
 `test/support/fifo.ex` (a FIFO, and the writer that ends a read left waiting on it).
 
-**See** `lib/geex/disk.ex`, [bugs.md](../bugs.md) BUG-22 and BUG-23.
+**See** `lib/geex/disk.ex`, [bugs-fixed.md](../bugs-fixed.md) BUG-22 and BUG-23.
 
 ## Amendment (2026-12-11): the frame guard counts work; a typed character's frame waits on the file (BUG-32, BUG-35)
 
@@ -521,7 +521,7 @@ the buffer and again out of the Session, 5.2 ms a frame on that file, where the 
 1 ms (BUG-38).
 
 **See** `lib/geex/highlight/optimistic.ex`, `test/geex/highlight/optimistic_test.exs`,
-`test/geex/loop/frame_cost_test.exs`, [bugs.md](../bugs.md) BUG-35, BUG-38 and BUG-39.
+`test/geex/loop/frame_cost_test.exs`, [bugs-fixed.md](../bugs-fixed.md) BUG-35, BUG-38 and BUG-39.
 
 ## Amendment (2026-12-11, later still): a frame copies what it draws (BUG-38)
 

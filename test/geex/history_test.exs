@@ -417,7 +417,7 @@ defmodule Geex.HistoryTest do
       # Attestable only while one of its commands is kept: a compaction that folds every command
       # of the group into the checkpoint (keep <= the typed edits, when not aiming) drops its
       # stamp, so a late attestation finds no group, even for the newest write (a known limit,
-      # bugs.md BUG-9).
+      # bugs-fixed.md BUG-9).
       if group in Enum.map(History.attestable_groups(restored), & &1.group) do
         agent = {:agent, %{harness: "claude-code", session: session}}
         h = Enum.reduce(steps, History.attest(restored, group, agent), &run_op/2)

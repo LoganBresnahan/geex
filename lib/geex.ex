@@ -21,7 +21,7 @@ defmodule Geex do
       `SIGINT`/Ctrl-C for its `BREAK:` inspect-a-live-node menu (which is why a bare
       Ctrl-C doesn't quit and `sigint` is absent from `os:set_signal/2`). Ctrl-C itself
       never sends SIGINT here: `Geex.TerminalIO` turns the tty's signal keys off, so it
-      arrives as a key ([BUG-3](../doc/bugs.md)). With the menu off, a SIGINT from outside
+      arrives as a key ([BUG-3](../doc/bugs-fixed.md)). With the menu off, a SIGINT from outside
       ends the VM instead of the menu taking the terminal. (`SIGTERM` and `SIGHUP` leave in
       order through `Geex.CLI.Signals`, the terminal restored and a write under way let finish,
       so `kill` is safe.)

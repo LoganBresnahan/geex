@@ -274,7 +274,7 @@ patches. It is fork-only, never sent upstream. Its `FORK.md` is the contract.
   (§3).
 - **Ctrl-C still kills geex outright,** under the binary and under `mix run` alike. `prim_tty`'s
   raw mode leaves `isig` on, so the terminal sends SIGINT. That is
-  [BUG-3](../bugs.md), not part of this ADR. (Fixed the same day: `Geex.TerminalIO` turns the
+  [BUG-3](../bugs-fixed.md), not part of this ADR. (Fixed the same day: `Geex.TerminalIO` turns the
   tty's signal keys and flow control off, so Ctrl-C quits through the keymap.)
 
 ## See
@@ -312,7 +312,7 @@ patches. It is fork-only, never sent upstream. Its `FORK.md` is the contract.
   out the last session's keep, the ledgers' locks and the discovery file each make one: §3's
   stop took 22 s from the binary (each such child killed at its shutdown timeout, then the halt),
   and under `mix run` never ended (Mix's own stop callback lists files the same way, and nothing
-  on `init:stop/0`'s way has a time limit). [bugs.md](../bugs.md) BUG-21.
+  on `init:stop/0`'s way has a time limit). [bugs-fixed.md](../bugs-fixed.md) BUG-21.
 - **`Geex.StopWatchdog`.** The loop arms it as it leaves (`exit_editor`, before the last session's
   keep, so its 10 s run from the quit), and so do `Geex.stop/0`, `Geex.CLI` on its quit and, under
   the binary, the signals' backstop (the entry process may itself be stuck opening a file before it
@@ -339,7 +339,7 @@ patches. It is fork-only, never sent upstream. Its `FORK.md` is the contract.
   next start). The save's own read and write still go through the file server, so until the stop one
   file that hangs stalls every other `File` call in geex, the loop's own among them (a clean buffer
   whose file becomes a FIFO wedges it, and only a signal ends geex, at 45 s); `:raw` there would
-  confine it (not done, [bugs.md](../bugs.md) BUG-21; done 2026-11-18, BUG-22,
+  confine it (not done, [bugs-fixed.md](../bugs-fixed.md) BUG-21; done 2026-11-18, BUG-22,
   [ADR-0035](0035-the-loop-never-waits.md)'s 2026-11-18 amendment). `-shutdown_time` for `mix
   run` would bound `init:stop/0` too; the watchdog makes it needless.
 

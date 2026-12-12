@@ -98,8 +98,9 @@ what remains), in the same commit. The "Where we are" section quotes test
 counts and slice lists that go stale silently — flag a count that's off by
 more than the last slice.
 
-**bugs.md**: a fixed bug moves its verification to testing.md; an open bug the
-change touched is either fixed or still accurately described.
+**bugs.md**: a fixed bug's entry moves to the top of bugs-fixed.md and its
+verification goes to testing.md; an open bug the change touched is either fixed or
+still accurately described.
 
 **README / presets/README.md**: status claims still true (e.g. the Claude Code
 preset row must not claim "verified end-to-end" until a live harness run has

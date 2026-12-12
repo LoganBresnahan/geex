@@ -167,7 +167,7 @@ clickable. Half of it is here: Enter on a highlighted line opens the `path:line[
    (`Text.location_span/1`, pure; a property: the span's text reads back as the same location),
    and asks `Geex.Disk` whether it names a regular file under the root. The loop keeps the answer
    with the line. A project search's result lines go the same way, with their own reader
-   (`Search.Project.locations/1`), which fixes [BUG-26](../bugs.md): today one `Alt+N` over the
+   (`Search.Project.locations/1`), which fixes [BUG-26](../bugs-fixed.md): today one `Alt+N` over the
    results can stat every line in the loop. Drawing, a click and `Alt+N` then only look the
    answer up; none of them touches the disk.
 2. **Locations are drawn as links,** only those resolved to a file: the span is drawn

@@ -111,7 +111,7 @@ six sleeps that stand in for an event, move to §1–§4 when a change touches t
 
 ## See
 
-- [bugs.md](../bugs.md) BUG-31; [testing.md](../testing.md), the 2026-12-11 entries.
+- [bugs-fixed.md](../bugs-fixed.md) BUG-31; [testing.md](../testing.md), the 2026-12-11 entries.
 - captAInHook's `CLAUDE.md` (invariant 2) and `doc/platform.md` § Wall-clock steps.
 
 ## Amendment — 2026-12-11, later the same day: a call's work counted in the process that did it (BUG-32)

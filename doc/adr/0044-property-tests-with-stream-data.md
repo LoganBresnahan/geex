@@ -276,7 +276,7 @@ measuring what the properties catch. What it found, and what changed:
   cases to 100. The laws are the same and the inputs more varied; depth comes from
   `GEEX_PROPERTY_RUNS`. A trade-off, stated here rather than hidden in "the same laws".
 - **BUG-9**, older than this ADR: an attestation doesn't relabel a checkpoint's `base_blame`.
-  Logged in [bugs.md](../bugs.md), not fixed.
+  Logged in [bugs-fixed.md](../bugs-fixed.md), not fixed.
 
 ## Amendment — 2026-11-12: the shared generators by default, wider
 

@@ -124,7 +124,7 @@ Measured on a prototype, which gives the same text and the same blame as today's
 
 ## See
 
-[bugs.md](../bugs.md) BUG-39 and BUG-41; `lib/geex/buffer/doc.ex`, `blame.ex`, `history.ex`;
+[bugs-fixed.md](../bugs-fixed.md) BUG-39 and BUG-41; `lib/geex/buffer/doc.ex`, `blame.ex`, `history.ex`;
 `test/geex/buffer/doc_walks_test.exs`.
 
 ---
