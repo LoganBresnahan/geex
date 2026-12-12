@@ -19,12 +19,11 @@ defmodule Geex.Blame do
   So an agent's hunk marks exactly the lines it rewrote, pressing Enter at the end of a line
   marks only the new line, and typing on an agent's line makes that line yours, as in
   `git blame`. An undone command's lines lose
-  its mark because the blame is rebuilt from the remaining history (`replay/2`).
+  its mark because the blame is rebuilt from the commands that are left (`Geex.History`).
 
   Pure: `value -> value`, like the dispatch core.
   """
 
-  alias Geex.{EditorState, Runner}
   alias Geex.Buffer.Doc
   alias Geex.Command.Meta
 
@@ -42,24 +41,30 @@ defmodule Geex.Blame do
   def new(doc), do: [{Doc.line_count(doc), nil}]
 
   @doc """
-  The blame of `entries`, one per line, for a document of `count` lines: entries past its end are
-  dropped and lines with none are unwritten, as a ledger's checkpoint whose blame doesn't match
-  its text is read (ADR-0058).
+  The blame of `entries`, one per line, for a document of `count` lines. Any other number of them,
+  as a damaged checkpoint can have, says nothing of whose a line is, so every line is unwritten.
 
       iex> you = {:human, nil}
       iex> Geex.Blame.from_entries([you, you, nil], 3)
       [{2, {:human, nil}}, {1, nil}]
-      iex> Geex.Blame.from_entries([you, you, nil], 1)
-      [{1, {:human, nil}}]
-      iex> Geex.Blame.from_entries([you], 3)
-      [{1, {:human, nil}}, {2, nil}]
+      iex> Geex.Blame.from_entries([you, nil], 3)
+      [{3, nil}]
   """
   @spec from_entries([entry()], pos_integer()) :: t()
-  def from_entries(entries, count) do
-    entries = Enum.take(entries, count)
-    runs = push({count - length(entries), nil}, [])
-    List.foldr(entries, runs, &push({1, &1}, &2))
-  end
+  def from_entries(entries, count) when length(entries) == count,
+    do: List.foldr(entries, [], &push({1, &1}, &2))
+
+  def from_entries(_entries, count), do: [{count, nil}]
+
+  @doc """
+  The memory `blame` takes, in bytes, if it shares no run with another: a list cell and a tuple for
+  each run.
+
+      iex> Geex.Blame.bytes([{2, {:human, nil}}, {1, nil}])
+      80
+  """
+  @spec bytes(t()) :: non_neg_integer()
+  def bytes(blame), do: 40 * length(blame)
 
   @doc """
   Every line's entry, in order.
@@ -153,40 +158,24 @@ defmodule Geex.Blame do
   end
 
   @doc """
-  Replay `commands` (oldest first) over `base`, the way `Geex.Runner.replay/2` does, and
-  build the blame alongside, starting from `base_blame` (by default every line unwritten; a
-  compacted ledger's checkpoint carries the blame its base had). Returns the resulting editor
-  state and its blame.
-  """
-  @spec replay(EditorState.t(), [struct()], t() | nil) ::
-          {:ok, EditorState.t(), t()} | {:error, {term(), struct()}}
-  def replay(%EditorState{} = base, commands, base_blame \\ nil) when is_list(commands) do
-    start = base_blame || new(EditorState.doc(base))
-
-    Enum.reduce_while(commands, {:ok, base, start}, fn command, {:ok, editor, blame} ->
-      case Runner.apply_command(command, editor) do
-        {:ok, next} ->
-          blame = step(blame, EditorState.doc(editor), EditorState.doc(next), writer(command))
-          {:cont, {:ok, next, blame}}
-
-        {:error, reason} ->
-          {:halt, {:error, {reason, command}}}
-      end
-    end)
-  end
-
-  @doc """
-  A late attestation: the lines last written by reconcile `group` now carry `actor`.
+  A late attestation: the lines last written by reconcile `group` now carry `actor`. The runs after
+  the last of them are shared, not copied, and a blame without any is the one given: the history
+  relabels each state it keeps (`Geex.History.attest/3`), and most share their runs.
 
       iex> Geex.Blame.relabel([{1, {:external, 7}}, {2, nil}, {1, {:external, 8}}], 7, {:agent, %{}})
       [{1, {{:agent, %{}}, 7}}, {2, nil}, {1, {:external, 8}}]
   """
   @spec relabel(t(), pos_integer(), Meta.actor()) :: t()
-  def relabel(blame, group, actor) do
-    List.foldr(blame, [], fn
-      {lines, {_old, ^group}}, runs -> push({lines, {actor, group}}, runs)
-      run, runs -> push(run, runs)
-    end)
+  def relabel(blame, group, actor), do: relabelled(blame, group, actor) || blame
+
+  defp relabelled([], _group, _actor), do: nil
+
+  defp relabelled([{lines, {_old, group}} | runs], group, actor),
+    do: push({lines, {actor, group}}, relabel(runs, group, actor))
+
+  defp relabelled([run | runs], group, actor) do
+    runs = relabelled(runs, group, actor)
+    runs && push(run, runs)
   end
 
   defp group(%Meta{reconcile: %{group: group}}), do: group

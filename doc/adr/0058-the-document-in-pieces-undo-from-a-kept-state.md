@@ -259,3 +259,38 @@ the same screen (medians of 61, an idle machine):
 
 **What still reads all of a text** is what is about all of it: a search, a replace's plan, a hash,
 a save. Those that take long run off the key loop ([ADR-0035](0035-the-loop-never-waits.md)).
+
+## Amendment (2026-12-12, fifth): what the kept states hold, and where an undo changed the text
+
+A review of all four amendments above, by a second agent, found three costs they missed and one rule
+that reads a damaged ledger wrong.
+
+- **What the kept states take is bounded** (§4, and the last of the Consequences). A state holds the
+  pieces edited since the one before it, and a piece is a line of any length: 3,000 characters typed
+  in a file that is one 5 MB line kept 30 copies of that line, 150 MB. Each state now has the bytes
+  it takes beside the one before it (`Doc.share/2`: the text of the pieces only it has, its list of
+  pieces, its blame's runs), and the history keeps the newest that fit in 64 MB, the last two
+  whatever they take. Typing in that file now keeps 60 MB. An undo back past the oldest replays from
+  the base, once, and keeps states again on its way: there, one second at the 1,101st undo in a row,
+  and 30 ms for most of the others. In a file of ordinary lines a state is counted at a few KB, or a
+  few hundred where the edits are all over 100,000 lines, so 64 MB holds tens of thousands of edits.
+- **An attestation shares what it doesn't change.** It credits a group's lines in every kept blame
+  (the second amendment), and copied each of those blames to do it, even with none of the group's
+  lines left in them. With 4,000 runs and 70 states kept, 4 MB for each write an agent makes; now
+  nothing.
+- **Where an undo changed the text is found from the pieces** (§2). The fourth amendment says none of
+  its 48 keys costs more in a long file. It counted the loop's work, and not the buffer's, which the
+  loop waits for. The highlighter is told where an undo, a redo, a revert or a fast-forward changed
+  the text, and that was found by comparing the whole text before with the whole text after: 2.6
+  million reductions in 100,000 lines, and 27,000 in 1,000. `Footprint.between/2` takes the two
+  documents and starts from the lines they share. It gives the same answer, which a property holds
+  to the old one, for 38,000. `size_cost_test.exs` counts the buffer's work too now, and looks there
+  for what reads a text as a whole. In 100,000 lines (3.9 MB) an undo goes from 4.9 ms to 2.8 and a
+  redo from 2.7 to 0.5.
+- **A checkpoint with a writer too few or too many credits no line.** §3 had its blame "brought to
+  that count". One entry lost moves every writer after it to the line before its own, so nearly
+  every line was credited to its neighbour's. Only a ledger damaged or edited by hand has one, and
+  who wrote its lines is no longer known.
+
+The reference a kept state is held to, every command replayed over the base, is now in the tests
+(`test/support/blame_reference.ex`): nothing in `lib/` replays that way.

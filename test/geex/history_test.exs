@@ -3,7 +3,7 @@ defmodule Geex.HistoryTest do
   use ExUnitProperties
   doctest Geex.History
 
-  alias Geex.{Blame, Command, EditorState, Gen, History, Reconcile, Runner}
+  alias Geex.{Blame, BlameReference, Command, EditorState, Gen, History, Reconcile, Runner}
   alias Geex.Ledger.{Codec, Compact, Restore}
   alias Geex.Command.Meta
   alias Geex.Commands.{Delete, Insert, Replace}
@@ -176,19 +176,21 @@ defmodule Geex.HistoryTest do
     test "attest credits the group's lines in a kept state, through an undo" do
       {:ok, h} = History.group(History.new("a\nb"), [replace(1, "B")], "a\nB")
       h = run_op({:typed, 110}, h)
-      assert [{100, _, _}] = h.kept
+      assert [{100, _, _, _}] = h.kept
       agent = {:agent, %{harness: "claude-code", session: "s1"}}
       {:ok, h, _} = h |> History.attest(1, agent) |> History.undo()
       assert List.last(Blame.entries(h.blame)) == {agent, 1}
     end
 
-    # A ledger geex wrote always has one entry per line; one edited by hand, or cut short, may not.
-    test "a checkpoint's blame is brought to its text's lines" do
+    # A ledger geex wrote always has one entry per line; one edited by hand may not, and then
+    # nothing says which line an entry was about.
+    test "a checkpoint with a writer too few or too many credits no line" do
       you = {:human, nil}
 
       for {entries, blame} <- [
-            {[you], [{1, you}, {2, nil}]},
-            {[you, you, you, nil, nil], [{3, you}]}
+            {[you, nil, nil], [{1, you}, {2, nil}]},
+            {[you], [{3, nil}]},
+            {[you, you, you, you], [{3, nil}]}
           ] do
         h = History.from_checkpoint("a\nb\nc", entries, "a\nb\nc", 1)
         assert h.blame == blame
@@ -245,7 +247,8 @@ defmodule Geex.HistoryTest do
       final = Enum.reduce(ops, History.new(base), &run_op/2)
 
       {:ok, via_runner} = Runner.replay(final.base, History.commands_oldest_first(final))
-      {:ok, editor, blame} = Blame.replay(final.base, History.commands_oldest_first(final))
+      commands = History.commands_oldest_first(final)
+      {:ok, editor, blame} = BlameReference.replay(final.base, commands)
 
       assert EditorState.text(via_runner) == History.text(final)
       assert editor == final.editor
@@ -255,21 +258,38 @@ defmodule Geex.HistoryTest do
   end
 
   # ADR-0058 §4: the history keeps a state every 100 commands for an undo to start from. Each is a
-  # cache of what the commands before it make of the base, and one past an undo is gone.
+  # cache of what the commands before it make of the base, and one past an undo is gone. The newest
+  # are kept, as many as fit in `keep_bytes` and the last two in any case, so an undo of more may
+  # find none to start from.
   property "a state kept is what a replay from the base gives, after any transition" do
-    check all({base, ops} <- transitions()) do
-      Enum.reduce(ops, History.new(base), fn op, was ->
+    check all(
+            {base, ops} <- transitions(),
+            back <- list_of({:undo_many, integer(1..300)}, max_length: 3),
+            typed <- list_of({:typed, integer(0..250)}, length: length(back) + 1),
+            keep_bytes <- frequency([{1, constant(nil)}, {2, integer(0..12_000)}])
+          ) do
+      start = History.new(base)
+      start = if keep_bytes, do: %{start | keep_bytes: keep_bytes}, else: start
+
+      Enum.reduce(Enum.intersperse(typed, :undo) ++ back ++ ops, start, fn op, was ->
         h = run_op(op, was)
         assert h.count == length(h.commands)
-        assert Enum.map(h.kept, &elem(&1, 0)) == Enum.map(div(h.count, 100)..1//-1, &(&1 * 100))
+
+        every = Enum.map(div(h.count, 100)..1//-1, &(&1 * 100))
+        kept = Enum.map(h.kept, &elem(&1, 0))
+        assert kept == Enum.take(every, length(kept))
+        if every != [], do: assert(kept != [])
+        if keep_bytes == nil, do: assert(kept == every)
+        assert length(kept) <= 2 or Enum.sum_by(h.kept, &elem(&1, 3)) <= h.keep_bytes
+        for {_, _, blame, bytes} <- h.kept, do: assert(bytes >= Blame.bytes(blame))
 
         # What they hold changes when one is kept or let go, and when an attestation credits them.
         if h.kept != was.kept or match?({:attest, _, _}, op) do
           commands = History.commands_oldest_first(h)
 
-          for {n, editor, blame} <- h.kept do
+          for {n, editor, blame, _bytes} <- h.kept do
             first = Enum.take(commands, n)
-            assert Blame.replay(h.base, first, h.base_blame) == {:ok, editor, blame}
+            assert BlameReference.replay(h.base, first, h.base_blame) == {:ok, editor, blame}
           end
         end
 
@@ -283,22 +303,71 @@ defmodule Geex.HistoryTest do
       h = Enum.reduce(ops, History.new(base), &run_op/2)
       n = rem(seed, h.count + 1)
       first = h |> History.commands_oldest_first() |> Enum.take(n)
-      assert History.state_after(h, n) == Blame.replay(h.base, first, h.base_blame)
+      assert History.state_after(h, n) == BlameReference.replay(h.base, first, h.base_blame)
     end
   end
 
   # BUG-41: an undo replayed every command the file has recorded, while the key loop waited. After
   # 200 and after 5,000 it goes back to one command short of a kept state, so it replays 99, the
   # most there is; after 201 to a kept state, which is there already.
+  # And so it does where no two states fit in what may be kept.
   test "an undo after 5,000 edits costs what it does after 200" do
-    cost = fn typed ->
-      h = run_op({:typed, typed}, History.new(String.duplicate("a line of text\n", 2_000)))
+    cost = fn typed, keep_bytes ->
+      h = %{History.new(String.duplicate("a line of text\n", 2_000)) | keep_bytes: keep_bytes}
+      h = run_op({:typed, typed}, h)
       {reductions, {:ok, _, _}} = Geex.Cost.reductions(fn -> History.undo_step(h) end)
       reductions
     end
 
-    assert cost.(5_000) < 2 * cost.(200)
-    assert cost.(201) < cost.(200) / 10
+    enough = History.new("").keep_bytes
+
+    for keep_bytes <- [enough, 0],
+        do: assert(cost.(5_000, keep_bytes) < 2 * cost.(200, enough))
+
+    assert cost.(201, enough) < cost.(200, enough) / 10
+  end
+
+  # 1,000 lines are 16 pieces. The first hundred edits are in one of them, the next in another.
+  test "a kept state counts what it takes beside the one before it, not all since the base" do
+    h = History.new(Enum.map_join(1..1_000, "\n", &"line #{&1} of a file"))
+
+    h =
+      for line <- [10, 900], _ <- 1..100, reduce: h do
+        h ->
+          {:ok, h} = History.dispatch(h, insert(line, 0, "x"))
+          h
+      end
+
+    assert [{200, _, _, second}, {100, _, _, first}] = h.kept
+    assert first > 1_000
+    assert second < 1.5 * first
+  end
+
+  # A state kept of a file that is one long line has a copy of that line: 3,000 characters typed in
+  # one of 5 MB held 150 MB (ADR-0058's amendment of 2026-12-12). Measured here by the binaries the
+  # process has: ten states of 100 KB, the base's and the last document's.
+  test "what the history of a long line holds is bounded" do
+    held = fn typed ->
+      fn ->
+        h = %{History.new(String.duplicate("a", 100_000)) | keep_bytes: 1_050_000}
+
+        h =
+          Enum.reduce(1..typed, h, fn i, h ->
+            {:ok, h} = History.dispatch(h, insert(0, i, "x"))
+            h
+          end)
+
+        :erlang.garbage_collect()
+        {:binary, held} = Process.info(self(), :binary)
+        {length(h.kept), held |> Enum.uniq_by(&elem(&1, 0)) |> Enum.sum_by(&elem(&1, 1))}
+      end
+      |> Task.async()
+      |> Task.await()
+    end
+
+    assert {5, _} = held.(500)
+    assert {10, bytes} = held.(3_000)
+    assert bytes < 1_300_000
   end
 
   # ADR-0044 §8.2: attribution is the history's. Whoever the blame names for a line is the writer
@@ -584,6 +653,8 @@ defmodule Geex.HistoryTest do
   defp run_op(:undo, h), do: step(History.undo(h), h)
   defp run_op(:redo, h), do: step(History.redo(h), h)
   defp run_op(:sync, h), do: History.sync(h)
+
+  defp run_op({:undo_many, k}, h), do: step(History.undo_many(h, min(k, h.count)), h)
 
   defp run_op({:typed, n}, h) do
     Enum.reduce(1..n//1, h, fn i, h ->

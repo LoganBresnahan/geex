@@ -22,8 +22,13 @@ defmodule Geex.Edit.Footprint do
   @type t :: %{at: non_neg_integer(), removed: non_neg_integer(), added: non_neg_integer()}
 
   @doc """
-  The byte footprint **between two texts** — the minimal single splice (the longest
-  common byte prefix + suffix) that turns `before` into `after`.
+  The byte footprint **between two documents** — the minimal single splice that turns the text of
+  `before` into `later`'s: what their longest common start, in bytes, and then their longest
+  common end leave between them.
+
+      iex> [before, later] = Enum.map(["one\\ntwo", "one\\ntoo"], &Geex.Buffer.Doc.new/1)
+      iex> Geex.Edit.Footprint.between(before, later)
+      %{at: 5, removed: 1, added: 1}
 
   Used for undo/redo ([ADR-0031](../../../doc/adr/0031-undo-redo-history-operations.md)),
   which revert/replay the document wholesale rather than running a command with a known
@@ -31,20 +36,45 @@ defmodule Geex.Edit.Footprint do
   splice is **exact**, and the reactor shifts its overlay by it just like a forward edit —
   so undo no longer flashes the whole region uncoloured while the re-highlight catches up.
   The footprint is expressed in `before`'s byte frame (the frame the live overlay is in).
+
+  Found from the lines they share (`Geex.Buffer.Doc.shared/2`), so it costs the lines that changed,
+  not the two texts.
   """
-  @spec between(String.t(), String.t()) :: t()
-  def between(before, aft) when is_binary(before) and is_binary(aft) do
-    prefix = :binary.longest_common_prefix([before, aft])
-    # Cap the suffix so the common prefix and suffix can't overlap in the shorter string
-    # (e.g. "aa" -> "aaa": prefix 2, suffix must be 0, giving an insert of 1 byte at 2).
-    max_suffix = min(byte_size(before), byte_size(aft)) - prefix
-    suffix = min(:binary.longest_common_suffix([before, aft]), max_suffix)
+  @spec between(Doc.t(), Doc.t()) :: t()
+  def between(%Doc{} = before, %Doc{} = later) do
+    {first, last} = Doc.shared(before, later)
+    {old, new} = {Doc.line_count(before) - last, Doc.line_count(later) - last}
+    least = min(Doc.bytes(before), Doc.bytes(later))
+
+    # One whose lines are all at the other's start ends there. Else they part within a line.
+    at =
+      if first == min(Doc.line_count(before), Doc.line_count(later)),
+        do: least,
+        else:
+          Doc.byte_offset(before, {first, 0}) +
+            :binary.longest_common_prefix([Doc.line(before, first), Doc.line(later, first)])
+
+    # Never more than the start leaves of the shorter ("aa" to "aaa" is one byte more at 2), which is
+    # what it comes to where one of them has no line of its own.
+    ending = min(least - at, common_end(before, old, later, new))
 
     %{
-      at: prefix,
-      removed: byte_size(before) - prefix - suffix,
-      added: byte_size(aft) - prefix - suffix
+      at: at,
+      removed: Doc.bytes(before) - at - ending,
+      added: Doc.bytes(later) - at - ending
     }
+  end
+
+  # The bytes two texts end with that are the same: the lines from row `old` of one and `new` of the
+  # other on, the newline before those, and what the lines before that end with.
+  defp common_end(before, old, later, new) do
+    lines =
+      if old == Doc.line_count(before),
+        do: 0,
+        else: Doc.bytes(before) - Doc.byte_offset(before, {old, 0}) + 1
+
+    lines +
+      :binary.longest_common_suffix([Doc.line(before, old - 1), Doc.line(later, new - 1)])
   end
 
   @doc "The byte footprint of `command` applied to the pre-edit `doc`, or `:unknown`."

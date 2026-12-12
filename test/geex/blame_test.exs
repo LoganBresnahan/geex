@@ -3,7 +3,7 @@ defmodule Geex.BlameTest do
   use ExUnitProperties
   doctest Geex.Blame
 
-  alias Geex.{Blame, Buffer, Command, EditorState, Gen, Reconcile}
+  alias Geex.{Blame, BlameReference, Buffer, Command, EditorState, Gen, Reconcile}
   alias Geex.Buffer.Doc
   alias Geex.Command.Meta
   alias Geex.Commands.{Insert, Replace}
@@ -68,8 +68,8 @@ defmodule Geex.BlameTest do
     end
   end
 
-  describe "replay/2" do
-    test "ends where Runner.replay/2 ends, with one entry per line" do
+  describe "a blame taken along two commands" do
+    test "has one entry per line, each its last writer's" do
       base = EditorState.new("one\ntwo\n")
       {:ok, c1} = Insert.parse(%{line: 1, col: 0, text: "new\n"})
 
@@ -78,10 +78,7 @@ defmodule Geex.BlameTest do
 
       cmds = [Command.put_meta(c1, Meta.human()), Command.put_meta(c2, Meta.new(agent("s9")))]
 
-      {:ok, via_runner} = Geex.Runner.replay(base, cmds)
-      {:ok, editor, blame} = Blame.replay(base, cmds)
-
-      assert EditorState.text(editor) == EditorState.text(via_runner)
+      {:ok, editor, blame} = BlameReference.replay(base, cmds)
       entries = Blame.entries(blame)
       assert length(entries) == length(EditorState.lines(editor))
       assert Enum.map(entries, &actor/1) == [agent("s9"), :human, nil, nil]
@@ -181,7 +178,7 @@ defmodule Geex.BlameTest do
           ) do
       start = EditorState.new(base)
       commands = commands_for(start, ops)
-      {:ok, _editor, blame} = Blame.replay(start, commands)
+      {:ok, _editor, blame} = BlameReference.replay(start, commands)
 
       relabelled =
         Enum.map(commands, fn
@@ -192,9 +189,21 @@ defmodule Geex.BlameTest do
             c
         end)
 
-      {:ok, _editor, expected} = Blame.replay(start, relabelled)
+      {:ok, _editor, expected} = BlameReference.replay(start, relabelled)
       assert Blame.relabel(blame, group, actor) == expected
     end
+  end
+
+  # The history relabels each state it keeps (ADR-0058 §4), and an attestation comes with every
+  # write an agent makes: a copy of each blame was 4 MB for 60 states of 2,000 runs.
+  test "relabel/3 shares every run after the last it changes, and a blame with none is itself" do
+    blame = Enum.flat_map(1..100, &[{1, {:external, &1}}, {2, {:human, nil}}])
+    assert :erts_debug.same(Blame.relabel(blame, 101, agent("s1")), blame)
+
+    relabelled = Blame.relabel(blame, 7, agent("s1"))
+    assert Enum.at(relabelled, 12) == {1, {agent("s1"), 7}}
+    assert List.replace_at(relabelled, 12, {1, {:external, 7}}) == blame
+    assert :erts_debug.same(Enum.drop(relabelled, 13), Enum.drop(blame, 13))
   end
 
   # Valid inserts against the document as it evolves: each op's line and column are seeds taken

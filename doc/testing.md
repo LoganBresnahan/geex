@@ -9013,3 +9013,32 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
 - **Not tested:** macOS.
 - `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2039
   tests + 95 properties + 251 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+
+### 2026-12-12 — What the kept states hold, and where an undo changed the text (ADR-0058's fifth amendment)
+
+- **Found** by the second agent's review of the document core, and each measured again here before
+  and after. Memory is what a process holds after a garbage collection: 3,000 characters typed in a
+  file of one 5 MB line, 150 MB beside the line, now 60. An attestation of one line, with 4,000 runs
+  of writers and 70 states kept: the live heap went from 3.9 to 7.6 MB, and now stays. An undo in
+  100,000 lines (3.9 MB): 4.9 ms, now 2.8; a redo 2.7, now 0.5.
+- **The count of what a state takes**, beside what it took, on seven kinds of file and editing: from
+  a little under to twice as much for edits all over a big file, the kind that adds up. The first
+  way of counting was eight times over there, and its second version lost the whole document when
+  two texts ended differently, which the doctest passed and the measuring didn't.
+- **Every undo of 3,000 on the 5 MB line:** 28 ms the median, one of 1.0 s where it passes the oldest
+  state kept and one of 0.36 s further back.
+- **Tests.** With any limit, the states kept are the newest, each what a replay from the base gives,
+  and no more than fit but for the last two; a long line's history measured by the binaries its
+  process has; a document shared with another is the same document, counts exactly what isn't the
+  other's memory, and finds every piece the edits left alone; a relabelled blame is the same term
+  where nothing changed; the footprint equals the old one on any two documents however cut. The
+  `size_cost_test.exs` check of every key counts the buffer's process, and its file has lines that
+  differ: with all alike, a line added made every comparison after it miss by one.
+- **The changed properties at 10,000 runs each**, 28, passed.
+- **Mutations**, in a scratch copy: 30. One showed a branch that did nothing, which is gone; one
+  needed a test, which it has; the others were caught.
+- **Not tested:** a file of more than 100,000 lines.
+- **Live** in tmux: the scripted session's 56 screens, undo, redo and a revert among them, are the
+  same as before.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2044
+  tests + 99 properties + 255 doctests, 0 failures, twice, the second with `--warnings-as-errors`.

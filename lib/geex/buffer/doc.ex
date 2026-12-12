@@ -59,6 +59,27 @@ defmodule Geex.Buffer.Doc do
     do: pieces |> Enum.map_intersperse("\n", &elem(&1, 1)) |> IO.iodata_to_binary()
 
   @doc """
+  Whether `text/1` is `text`, told piece by piece: nothing is joined, and two sizes that differ are
+  the whole answer.
+
+      iex> doc = Geex.Buffer.Doc.new("a\\nb")
+      iex> {Geex.Buffer.Doc.text?(doc, "a\\nb"), Geex.Buffer.Doc.text?(doc, "a\\nc")}
+      {true, false}
+  """
+  @spec text?(t(), String.t()) :: boolean()
+  def text?(%__MODULE__{pieces: pieces, bytes: bytes}, text),
+    do: bytes == byte_size(text) and text?(pieces, text, 0)
+
+  defp text?([{_lines, last}], text, at), do: binary_part(text, at, byte_size(last)) == last
+
+  defp text?([{_lines, piece} | rest], text, at) do
+    stop = at + byte_size(piece)
+
+    binary_part(text, at, byte_size(piece)) == piece and :binary.at(text, stop) == ?\n and
+      text?(rest, text, stop + 1)
+  end
+
+  @doc """
   The byte size of `text/1`, kept with the pieces: no walk.
 
       iex> Geex.Buffer.Doc.new("é\\nab") |> Geex.Buffer.Doc.bytes()
@@ -382,6 +403,51 @@ defmodule Geex.Buffer.Doc do
     do: same(pieces, last, [known | acc])
 
   defp same(pieces, last, acc), do: {acc, pieces, last}
+
+  # What a list takes for each thing in it, and a piece for itself beside its text, in bytes; and
+  # how many pieces ahead `share/2` looks for one.
+  @cell 16
+  @piece 80
+  @ahead 64
+
+  @doc """
+  `doc` with `other`'s own pieces for the ones they both have, and about how many bytes it takes
+  beside `other`, once both are held (`Geex.History` keeps some): the text of the pieces only `doc`
+  has, and the list up to where the two end alike. A piece can be equal and not be the same memory,
+  as after a letter typed and taken back. One that has moved past more than #{@ahead} others since
+  isn't found, and counts.
+
+      iex> other = Geex.Buffer.Doc.new(String.duplicate("twelve bytes\\n", 10_000))
+      iex> {:ok, doc} = Geex.Buffer.Doc.insert(other, {5_000, 0}, "a")
+      iex> {^doc, bytes} = Geex.Buffer.Doc.share(doc, other)
+      iex> {Geex.Buffer.Doc.bytes(doc), bytes}
+      {130_001, 2_176}
+  """
+  @spec share(t(), t()) :: {t(), non_neg_integer()}
+  def share(%__MODULE__{} = doc, %__MODULE__{} = other) do
+    {mine, theirs} = unlike(Enum.reverse(doc.pieces), Enum.reverse(other.pieces))
+
+    {pieces, {_theirs, bytes}} =
+      doc.pieces
+      |> Enum.take(mine)
+      |> Enum.map_reduce({other.pieces, 0}, fn {_lines, text} = piece, {theirs, bytes} ->
+        case find_piece(theirs, piece, @ahead) do
+          nil -> {piece, {theirs, bytes + @cell + @piece + byte_size(text)}}
+          {same, theirs} -> {same, {theirs, bytes + @cell}}
+        end
+      end)
+
+    {%{doc | pieces: pieces ++ Enum.drop(other.pieces, theirs)}, bytes}
+  end
+
+  # How many pieces each of two lists has after those both start with.
+  defp unlike([piece | a], [piece | b]), do: unlike(a, b)
+  defp unlike(a, b), do: {length(a), length(b)}
+
+  # `piece` as one of the next `n` of `pieces`, and the pieces after that one.
+  defp find_piece([same | rest], piece, _n) when same == piece, do: {same, rest}
+  defp find_piece([_ | rest], piece, n) when n > 1, do: find_piece(rest, piece, n - 1)
+  defp find_piece(_pieces, _piece, _n), do: nil
 
   # --- pieces ---
 

@@ -1,15 +1,17 @@
 defmodule Geex.Loop.SizeCostTest do
   # ADR-0035's frame rule, held to the size of the file itself: what the loop does for a key or the
-  # mouse, and for the frame after it, doesn't grow with the file. `frame_cost_test.exs` bounds
-  # what that costs on one file, where a walk of every line hides in what drawing takes. Uses the
-  # global Session, Renderer and Clipboard and a trace, so not async.
+  # mouse, and for the frame after it, doesn't grow with the file, nor what it waits for the buffer
+  # to do. `frame_cost_test.exs` bounds what that costs on one file, where a walk of every line
+  # hides in what drawing takes. Uses the global Session, Renderer and Clipboard and a trace, so
+  # not async.
   use ExUnit.Case, async: false
 
   alias Geex.{Buffer, Calls, Clipboard, Cost, Loop, Selection, Session}
   alias Geex.Buffer.Doc
 
-  # The cursor is put on its `(`, and what is selected is `(a, b)`.
-  @line "  def add(a, b), do: a + b\n"
+  # The cursor is put on its `(`, and what is selected is `(a, b)`. Each has its number, as lines
+  # that are all alike cost a line added every comparison after it.
+  @line "  def add(a, b), do: a + b"
   @col 9
   @row 500
 
@@ -32,7 +34,7 @@ defmodule Geex.Loop.SizeCostTest do
   # A loop on a file of `lines` lines, its cursor in the middle, drawn once.
   defp open(dir, lines) do
     path = Path.join(dir, "#{lines}.ex")
-    File.write!(path, String.duplicate(@line, lines))
+    File.write!(path, Enum.map_join(1..lines, "\n", &"#{@line} + #{1_000_000 + &1}"))
     {:ok, pid} = Session.open_file(path)
     state = %{Loop.new_state(120, 40) | tree_shown: false, edits_shown: false}
     {:noreply, state} = Loop.handle_info({:geex_active_buffer, pid}, state)
@@ -50,7 +52,7 @@ defmodule Geex.Loop.SizeCostTest do
     io(state, {:key, :enter})
   end
 
-  defp undo_all(pid), do: with({:ok, _, _} <- Buffer.undo(pid), do: undo_all(pid))
+  defp undo_all(pid), do: with({:ok, _, _} <- Buffer.undo(pid, reply: :view), do: undo_all(pid))
 
   # What is done, by name: what comes before it, not counted, then what is.
   defp deeds do
@@ -117,31 +119,47 @@ defmodule Geex.Loop.SizeCostTest do
   end
 
   # Counted in reductions (ADR-0057), the least of five runs, in a file of 1,000 lines and in one
-  # of 100,000 whose screen is alike but for the line numbers. What is let through is passing over
-  # the pieces of the text (ADR-0058), one for every 64 lines. Measured 2026-12-12: at most 1.14
-  # times the short file's; with the keys reading the text as a whole, 1.8 times for `down`, 3 for
-  # `backspace` and 5.6 for `grid_copy`.
+  # of 100,000 whose screen is alike but for the numbers. What is let through is passing over the
+  # pieces of the text (ADR-0058), one for every 64 lines. Measured 2026-12-12: the loop's at most
+  # 1.11 times the short file's, where keys that read the text as a whole took 1.8 (`down`) to 5.6
+  # (`grid_copy`); the buffer's at most 35,000 more, 22 for each piece more, where an undo that
+  # compared the text before it with the text after took 2.6 million.
   test "a key and its frame cost the same in a file a hundred times as long", %{dir: dir} do
-    work = fn state, deed -> elem(Cost.reductions(fn -> state |> deed.() |> repaint() end), 0) end
-
     [short, long] =
       for lines <- [1_000, 100_000] do
-        opened = open(dir, lines)
+        {_, pid, _} = opened = open(dir, lines)
+
+        work = fn state, deed ->
+          {mine, [buffer], _} = Cost.reductions(fn -> state |> deed.() |> repaint() end, [pid])
+          {mine, buffer}
+        end
 
         for {name, before, deed} <- deeds(), into: %{} do
-          {name, Enum.min(for _ <- 1..5, do: on_opened(opened, before, deed, work))}
+          {mine, buffer} =
+            Enum.unzip(for _ <- 1..5, do: on_opened(opened, before, deed, work))
+
+          {name, {Enum.min(mine), Enum.min(buffer)}}
         end
       end
 
-    grown = for {name, count} <- long, count > 1.25 * short[name], do: {name, short[name], count}
-    assert grown == [], "more in the long file (short, long): #{inspect(grown, limit: :infinity)}"
+    # A walk of the lines costs at least one for each of the 99,000 more.
+    grown =
+      for {name, {mine, buffer} = count} <- long,
+          {short_mine, short_buffer} = short[name],
+          mine > 1.25 * short_mine or buffer > short_buffer + 50_000,
+          do: {name, short[name], count}
+
+    assert grown == [],
+           "more in the long file, {loop, buffer} short and long: " <>
+             inspect(grown, limit: :infinity)
   end
 
   # What reads a text as a whole, or asks a buffer for all of it. A BIF walks a text faster than
   # passing over its pieces, so the count above doesn't see one walk: this looks for the call.
   @wholes [{Doc, :new, 1}, {Doc, :text, 1}, {Doc, :lines, 1}, {Buffer, :snapshot, 1}] ++
             [{Buffer, :snapshot, 2}, {Session, :snapshot, 0}] ++
-            for(f <- [:match, :matches, :split], arity <- [2, 3], do: {:binary, f, arity})
+            for(f <- [:match, :matches, :split], arity <- [2, 3], do: {:binary, f, arity}) ++
+            [{:binary, :longest_common_prefix, 1}, {:binary, :longest_common_suffix, 1}]
 
   test "no key and no frame reads the text as a whole", %{dir: dir} do
     opened = open(dir, 1_000)
@@ -150,19 +168,26 @@ defmodule Geex.Loop.SizeCostTest do
     given = fn
       name, [%Doc{} = doc] -> {name, Doc.bytes(doc) > 8_192}
       name, [text | _] when is_binary(text) -> {name, byte_size(text) > 8_192}
+      name, [[_, _] = texts] -> {name, Enum.any?(texts, &(byte_size(&1) > 8_192))}
       name, _ -> {name, true}
     end
 
-    calls = fn state, deed ->
-      elem(Cost.calls([self()], @wholes, given, fn -> state |> deed.() |> repaint() end), 0)
+    {_, buffer, _} = opened
+
+    # The buffer joins the text once after a change, for whoever asks it for the text.
+    for {pid, may} <- [{self(), []}, {buffer, [:text]}] do
+      calls = fn state, deed ->
+        elem(Cost.calls([pid], @wholes, given, fn -> state |> deed.() |> repaint() end), 0)
+      end
+
+      whole =
+        for {name, before, deed} <- deeds(),
+            {call, true} <- on_opened(opened, before, deed, calls),
+            call not in may,
+            do: {name, call}
+
+      assert whole == [], "read as a whole: #{inspect(whole, limit: :infinity)}"
     end
-
-    whole =
-      for {name, before, deed} <- deeds(),
-          {call, true} <- on_opened(opened, before, deed, calls),
-          do: {name, call}
-
-    assert whole == [], "read as a whole: #{inspect(whole, limit: :infinity)}"
   end
 
   # A snapshot copies the text's lines, the blame and the history to whoever asks. What needs a

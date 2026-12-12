@@ -9,10 +9,12 @@ defmodule Geex.Buffer.DocWalksTest do
 
   alias Geex.{Blame, Cost, Gen}
   alias Geex.Buffer.Doc
+  alias Geex.Edit.Footprint
 
   defmodule Was do
     @moduledoc false
-    # `Geex.Buffer.Doc` and `Geex.Blame.step/4` before BUG-39, on plain lists of lines.
+    # `Geex.Buffer.Doc` and `Geex.Blame.step/4` before BUG-39, on plain lists of lines, and
+    # `Geex.Edit.Footprint.between/2` as it was on two texts.
 
     def byte_offset(lines, {row, col}) do
       row = row |> max(0) |> min(length(lines) - 1)
@@ -64,6 +66,18 @@ defmodule Geex.Buffer.DocWalksTest do
         end
 
       head ++ middle ++ Enum.take(rest, -suffix)
+    end
+
+    def between(before, later) do
+      first = :binary.longest_common_prefix([before, later])
+      left = min(byte_size(before), byte_size(later)) - first
+      last = min(:binary.longest_common_suffix([before, later]), left)
+
+      %{
+        at: first,
+        removed: byte_size(before) - first - last,
+        added: byte_size(later) - first - last
+      }
     end
 
     defp fetch_line(lines, row) do
@@ -209,6 +223,21 @@ defmodule Geex.Buffer.DocWalksTest do
 
   defp l(bytes), do: String.duplicate("x", bytes)
 
+  property "text?/2 is whether the text is that one" do
+    check all({a, b} <- two(), at <- integer(0..1_000), byte <- member_of([?\n, ?x])) do
+      [text, other] = for doc <- [a, b], do: Doc.text(doc)
+      assert Doc.text?(a, text)
+      assert Doc.text?(a, other) == (text == other)
+
+      # One of the same size, a byte of it another.
+      if text != "" do
+        {before, <<_, rest::binary>>} = :erlang.split_binary(text, rem(at, byte_size(text)))
+        near = before <> <<byte>> <> rest
+        assert Doc.text?(a, near) == (text == near)
+      end
+    end
+  end
+
   property "byte_offset/2 is what the list functions counted, clamped the same" do
     check all(doc <- doc(), at <- pos(doc)) do
       assert Doc.byte_offset(doc, at) == Was.byte_offset(Doc.lines(doc), at)
@@ -261,10 +290,13 @@ defmodule Geex.Buffer.DocWalksTest do
           start = Doc.byte_offset(doc, from)
           assert text == binary_part(Doc.text(doc), start, Doc.byte_offset(doc, to) - start)
 
-        # The range a `replace/3` refuses, it refuses with the same error.
-        {:error, _} = error ->
-          {r1, _} = from
-          if r1 >= 0, do: assert(Doc.replace(doc, {from, to}, "") == error)
+        # The range a `replace/3` refuses, it refuses with the same error, and any before the first
+        # line, where `replace/3` counts back from the last (invariant 3).
+        {:error, _} = error when elem(from, 0) >= 0 ->
+          assert Doc.replace(doc, {from, to}, "") == error
+
+        error ->
+          assert error == {:error, :row_out_of_range}
       end
     end
   end
@@ -339,6 +371,12 @@ defmodule Geex.Buffer.DocWalksTest do
     end
   end
 
+  property "Footprint.between/2 is the splice between the two texts" do
+    check all({a, b} <- two()) do
+      assert Footprint.between(a, b) == Was.between(Doc.text(a), Doc.text(b))
+    end
+  end
+
   # What the extent of a file is kept by (`Geex.Loop.Extent`): an edit asks for the pieces it changed.
   property "by_piece/3 answers for every piece, asking only for those between the shared ends" do
     check all({a, b} <- two()) do
@@ -363,6 +401,60 @@ defmodule Geex.Buffer.DocWalksTest do
 
       refute_received {:asked, _}
     end
+  end
+
+  # What the history keeps of a document (ADR-0058 §4): the pieces the state before it has are that
+  # one's own, and what is counted is the rest of it.
+  property "share/2 is the document, and counts what of it isn't the other's memory" do
+    check all({other, doc} <- two()) do
+      {shared, bytes} = doc |> copied() |> Doc.share(other)
+      assert shared == doc
+
+      own = Enum.reject(shared.pieces, &held?(&1, other.pieces))
+      cells = Enum.reject(tails(shared.pieces), &held?(&1, tails(other.pieces)))
+      texts = Enum.sum_by(own, fn {_lines, text} -> 80 + byte_size(text) end)
+      assert bytes == 16 * length(cells) + texts
+    end
+  end
+
+  # Every edit leaves something of its own in the piece it makes, so no piece is another's equal.
+  property "share/2 finds every piece the edits since left as it was" do
+    check all(
+            lines <- integer(1..40),
+            other <- Gen.doc_of(Enum.map_join(1..lines, "\n", &"line #{&1}")),
+            edits <- list_of({pair(), pair(), boolean()}, max_length: 8)
+          ) do
+      doc =
+        for {{a, b, split?}, n} <- Enum.with_index(edits), reduce: other do
+          doc ->
+            text = if split?, do: "<#{n}\n>", else: "<#{n}>"
+            {:ok, doc} = Doc.replace(doc, Enum.min_max([at(doc, a), at(doc, b)]), text)
+            doc
+        end
+
+      {shared, _bytes} = doc |> copied() |> Doc.share(other)
+      own = Enum.reject(shared.pieces, &held?(&1, other.pieces))
+      assert own == Enum.reject(doc.pieces, &(&1 in other.pieces))
+    end
+  end
+
+  defp pair, do: {integer(0..1_000), integer(0..1_000)}
+
+  # The same value with none of its memory.
+  defp copied(term), do: term |> :erlang.term_to_binary() |> :erlang.binary_to_term()
+
+  defp tails(list), do: Enum.map(0..(length(list) - 1), &Enum.drop(list, &1))
+  defp held?(term, terms), do: Enum.any?(terms, &:erts_debug.same(&1, term))
+
+  test "share/2 looks a little way ahead for a piece, so it costs the pieces" do
+    cost = fn lines ->
+      [a, b] = for mark <- ["a", "b"], do: Doc.new(Enum.map_join(1..lines, "\n", &"#{mark}#{&1}"))
+      {count, {^a, _bytes}} = Cost.reductions(fn -> Doc.share(a, b) end)
+      count
+    end
+
+    # 16 times the pieces, every one of them changed.
+    assert cost.(160_000) < 20 * cost.(10_000)
   end
 
   property "Blame.step/4 is what it was, after an edit and between any two documents" do

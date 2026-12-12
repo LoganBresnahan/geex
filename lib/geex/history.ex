@@ -19,7 +19,10 @@ defmodule Geex.History do
     * `kept` — the document and its blame as they stood after every 100th command still applied,
       newest first, so an undo replays at most the 99 after one rather than all of them
       ([ADR-0058](`e:doc/adr/0058-the-document-in-pieces-undo-from-a-kept-state.md`) §4). A cache:
-      a replay from `base` gives the same.
+      a replay from `base` gives the same. Each with the bytes it takes beside the one before it,
+      and only the newest, as many as fit in `keep_bytes`: one of a file that is a single long line
+      takes a copy of it. An undo back past them replays from `base`, and keeps states again on the
+      way.
     * `redo` — undone commands, newest first: the redo future. A new edit clears it.
     * `blame` — who last wrote each line (`Geex.Blame`): advanced by every applied command,
       rebuilt on undo, relabelled by an attestation.
@@ -41,8 +44,9 @@ defmodule Geex.History do
   alias Geex.Buffer.Doc
   alias Geex.Command.Meta
 
-  # A state is kept after every this many commands.
+  # A state is kept after every this many commands, and all of them may take this many bytes.
   @keep_every 100
+  @keep_bytes 64 * 1024 * 1024
 
   @enforce_keys [:base, :editor, :synced, :blame]
   defstruct [
@@ -54,6 +58,7 @@ defmodule Geex.History do
     commands: [],
     count: 0,
     kept: [],
+    keep_bytes: @keep_bytes,
     redo: [],
     dirty: false,
     seq: 0,
@@ -69,7 +74,8 @@ defmodule Geex.History do
           blame: Blame.t(),
           commands: [struct()],
           count: non_neg_integer(),
-          kept: [{pos_integer(), EditorState.t(), Blame.t()}],
+          kept: [{pos_integer(), EditorState.t(), Blame.t(), non_neg_integer()}],
+          keep_bytes: non_neg_integer(),
           redo: [struct()],
           dirty: boolean(),
           seq: non_neg_integer(),
@@ -122,7 +128,7 @@ defmodule Geex.History do
 
   @doc """
   The document and its blame as they stood after the first `n` commands: replayed from the newest
-  state kept at or before them, so at most 99 commands, however many there are (ADR-0058 §4).
+  state kept at or before them, so at most 99 commands while there is one (ADR-0058 §4).
 
       iex> h = Geex.History.new("ab")
       iex> {:ok, c} = Geex.Commands.Insert.parse(%{line: 0, col: 0, text: "x"})
@@ -132,12 +138,18 @@ defmodule Geex.History do
       {"ab", [{1, nil}]}
   """
   @spec state_after(t(), non_neg_integer()) ::
-          {:ok, EditorState.t(), Blame.t()} | {:error, {term(), struct()}}
+          {:ok, EditorState.t(), Blame.t()} | {:error, term()}
   def state_after(%__MODULE__{count: count} = h, n) when n >= 0 and n <= count do
-    {from, editor, blame} =
-      Enum.find(h.kept, {0, h.base, h.base_blame}, fn {at, _, _} -> at <= n end)
+    with {:ok, %{editor: editor, blame: blame}} <- back_to(h, n), do: {:ok, editor, blame}
+  end
 
-    Blame.replay(editor, h.commands |> Enum.slice(count - n, n - from) |> Enum.reverse(), blame)
+  # The history as it stood after its first `n` commands, but for `commands`: those after the newest
+  # state kept at or before them applied again, as they were, a state kept at every 100th.
+  defp back_to(h, n) do
+    kept = Enum.drop_while(h.kept, fn {at, _, _, _} -> at > n end)
+    {from, editor, blame, _} = List.first(kept, {0, h.base, h.base_blame, 0})
+    commands = h.commands |> Enum.slice(h.count - n, n - from) |> Enum.reverse()
+    apply_all(%{h | editor: editor, blame: blame, count: from, kept: kept}, commands)
   end
 
   @doc """
@@ -263,14 +275,11 @@ defmodule Geex.History do
   """
   @spec undo_many(t(), pos_integer()) :: {:ok, t(), [struct()]} | {:error, :nothing_to_undo}
   def undo_many(%__MODULE__{count: count} = h, k) when is_integer(k) and k > 0 and k <= count do
-    left = count - k
     {taken, rest} = Enum.split(h.commands, k)
 
-    case state_after(h, left) do
-      {:ok, editor, blame} ->
-        kept = Enum.drop_while(h.kept, fn {at, _, _} -> at > left end)
-        h = %{h | editor: editor, blame: blame, commands: rest, count: left, kept: kept}
-        {:ok, moved(h, Enum.reverse(taken) ++ h.redo, k), taken}
+    case back_to(h, count - k) do
+      {:ok, back} ->
+        {:ok, moved(%{back | commands: rest}, Enum.reverse(taken) ++ h.redo, k), taken}
 
       # They all applied once, so a replay can't fail; if one ever did, nothing changes.
       {:error, _reason} ->
@@ -328,7 +337,9 @@ defmodule Geex.History do
         blame: Blame.relabel(h.blame, group, actor),
         base_blame: Blame.relabel(h.base_blame, group, actor),
         kept:
-          for({n, editor, blame} <- h.kept, do: {n, editor, Blame.relabel(blame, group, actor)})
+          for {n, editor, blame, bytes} <- h.kept do
+            {n, editor, Blame.relabel(blame, group, actor), bytes}
+          end
     }
   end
 
@@ -441,8 +452,8 @@ defmodule Geex.History do
   defp in_group?(command, group),
     do: match?(%{reconcile: %{group: ^group}}, command.meta)
 
-  # The commands applied in order, each recorded with the document and blame it left, and every
-  # 100th of those states kept. All of them land, or none do: the first error is returned.
+  # The commands applied in order, each recorded with the document and blame it left, and the state
+  # after every 100th kept. All of them land, or none do: the first error is returned.
   defp apply_all(h, commands) do
     Enum.reduce_while(commands, {:ok, h}, fn command, {:ok, h} ->
       case Runner.apply_command(command, h.editor) do
@@ -456,10 +467,27 @@ defmodule Geex.History do
     {before, later} = {EditorState.doc(h.editor), EditorState.doc(editor)}
     blame = Blame.step(h.blame, before, later, Blame.writer(command))
     count = h.count + 1
-    kept = if rem(count, @keep_every) == 0, do: [{count, editor, blame} | h.kept], else: h.kept
-    commands = [command | h.commands]
-    %{h | editor: editor, blame: blame, commands: commands, count: count, kept: kept}
+    h = %{h | editor: editor, blame: blame, commands: [command | h.commands], count: count}
+    if rem(count, @keep_every) == 0, do: keep(h), else: h
   end
+
+  # The state as it is now kept, and the oldest let go that don't fit in `keep_bytes`. Not the one
+  # before this, however big: an undo of the last command starts from it.
+  defp keep(%{kept: kept} = h) do
+    before = if kept == [], do: h.base, else: kept |> hd() |> elem(1)
+    {doc, bytes} = Doc.share(EditorState.doc(h.editor), EditorState.doc(before))
+    bytes = bytes + Blame.bytes(h.blame)
+    {last, older} = Enum.split(kept, 1)
+    left = Enum.reduce(last, h.keep_bytes - bytes, fn {_, _, _, bytes}, left -> left - bytes end)
+    editor = %{h.editor | doc: doc}
+    state = {h.count, editor, h.blame, bytes}
+    %{h | editor: editor, kept: [state | last ++ fitting(older, left)]}
+  end
+
+  defp fitting([{_, _, _, bytes} = state | older], left) when bytes <= left,
+    do: [state | fitting(older, left - bytes)]
+
+  defp fitting(_older, _left), do: []
 
   # An undo or a redo of `k` commands, its document and commands in place: the redo stack, the
   # change clock bumped for each (an undo is a forward step on it, though it lowers the command
@@ -467,10 +495,5 @@ defmodule Geex.History do
   defp moved(h, redo, k),
     do: %{h | redo: redo, dirty: differs?(h.editor, h.synced), seq: h.seq + k}
 
-  # Whether the editor's text differs from `synced`. The sizes first, the editor's kept with it
-  # (`Doc.bytes/1`, BUG-39): they differ for almost every keystroke, and only equal sizes join
-  # the text to compare it.
-  defp differs?(editor, synced) do
-    Doc.bytes(EditorState.doc(editor)) != byte_size(synced) or EditorState.text(editor) != synced
-  end
+  defp differs?(editor, synced), do: not Doc.text?(EditorState.doc(editor), synced)
 end

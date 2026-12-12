@@ -448,10 +448,9 @@ defmodule Geex.Buffer do
   # A revert's commands, recorded as one group of the human's commands (ADR-0033 §7).
   defp revert_with(commands, state) do
     with {:ok, history} <- History.group(state.history, commands, nil) do
-      footprint = Footprint.between(History.text(state.history), History.text(history))
       entry = group_entry(:group, history, length(commands), nil)
       new_state = record(%{state | history: history}, entry)
-      notify_change(new_state, footprint)
+      notify_change(new_state, between(state.history, history))
       {:ok, new_state}
     end
   end
@@ -836,10 +835,9 @@ defmodule Geex.Buffer do
   defp keep_save_edits(state, history, {:cmd, cmd}), do: applied(state, history, cmd)
 
   defp keep_save_edits(state, history, {:group, commands}) do
-    footprint = Footprint.between(History.text(state.history), History.text(history))
     entry = group_entry(:group, history, length(commands), nil)
     new_state = record(%{state | history: history}, entry)
-    notify_change(new_state, footprint)
+    notify_change(new_state, between(state.history, history))
     new_state
   end
 
@@ -1054,12 +1052,11 @@ defmodule Geex.Buffer do
          {:ok, history} <- History.group(state.history, commands, baseline) do
       state = if credited?, do: drop_held(state), else: state
       state = if baseline, do: caught_up(state, baseline), else: state
-      {before, state} = text_of(state)
       entry = group_entry(:group, history, length(commands), Keyword.get(opts, :baseline))
-      {after_text, new_state} = text_of(record(%{state | history: history}, entry))
+      new_state = record(%{state | history: history}, entry)
       # One notification for the group: the byte footprint is the diff of the whole
       # transition (the same exact splice undo/redo uses), not a per-command footprint.
-      notify_change(new_state, Footprint.between(before, after_text))
+      notify_change(new_state, between(state.history, history))
       new_state = if baseline, do: notify_synced(new_state), else: new_state
       if notice = opts[:notice], do: notify_notice(new_state, notice)
       {snapshot, new_state} = snapshot_of(new_state)
@@ -1149,6 +1146,10 @@ defmodule Geex.Buffer do
     :ok
   end
 
+  # Where the text of one history became the other's.
+  defp between(before, later),
+    do: Footprint.between(EditorState.doc(before.editor), EditorState.doc(later.editor))
+
   defp notify_change(state, footprint) do
     msg = {:geex_buffer_change, self(), state.history.seq, footprint}
     for {_ref, pid} <- state.subscribers, do: send(pid, msg)
@@ -1156,7 +1157,7 @@ defmodule Geex.Buffer do
   end
 
   # An undo/redo result: swap in the new history and emit its byte footprint, the diff of the
-  # pre- and post-transition text (ADR-0031). One undo/redo reverts exactly one contiguous
+  # document before it and after (ADR-0031). One undo/redo reverts exactly one contiguous
   # command, so the minimal splice is exact and the overlay shifts like a forward edit rather
   # than resetting (no re-highlight flash). Returns the affected command so the view can place
   # the cursor.
@@ -1166,8 +1167,6 @@ defmodule Geex.Buffer do
   # step's topmost (a group's hunks run bottom up, so an earlier line's coordinates hold in the
   # text it left), for a redo its newest; and its `step` says how many moved.
   defp history_op(state, entry, {:ok, history, commands}, reply) do
-    {before, state} = text_of(state)
-
     new_state =
       Enum.reduce(commands, %{state | history: history}, fn _command, acc ->
         record(acc, entry)
@@ -1178,8 +1177,7 @@ defmodule Geex.Buffer do
         do: Enum.min_by(commands, &edit_start/1),
         else: List.last(commands)
 
-    {after_text, new_state} = text_of(new_state)
-    footprint = Footprint.between(before, after_text)
+    footprint = between(state.history, history)
     notify_change(new_state, footprint)
 
     {answer, new_state} = answer_of(new_state, reply)
@@ -1191,8 +1189,8 @@ defmodule Geex.Buffer do
     answer =
       if elem(edit_start(command), 0) == 1 do
         changed =
-          {position_at(after_text, footprint.at),
-           position_at(after_text, footprint.at + footprint.added)}
+          {position_at(answer.text, footprint.at),
+           position_at(answer.text, footprint.at + footprint.added)}
 
         Map.put(answer, :changed, changed)
       else
