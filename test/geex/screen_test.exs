@@ -124,6 +124,18 @@ defmodule Geex.ScreenTest do
       assert next == 3
       assert Screen.get_cell(s, 1, 0) == Cell.blank()
     end
+
+    # A row scrolled sideways draws from left of the screen (BUG-43).
+    test "nor is one whose first column is left of the screen: its second is blank" do
+      glyph = %Cell{char: "\u{5B57}", bg: {:ansi, 1}}
+      {s, next} = Screen.put_grapheme(Screen.new(5, 1), -1, 0, glyph)
+      assert next == 1
+      assert s.cells == %{{0, 0} => %{glyph | char: " "}}
+
+      assert Screen.draw_text(Screen.new(3, 1), -3, 0, "中文x").cells == %{
+               {1, 0} => %Cell{char: "x"}
+             }
+    end
   end
 
   describe "fill_rect/6" do

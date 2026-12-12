@@ -8,6 +8,9 @@ decision record (`doc/adr/`) or the bug (`doc/bugs.md`) behind it. Install or up
 
 ### Fixed
 
+- **A long line typed in `Alt+M` stays in view.** Past the right edge of the bottom row, what you
+  typed didn't show and the cursor stayed in the last column. The row now scrolls with the cursor,
+  in every prompt, and a question too long for the terminal ends on how to answer it (BUG-43).
 - **A file name in Chinese, Japanese or Korean, or with emoji, stays in its pane.** A long one
   ran out of the file tree and over the start of the editor's lines beside it, and in the finder
   and the edits pane it pushed what follows it out of line. Names are now cut and lined up by the

@@ -8,7 +8,7 @@ defmodule Geex.Loop.StatusLine do
   a preview has no cursor (ADR-0043 §1).
   """
 
-  alias Geex.{Cell, Minibuffer, Screen, Search, Selection, Theme, Width}
+  alias Geex.{Cell, Minibuffer, Screen, Search, Selection, Text, Theme, Width}
   alias Geex.Loop.{Reads, State, TabBar}
 
   # The mark for a buffer behind its file on disk; a click on it fast-forwards.
@@ -24,7 +24,7 @@ defmodule Geex.Loop.StatusLine do
   def draw(screen, %State{minibuffer: mb} = state, %Reads{active: view} = reads, cursor) do
     cond do
       Minibuffer.active?(mb) ->
-        {draw_minibuffer(screen, state), minibuffer_cursor(state)}
+        draw_minibuffer(screen, state)
 
       view == nil ->
         {draw_status(screen, state, "[no buffer]", ""), :hidden}
@@ -121,7 +121,7 @@ defmodule Geex.Loop.StatusLine do
         "✎ " <>
           harness <>
           "/" <>
-          Geex.Text.slice(session, 0, 8) <>
+          Text.slice(session, 0, 8) <>
           turn_label(who[:turn]) <>
           edited_by_you(who) <>
           while_label(who)
@@ -134,7 +134,7 @@ defmodule Geex.Loop.StatusLine do
     end
   end
 
-  defp turn_label(turn) when is_binary(turn), do: " · turn " <> Geex.Text.slice(turn, 0, 4) <> "…"
+  defp turn_label(turn) when is_binary(turn), do: " · turn " <> Text.slice(turn, 0, 4) <> "…"
   defp turn_label(_turn), do: ""
 
   # You edited the agent's change in the permission prompt before accepting it (ADR-0034 §8).
@@ -181,32 +181,41 @@ defmodule Geex.Loop.StatusLine do
   # **active-line background** (the same tint the cursor's row gets) so
   # the input field reads as a focused, distinct surface, yet stays clearly different from the
   # reverse-video status bar it replaces.
-  # A pre-fill the first key replaces (`Minibuffer.prefill/2`) is drawn the other way round from
-  # the row, as selected text reads: reversed, or plain where the row itself is reversed (the
-  # terminal palette's `mark` when it doesn't know the terminal's background).
+  # The hardware cursor is at the input's, counted in display columns (a wide glyph before it
+  # shifts it by two).
   defp draw_minibuffer(
          screen,
          %State{w: w, h: h, theme: %Theme{palette: pal}, minibuffer: mb} = state
        ) do
-    line = Minibuffer.prompt(mb) <> Minibuffer.value(mb) <> prompt_tail(state)
+    {prompt, value, tail} = {Minibuffer.prompt(mb), Minibuffer.value(mb), prompt_tail(state)}
+    {before, _after} = Text.split_at(value, mb.cursor)
+    input = Width.string(prompt)
+    stop = input + Width.string(value)
+    cursor = input + Width.string(before)
+
+    # What doesn't fit scrolls (BUG-43): the cursor in the middle of the row, or nearer its end
+    # when the text ends there.
+    left = (cursor - div(w, 2)) |> min(stop + Width.string(tail) + 1 - w) |> max(0)
     style = %Cell{fg: pal.fg, bg: pal.active_line_bg, attrs: pal.mark}
 
     screen =
       screen
       |> Screen.fill_rect(0, h - 1, w, 1, %{style | char: " "})
-      |> Screen.draw_text(0, h - 1, line, style)
+      |> Screen.draw_text(-left, h - 1, prompt, style)
+      |> Screen.draw_text(input - left, h - 1, value, value_style(style, mb.fresh))
+      |> Screen.draw_text(stop - left, h - 1, tail, style)
 
-    if mb.fresh do
-      flipped =
-        if :reverse in style.attrs,
-          do: List.delete(style.attrs, :reverse),
-          else: [:reverse | style.attrs]
+    {screen, {cursor - left, h - 1}}
+  end
 
-      x = Width.string(Minibuffer.prompt(mb))
-      Screen.draw_text(screen, x, h - 1, Minibuffer.value(mb), %{style | attrs: flipped})
-    else
-      screen
-    end
+  # A pre-fill the first key replaces (`Minibuffer.prefill/2`) is drawn the other way round from
+  # the row, as selected text reads: reversed, or plain where the row itself is reversed (the
+  # terminal palette's `mark` when it doesn't know the terminal's background).
+  defp value_style(style, false), do: style
+
+  defp value_style(%Cell{attrs: attrs} = style, true) do
+    reversed? = :reverse in attrs
+    %{style | attrs: if(reversed?, do: List.delete(attrs, :reverse), else: [:reverse | attrs])}
   end
 
   # What follows the search's query in its prompt: the count, and "wrapped" (Q3); the prompt is
@@ -217,13 +226,6 @@ defmodule Geex.Loop.StatusLine do
   end
 
   defp prompt_tail(%State{}), do: ""
-
-  # The hardware cursor position within the minibuffer: after the prompt, at the input cursor
-  # (counted in display columns so a wide glyph in the input shifts it by two).
-  defp minibuffer_cursor(%State{h: h, minibuffer: mb}) do
-    before = Minibuffer.value(mb) |> Geex.Text.graphemes() |> Enum.take(mb.cursor) |> Enum.join()
-    {Width.string(Minibuffer.prompt(mb)) + Width.string(before), h - 1}
-  end
 
   # "3 of 12": where the selection is among the matches, or how many there are; "…" while
   # they're being counted; "no match".

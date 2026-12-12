@@ -120,7 +120,9 @@ defmodule Geex.Loop.FrameTest do
           held? <- boolean(),
           focus <- member_of([:editor, :tree, :edits]),
           band <- member_of([:edits, :output]),
-          mode <- member_of([:inactive, :grid, :search, :palette, :files])
+          mode <- member_of([:inactive, :command, :grid, :search, :palette, :files]),
+          input <- Gen.fragment(invalid: false, max_length: 40),
+          col <- integer(0..60)
         ) do
       state = open(w, h, cursor)
 
@@ -146,7 +148,11 @@ defmodule Geex.Loop.FrameTest do
           edits_sel: sel,
           edits_view: Map.merge(state.edits_view, list),
           output: if(band == :output, do: out),
-          minibuffer: if(mode == :inactive, do: Minibuffer.new(), else: Minibuffer.open(mode))
+          minibuffer:
+            if(mode == :inactive,
+              do: Minibuffer.new(),
+              else: mode |> Minibuffer.open(input) |> Minibuffer.move_to(col)
+            )
       }
 
       rows = for n <- names, do: %{path: n, name: n, depth: 1, dir?: false, open?: false}
@@ -175,10 +181,7 @@ defmodule Geex.Loop.FrameTest do
     check all({state, reads} <- frames()) do
       {screen, cursor, _drawn} = Frame.draw(state, reads)
 
-      # A long input's cursor runs past the edge (BUG-43).
-      with {x, y} <- cursor,
-           false <- Minibuffer.active?(state.minibuffer),
-           do: assert(Screen.in_bounds?(screen, x, y))
+      with {x, y} <- cursor, do: assert(Screen.in_bounds?(screen, x, y))
 
       for y <- 0..(screen.h - 1), x <- 0..(screen.w - 1) do
         char = Screen.get_cell(screen, x, y).char

@@ -8694,3 +8694,21 @@ real run (the next push).
 
 **Not checked:**
 - the settings view, which still draws itself from the loop's reads.
+
+### 2026-12-11 — The minibuffer's row scrolls with its cursor (BUG-43)
+
+- **Seen live first** (tmux, 60 columns): a 72-column command showed its first 60, the cursor in the
+  last column whatever was pressed. After: typing shows the end, twenty steps left put the cursor
+  mid-row with text on both sides, two letters typed there land there, Home shows the prompt, and
+  Chinese typed at the end lines up with the cursor. The command ran as typed.
+- **Tests:** seven, each failing on the code before except the one where everything fits: the end
+  while typing, the middle, the start, a search's note after a long query, a question that ends on
+  its answer, a wide character cut by the left edge, a marked pre-fill, and the screen's own rule
+  for that cut. The frame's property has no exception for the minibuffer any more, and draws every
+  mode with an input and its cursor anywhere (10,000 runs).
+- **Mutations**, in a scratch copy: 12, all caught.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2004
+  tests + 81 properties + 240 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+
+**Not checked:**
+- a paste of megabytes into the minibuffer: each key walks the whole input, as before.

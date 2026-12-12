@@ -2,7 +2,7 @@ defmodule Geex.Loop.StatusLineTest do
   use ExUnit.Case, async: true
 
   alias Geex.Loop.{Reads, State, StatusLine}
-  alias Geex.Screen
+  alias Geex.{Minibuffer, Screen}
 
   describe "text/3 — fixed-width status line" do
     test "pads the label left and the position flush right" do
@@ -27,6 +27,52 @@ defmodule Geex.Loop.StatusLineTest do
 
     test "a too-long left segment still keeps a space before the position" do
       assert StatusLine.text("doc.txt  a long notice", "5:16", 20) =~ "notice 5:16"
+    end
+  end
+
+  describe "the minibuffer, when what it holds is longer than the row (BUG-43)" do
+    # The bottom row of a 20-column frame, and the cursor's column on it.
+    defp minibuffer(mb, search \\ nil) do
+      state = State.new(20, 5)
+      state = %{state | minibuffer: mb, search: search || state.search}
+      {screen, {x, 4}} = StatusLine.draw(Screen.new(20, 5), state, %Reads{}, :hidden)
+      {Enum.map_join(0..19, &Screen.get_cell(screen, &1, 4).char), x, screen}
+    end
+
+    test "what fits is drawn from the prompt, the cursor after it" do
+      assert {"geex:save as b.txt  ", 18, _} =
+               minibuffer(Minibuffer.open(:command, "save as b.txt"))
+    end
+
+    test "the row follows the cursor: the end while typing, what is around it further back" do
+      mb = Minibuffer.open(:command, "!echo one two three four five")
+      assert {"two three four five ", 19, _} = minibuffer(mb)
+      # In the middle of the row while there is text on both sides.
+      assert {"!echo one two three ", 10, _} = minibuffer(Minibuffer.move_to(mb, 10))
+      assert {"geex:!echo one two t", 5, _} = minibuffer(Minibuffer.move_to(mb, 0))
+    end
+
+    test "what a search says after its query shows too" do
+      state = State.new(20, 5)
+      mb = Minibuffer.open(:search, "a long query")
+      assert {"long query   wrapped", 10, _} = minibuffer(mb, %{state.search | note: "wrapped"})
+    end
+
+    test "a question too long for the row ends on how to answer it" do
+      mb = Minibuffer.ask(:confirm, "delete lib/a/long/path.ex? (y/n) ")
+      assert {"ong/path.ex? (y/n)  ", 19, _} = minibuffer(mb)
+    end
+
+    test "a wide character cut by the left edge is blank, and the cursor stays in line" do
+      assert {row, 19, screen} = minibuffer(Minibuffer.open(:command, String.duplicate("中", 12)))
+      assert row == " " <> String.duplicate("中", 9) <> " "
+      assert Screen.get_cell(screen, 1, 4).char == "中"
+    end
+
+    test "a pre-fill the first key replaces stays marked" do
+      {_row, 19, screen} = minibuffer(Minibuffer.prefill(:command, "a-path-longer-than-the-row"))
+      plain = Screen.get_cell(screen, 19, 4).attrs
+      assert Enum.all?(0..18, &(Screen.get_cell(screen, &1, 4).attrs != plain))
     end
   end
 

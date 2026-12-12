@@ -88,10 +88,10 @@ defmodule Geex.Screen do
   does not advance.
 
   `next_x` advances by the width regardless of clipping, so a glyph drawn partly
-  or wholly off-screen still keeps the columns after it aligned. A wide glyph with
-  **no room for its second column** at the right edge (`x` is the last column) is
-  *not* drawn — the lead alone would overflow the line — so it is padded with a
-  blank instead.
+  or wholly off-screen still keeps the columns after it aligned. A wide glyph that
+  an edge would cut in half (`x` is the last column, or `-1` on a row scrolled
+  sideways) is *not* drawn — the lead alone would overflow the line, and the second
+  column alone shows nothing — so the column it has on screen is a blank instead.
   """
   @spec put_grapheme(t(), integer(), integer(), Cell.t()) :: {t(), integer()}
   def put_grapheme(%__MODULE__{} = s, x, y, %Cell{char: g} = cell) do
@@ -106,16 +106,10 @@ defmodule Geex.Screen do
         {set_cell(s, x, y, cell), x + 1}
 
       2 ->
-        if x + 1 < s.w do
-          s = set_cell(s, x, y, cell)
-          s = set_cell(s, x + 1, y, %{cell | char: ""})
-          {s, x + 2}
-        else
-          # The continuation would fall off the right edge: drawing the lead alone
-          # puts a double-width glyph in the last column and overflows the line.
-          # Pad the column with a blank (carrying the glyph's style) instead.
-          {set_cell(s, x, y, %{cell | char: " "}), x + 2}
-        end
+        # Cut by an edge, the column it has is a blank carrying its style.
+        {lead, rest} = if x >= 0 and x + 1 < s.w, do: {cell.char, ""}, else: {" ", " "}
+        s = set_cell(s, x, y, %{cell | char: lead})
+        {set_cell(s, x + 1, y, %{cell | char: rest}), x + 2}
     end
   end
 
