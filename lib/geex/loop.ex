@@ -68,6 +68,7 @@ defmodule Geex.Loop do
   alias Geex.Loop.{
     Bindings,
     EditsPane,
+    Extent,
     FileOps,
     Frame,
     Keymap,
@@ -1836,8 +1837,8 @@ defmodule Geex.Loop do
     extend? = :shift in m.mods or :alt in m.mods
     state = %{enter_pane({:file, id}, state) | click: {now, m.x, m.y, :text}}
 
-    case pane_text(state, id) do
-      {tab, text} when m.y > rect.y ->
+    case pane_view(state, id) do
+      {tab, %{text: text}} when m.y > rect.y ->
         {{line, col} = pos, _edge} =
           Mouse.text_pos(text, rect, {tab.scroll, tab.hscroll}, {m.x, m.y}, state.tab_size)
 
@@ -1900,9 +1901,12 @@ defmodule Geex.Loop do
        ) do
     with true <- id == state.panes.pane and not Minibuffer.active?(state.minibuffer),
          {^id, rect} <- pane_rect(state, id),
-         {%{buffer: ^buffer} = tab, text} <- pane_text(state, id) do
+         {%{buffer: ^buffer} = tab, %{text: text} = view} <- pane_view(state, id) do
       {_pos, edge} = Mouse.text_pos(text, rect, {tab.scroll, tab.hscroll}, at, state.tab_size)
-      moved = if why == :scroll, do: scrolled(tab, text, rect, edge, state.tab_size), else: tab
+
+      moved =
+        if why == :scroll, do: scrolled(tab, extent(state, tab, view), rect, edge), else: tab
+
       stuck? = why == :scroll and {moved.scroll, moved.hscroll} == {tab.scroll, tab.hscroll}
       state = %{state | panes: Panes.update_shown(state.panes, id, fn _ -> moved end)}
 
@@ -1937,9 +1941,9 @@ defmodule Geex.Loop do
   end
 
   defp wheel_text(%State{} = state, id, rect, step) do
-    case pane_text(state, id) do
-      {tab, text} ->
-        hold_scroll(state, id, rect, scrolled(tab, text, rect, step, state.tab_size), text)
+    case pane_view(state, id) do
+      {tab, view} ->
+        hold_scroll(state, id, rect, scrolled(tab, extent(state, tab, view), rect, step), view)
 
       nil ->
         state
@@ -1948,11 +1952,11 @@ defmodule Geex.Loop do
 
   # Show `tab` (scrolled by the mouse) in pane `id`, keeping its cursor where it is, out of view
   # or not (`Panes` `hold`), until a key moves it.
-  defp hold_scroll(%State{} = state, id, rect, tab, text) do
+  defp hold_scroll(%State{} = state, id, rect, tab, view) do
     cursor =
       case {id == state.panes.pane, safe_active_buffer(), safe_session_view()} do
         {true, {:ok, pid}, {:ok, %{cursor: cursor}}} when pid == tab.buffer -> cursor
-        _ -> clamp_cursor(tab.cursor, text)
+        _ -> clamp_cursor(tab.cursor, view.text)
       end
 
     tab = %{tab | hold: {cursor, {rect.w, rect.h}}}
@@ -1962,7 +1966,7 @@ defmodule Geex.Loop do
   ## The scroll bars (ADR-0039 §7). A press on a bar takes its thumb: on the thumb, where it was
   ## pressed; on the track, by the middle, so the text jumps there. Dragging then scrolls the
   ## pane live, the thumb staying under the pointer, until the release. Where the bars are is
-  ## `Geex.Loop.ScrollBar` (pure), from the same text and scroll the frame drew.
+  ## `Geex.Loop.ScrollBar` (pure), from how far the text reaches and the scroll the frame drew.
 
   defp bar_or_text_press(%State{} = state, id, rect, m) do
     case Panes.shown(state.panes, id) do
@@ -1972,12 +1976,8 @@ defmodule Geex.Loop do
   end
 
   defp source_press(%State{} = state, id, rect, m) do
-    with {tab, text} <- pane_text(state, id),
-         {bar, cell} <-
-           ScrollBar.hit(
-             ScrollBar.layout(text, rect, {tab.scroll, tab.hscroll}, state.tab_size),
-             {m.x, m.y}
-           ) do
+    with {tab, view} <- pane_view(state, id),
+         {bar, cell} <- state |> bars(tab, view, rect) |> ScrollBar.hit({m.x, m.y}) do
       now = System.monotonic_time(:millisecond)
       state = %{enter_pane({:file, id}, state) | click: {now, m.x, m.y, :bar}}
       grab = ScrollBar.grab(bar, cell)
@@ -2008,31 +2008,33 @@ defmodule Geex.Loop do
          {x, y}
        ) do
     with {^id, rect} <- pane_rect(state, id),
-         {%{buffer: ^buffer} = tab, text} <- pane_text(state, id),
-         %ScrollBar{} = bar <-
-           Enum.find(
-             ScrollBar.layout(text, rect, {tab.scroll, tab.hscroll}, state.tab_size),
-             &(&1.axis == axis)
-           ) do
+         {%{buffer: ^buffer} = tab, view} <- pane_view(state, id),
+         %ScrollBar{} = bar <- state |> bars(tab, view, rect) |> Enum.find(&(&1.axis == axis)) do
       at = if axis == :v, do: y - bar.y, else: x - bar.x
       offset = ScrollBar.offset_at(bar, at - grab)
       tab = if axis == :v, do: %{tab | scroll: offset}, else: %{tab | hscroll: offset}
-      hold_scroll(state, id, rect, tab, text)
+      hold_scroll(state, id, rect, tab, view)
     else
       _ -> stop_drag(state)
     end
   end
 
+  defp bars(%State{} = state, tab, view, rect),
+    do: state |> extent(tab, view) |> ScrollBar.layout(rect, {tab.scroll, tab.hscroll})
+
+  # How far the text `tab` shows reaches: the last frame's answer, unless the text changed since.
+  defp extent(%State{} = state, tab, view),
+    do: Extent.of(state.extents[tab.buffer], view, state.tab_size)
+
   # Scroll a tab by `{columns, lines}`: not above the top or left of the text, and not further
   # down than its last line at the bottom of the pane (nor right than its widest line), unless it
   # was already there.
-  defp scrolled(tab, text, rect, {dx, dy}, tab_size) do
+  defp scrolled(tab, %Extent{lines: lines, widest: widest}, rect, {dx, dy}) do
     rows = max(rect.h - 2, 1)
-    lines = Viewport.line_count(text)
     bottom = max(lines - rows, 0)
     # The text columns: after the gutter, before the vertical scroll bar when there is one.
     cols = max(rect.w - Viewport.gutter_width(lines) - if(lines > rows, do: 1, else: 0), 1)
-    right = max(Viewport.max_line_width(text, tab_size) - cols, 0)
+    right = max(widest - cols, 0)
 
     %{
       tab
@@ -2495,12 +2497,12 @@ defmodule Geex.Loop do
     |> Enum.find(fn {pane, _rect} -> pane == id end)
   end
 
-  # Pane `id`'s shown tab and its buffer's text, or `nil` when it has none.
+  # Pane `id`'s shown tab and its buffer as read now, or `nil` when it has none.
   # A preview has no text to place a caret in, select or scroll by lines: nil (ADR-0043 §1).
-  defp pane_text(%State{} = state, id) do
+  defp pane_view(%State{} = state, id) do
     with %{buffer: pid, view: :source} = tab <- Panes.shown(state.panes, id),
-         {:ok, %{text: text}} <- safe_buffer_view(pid) do
-      {tab, text}
+         {:ok, view} <- safe_buffer_view(pid) do
+      {tab, view}
     else
       _ -> nil
     end
@@ -2565,14 +2567,14 @@ defmodule Geex.Loop do
 
     for id <- Panes.ids(panes),
         %{view: :source, buffer: pid} = tab <- [Panes.shown(panes, id)],
-        view = pane_view(tab, active, id == panes.pane and active_pid == {:ok, pid}),
+        view = tab_view(tab, active, id == panes.pane and active_pid == {:ok, pid}),
         into: %{},
         do: {id, view}
   end
 
-  defp pane_view(_tab, %{} = active, true), do: active
+  defp tab_view(_tab, %{} = active, true), do: active
 
-  defp pane_view(tab, _active, _active?) do
+  defp tab_view(tab, _active, _active?) do
     case safe_buffer_view(tab.buffer, tab.cursor) do
       {:ok, view} -> view
       :error -> nil

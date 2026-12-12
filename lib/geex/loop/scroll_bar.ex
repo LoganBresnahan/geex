@@ -3,7 +3,7 @@ defmodule Geex.Loop.ScrollBar do
   A file pane's two scroll bars ([ADR-0039](../../../doc/adr/0039-mouse.md) §7): where they are
   on screen, where the thumb sits, how one is drawn, and what scroll a press or a drag on one
   asks for. Pure. A pane draws its bars with `draw/3`; `Geex.Loop` finds the one under a press
-  with `layout/4` and `hit/2`.
+  with `layout/3` and `hit/2`.
 
   The vertical bar is the pane's last column, beside the text rows, shown when the text has more
   lines than rows. The horizontal bar is the pane's last row, under the text columns, shown when
@@ -11,7 +11,7 @@ defmodule Geex.Loop.ScrollBar do
   """
 
   alias Geex.{Cell, Rect, Screen, Theme}
-  alias Geex.Loop.Viewport
+  alias Geex.Loop.{Extent, Viewport}
 
   @enforce_keys [:axis, :x, :y, :len, :content, :offset]
   defstruct @enforce_keys
@@ -49,26 +49,22 @@ defmodule Geex.Loop.ScrollBar do
   end
 
   @doc """
-  The bars a file pane at `rect` showing `text` scrolled to `{scroll, hscroll}` draws: none, one
-  or both. `tab` is the tab size, which the widest line's width depends on (roadmap item 18.7).
+  The bars a file pane at `rect` draws for a text that reaches `extent`, scrolled to
+  `{scroll, hscroll}`: none, one or both.
 
       iex> rect = %Geex.Rect{x: 10, y: 0, w: 20, h: 6}
-      iex> text = Enum.map_join(1..9, "\\n", &"line \#{&1}")
-      iex> [v] = Geex.Loop.ScrollBar.layout(text, rect, {2, 0}, 2)
+      iex> [v] = Geex.Loop.ScrollBar.layout(%Geex.Loop.Extent{lines: 9, widest: 6}, rect, {2, 0})
       iex> {v.axis, v.x, v.y, v.len, v.content, v.offset}
       {:v, 29, 1, 4, 9, 2}
-      iex> Geex.Loop.ScrollBar.layout("short", rect, {0, 0}, 2)
+      iex> Geex.Loop.ScrollBar.layout(%Geex.Loop.Extent{lines: 1, widest: 5}, rect, {0, 0})
       []
   """
-  @spec layout(String.t(), Rect.t(), {non_neg_integer(), non_neg_integer()}, pos_integer()) ::
-          [t()]
-  def layout(text, %Rect{} = rect, {scroll, hscroll}, tab) do
-    lines = Viewport.line_count(text)
+  @spec layout(Extent.t(), Rect.t(), {non_neg_integer(), non_neg_integer()}) :: [t()]
+  def layout(%Extent{lines: lines, widest: widest}, %Rect{} = rect, {scroll, hscroll}) do
     rows = max(rect.h - 2, 0)
     vbar? = rows > 0 and lines > rows
     gw = Viewport.gutter_width(lines)
     cols = max(rect.w - if(vbar?, do: 1, else: 0) - gw, 0)
-    widest = if cols > 0, do: Viewport.max_line_width(text, tab), else: 0
 
     v =
       if vbar?,

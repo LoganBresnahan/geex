@@ -101,6 +101,9 @@ defmodule Geex.Loop.State do
     # and its highlight reactor, `%{pid => %{ref, reactor}}`.
     panes: nil,
     watched: %{},
+    # How far the text of each file on screen reaches (`Geex.Loop.Extent`), by buffer, as the last
+    # frame measured it.
+    extents: %{},
     # The markdown previews (ADR-0043 §3), by buffer: its preview process (monitored), the rows
     # it last sent per width, its status, the grammars its code blocks name, the widths it was
     # last told, and the last rows of any width (drawn, clipped, until a tab's own arrive).

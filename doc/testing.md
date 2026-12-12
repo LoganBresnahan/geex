@@ -8712,3 +8712,29 @@ real run (the next push).
 
 **Not checked:**
 - a paste of megabytes into the minibuffer: each key walks the whole input, as before.
+
+### 2026-12-11 — A text is measured once per change, not per frame (BUG-40, roadmap item 26.5)
+
+- **Timed first**, each part of a repaint of the 900 KB Elixir file (16.5 ms, medians of 21): the
+  widest line 8.1, the line count three times over 2.4, the cursor's line 1.0, the rows shown 1.4;
+  drawing the screen is the 3.6 left. And on 900 KB of Chinese, made for this: 50 ms, 23 of it the
+  widest line, whose order by bytes says little there.
+- **After** (medians of 41, idle machine; before and after in ms): repaint 18.8 and 7.3, Down 22.0
+  and 12.2, a notch of the wheel 28.3 and 8.1, a typed character 24.6 and 16.4; in Chinese 49.5 and
+  7.6, 48.9 and 8.3, 71.0 and 7.2, 54.0 and 34.7. At 100 KB between 3 and 12 before, 3 and 9 after;
+  at 20 KB the same, 3 to 5.
+- **In reductions**, the same test on the code before and after: a repaint 1.10 million and 0.39, a
+  typed character 1.14 and 0.62. `frame_cost_test.exs` bounds them at 550,000 and 780,000 (it was 3
+  million for both).
+- **Tests:** `extent_test.exs`: a property holds the lines and the widest to every line measured
+  (tabs anywhere, tab sizes 1 to 8), and what is kept is measured again only when the clock or the
+  tab size changes. `mouse_test.exs`: a wheel between a paste and its frame scrolls over what was
+  pasted.
+- **Mutations**, in a scratch copy: ten, all caught, the wheel's after its test was written.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2006
+  tests + 82 properties + 241 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+- **Live:** the scripted session's 56 screens are the same as before.
+
+**Not checked:**
+- a Chinese file typed into, live: a typed character there still measures the whole text, which
+  item 26.7 changes.

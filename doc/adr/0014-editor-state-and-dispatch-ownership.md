@@ -124,9 +124,9 @@ than once.
   15 where it asked for 26 (two panes).
 - A key still changes the state in `Geex.Loop`, and the settings view draws itself
   (`Geex.Loop.Settings`).
-- Older docs name the moved functions by the loop: `Loop.cursor_xy/4`, `scroll_for/4`,
-  `line_count/1` and `max_line_width/2` are `Geex.Loop.Viewport`'s, `Loop.agent_marks/5` is
-  `Geex.Loop.TextPane`'s.
+- Older docs name the moved functions by the loop: `Loop.cursor_xy/4`, `scroll_for/4` and
+  `line_count/1` are `Geex.Loop.Viewport`'s, `Loop.max_line_width/2` is `Geex.Loop.Extent`'s, and
+  `Loop.agent_marks/5` is `Geex.Loop.TextPane`'s.
 
 ## See
 

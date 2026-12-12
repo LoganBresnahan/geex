@@ -415,6 +415,14 @@ defmodule Geex.Loop.MouseTest do
       # 100 columns, a 5-column gutter, the bar: 94 text columns.
       assert Panes.current(state.panes).hscroll == 209 - 94
     end
+
+    # How far the text reaches is kept from the last frame (BUG-40): not for a text changed since.
+    test "the wheel before the next frame scrolls over what was just pasted", %{dir: dir} do
+      {state, _a} = start(dir)
+      state = state |> repaint() |> send_io({:paste, String.duplicate("line\n", 50)})
+      state = send_io(state, mouse(:wheel, :down, 10, 5))
+      assert Panes.current(state.panes).scroll == 3
+    end
   end
 
   defp type(state, text) do

@@ -1,9 +1,9 @@
 defmodule Geex.Loop.Viewport do
   @moduledoc """
   How a file pane looks onto its text: where the cursor lands, how far the pane scrolls to keep
-  it in view, how wide the line-number gutter is and how far the text reaches. Pure. Drawing
-  (`Geex.Loop.TextPane`), the scroll bars (`Geex.Loop.ScrollBar`) and a click
-  (`Geex.Loop.Mouse`) all measure with these, so they agree on what is where.
+  it in view and how wide the line-number gutter is. Pure. Drawing (`Geex.Loop.TextPane`), the
+  scroll bars (`Geex.Loop.ScrollBar`) and a click (`Geex.Loop.Mouse`) all measure with these, so
+  they agree on what is where. How far the text reaches is `Geex.Loop.Extent`.
   """
 
   alias Geex.Width
@@ -75,37 +75,4 @@ defmodule Geex.Loop.Viewport do
   end
 
   def scroll_for(scroll, _line, _h, _scrolloff), do: scroll
-
-  @doc """
-  The widest display width among **all** lines of `text` — the horizontal extent the buffer
-  can scroll to. Used (not the visible-only width) so the horizontal bar's presence and thumb
-  size stay stable as you scroll *vertically*; only the thumb position tracks `hscroll`.
-  """
-  #
-  # A line's display width is at most its byte length, so lines are measured longest (in
-  # bytes) first, stopping at the first one shorter than the widest found: one line for ASCII
-  # text, not every line each frame (ADR-0035).
-  #
-  # A tab can draw wider than its byte (roadmap item 18.7), so a line's bound is its byte length
-  # plus `tab - 1` for each tab in it; with no tab in the text the bound is the byte length.
-  @spec max_line_width(String.t(), pos_integer()) :: non_neg_integer()
-  def max_line_width(text, tab) do
-    size = byte_size(text)
-    ends = for({at, 1} <- :binary.matches(text, "\n"), do: at) ++ [size]
-    tabs = for({at, 1} <- :binary.matches(text, "\t"), do: at)
-
-    {spans, _} =
-      Enum.map_reduce(ends, {0, tabs}, fn stop, {start, tabs} ->
-        {mine, rest} = Enum.split_while(tabs, &(&1 < stop))
-        {{start, stop - start, stop - start + length(mine) * (tab - 1)}, {stop + 1, rest}}
-      end)
-
-    spans
-    |> Enum.sort_by(&elem(&1, 2), :desc)
-    |> Enum.reduce_while(0, fn {start, len, bound}, best ->
-      if bound <= best,
-        do: {:halt, best},
-        else: {:cont, max(best, Width.line(binary_part(text, start, len), tab))}
-    end)
-  end
 end

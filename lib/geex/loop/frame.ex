@@ -15,6 +15,7 @@ defmodule Geex.Loop.Frame do
   alias Geex.Loop.{
     Bindings,
     EditsPane,
+    Extent,
     Output,
     Panes,
     Popup,
@@ -38,7 +39,7 @@ defmodule Geex.Loop.Frame do
   @spec draw(State.t(), Reads.t()) ::
           {Screen.t(), {non_neg_integer(), non_neg_integer()} | :hidden, State.t()}
   def draw(%State{} = state, %Reads{layout: layout} = reads) do
-    state = settle_lists(state, reads)
+    state = state |> measure(reads) |> settle_lists(reads)
     {screen, panes, cursor} = draw_panes(state, reads)
 
     {screen, cursor} =
@@ -51,6 +52,17 @@ defmodule Geex.Loop.Frame do
 
     # Last, so it sits on top of the text.
     {Popup.draw(screen, state, reads.candidates), cursor, %{state | panes: panes}}
+  end
+
+  # How far the text of each file on screen reaches, measured again where it changed (BUG-40).
+  defp measure(%State{panes: panes, extents: last} = state, %Reads{views: views}) do
+    extents =
+      Enum.reduce(views, %{}, fn {id, view}, extents ->
+        %{buffer: buffer} = Panes.shown(panes, id)
+        Map.put_new_lazy(extents, buffer, fn -> Extent.of(last[buffer], view, state.tab_size) end)
+      end)
+
+    %{state | extents: extents}
   end
 
   # Where the tree and the edits list start (ADR-0039): the row the wheel scrolled them to, until a

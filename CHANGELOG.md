@@ -22,6 +22,11 @@ decision record (`doc/adr/`) or the bug (`doc/bugs.md`) behind it. Install or up
   does. Colours also catch up while you keep typing: a comment typed while highlighting runs is
   coloured as soon as a pass over it ends, where before it waited for the typing to pause (BUG-35,
   ADR-0035).
+- **Moving and scrolling in a big file draws in under half the time.** Each frame measured every
+  line of the file again to size the horizontal scroll bar. Now a file is measured when its text
+  changes. On a 900 KB file a repaint goes from 19 ms to 7 and a notch of the wheel from 28 to 8; on
+  900 KB of Chinese, whose lines took longer to measure, from 50 to 8 and from 71 to 7 (BUG-40,
+  ADR-0035).
 - **Keys and frames on a big file copy less.** Each frame, and each key before it acted, copied
   the whole open file between geex's processes: every line, who wrote each one and the undo
   history, three times over for a typed character. Now they take the text and who wrote the rows

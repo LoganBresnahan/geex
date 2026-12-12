@@ -11,7 +11,7 @@ defmodule Geex.InvalidBytesTest do
   alias Geex.{Gen, Text, Width}
   alias Geex.Buffer.Doc
   alias Geex.Highlight.Paint
-  alias Geex.Loop.Viewport
+  alias Geex.Loop.{Extent, Viewport}
 
   doctest Geex.Text
 
@@ -53,7 +53,7 @@ defmodule Geex.InvalidBytesTest do
         assert String.valid?(Geex.Screen.get_cell(screen, x, y).char)
       end
 
-      assert is_integer(Viewport.max_line_width(text, tab))
+      assert Extent.measure(text, tab).lines == length(lines)
 
       for {line, row} <- Enum.with_index(lines) do
         n = length(graphemes_of(line))

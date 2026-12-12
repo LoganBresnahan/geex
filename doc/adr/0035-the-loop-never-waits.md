@@ -6,7 +6,9 @@
   2026-11-15 (a save leaves the key loop and the buffer; a quit waits for it and names unsaved
   edits); amended 2026-11-16 (shutdown during a save: a second quit leaves within 1 s, cutting a
   write that hangs; SIGTERM, SIGHUP and the terminal closing let a save finish for up to 30 s);
-  amended 2026-11-18 (the user's files without OTP's file server; a FIFO is never opened: BUG-22).
+  amended 2026-11-18 (the user's files without OTP's file server; a FIFO is never opened: BUG-22);
+  amended five times 2026-12-11 (what a frame and a typed character wait for on a big file: BUG-32,
+  BUG-35, BUG-38, BUG-39, BUG-40).
   First instance built: the file tree's reader (`6a6e3df`,
   [ADR-0034](0034-panes-tree-edits-hold.md)'s 2026-10-16 amendment).
 - **Date:** 2026-10-16
@@ -597,3 +599,30 @@ count would walk one path; it changes the pure core every command runs on and ne
 own, not written. And the loop's bookkeeping over every line each frame, which the first
 2026-12-11 amendment noted, is BUG-40 now: `max_line_width/2` alone is 10.8 ms of a 23 ms
 repaint on that file.
+
+## Amendment (2026-12-11, after the drawing moved): a text is measured once per change (BUG-40)
+
+**The loop keeps how far each file on screen reaches** (`Geex.Loop.Extent`: its lines and its widest
+line's columns, which size the scroll bars and bound the mouse's scroll), with the buffer's change
+clock and the tab size it was measured at. A frame measures again only a file whose text or tab
+size changed since the last one; a repaint, a moved cursor and a scroll measure nothing. A file off
+the screen isn't kept.
+
+**Measuring doesn't sort.** The line that could draw the widest (a column for each byte, the tab
+size for a tab) is measured first, and then only lines that could still beat it: one line, in ASCII
+text. Every line's length had been listed and sorted to find it.
+
+**Measured**, a frame's work in the loop on `frame_cost_test.exs`'s 900 KB Elixir file: 1.10 million
+reductions before and 0.39 after for a repaint, 1.14 and 0.62 for a typed character. On the clock,
+medians of 41 on the idle machine, before and after: a repaint 18.8 and 7.3 ms, a notch of the wheel
+28.3 and 8.1, a typed character 24.6 and 16.4. On 900 KB of Chinese, whose lines draw narrower than
+their bytes, so that most had to be measured: 49.5 and 7.6, 71.0 and 7.2, 54.0 and 34.7. On a 20 KB
+file a frame takes 3 to 5 ms either way.
+
+**The guard** (`frame_cost_test.exs`) bounds a repaint and a Down at 550,000 reductions there, where
+it was 3 million, and a typed character at 780,000: one more measure of the file (200,000) trips
+either.
+
+**Left.** A change measures the whole text once, and a frame still finds its rows by every newline
+in it. [ADR-0058](0058-the-document-in-pieces-undo-from-a-kept-state.md)'s pieces make both the
+piece they are in.

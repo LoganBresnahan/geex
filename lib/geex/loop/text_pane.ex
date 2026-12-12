@@ -12,7 +12,7 @@ defmodule Geex.Loop.TextPane do
 
   alias Geex.{Cell, Rect, Screen, Selection, Theme}
   alias Geex.Highlight.Paint
-  alias Geex.Loop.{Panes, Reads, ScrollBar, State, Viewport}
+  alias Geex.Loop.{Extent, Panes, Reads, ScrollBar, State, Viewport}
 
   # Rows of context kept between the cursor and the top/bottom of the viewport
   # (vim's `scrolloff`). A fixed default for now; a future per-user config knob
@@ -34,12 +34,12 @@ defmodule Geex.Loop.TextPane do
           {Screen.t(), Panes.source_tab(), {non_neg_integer(), non_neg_integer()} | :hidden}
   def draw(%State{theme: theme} = state, %Reads{} = reads, %Rect{} = rect, tab, view, current?) do
     %{text: text, cursor: {line, _} = cursor} = view
+    %Extent{lines: total, widest: widest} = state.extents[tab.buffer]
     grid? = current? and state.minibuffer.mode == :grid
     top = if grid?, do: 1, else: 0
     h = max(rect.h - 2 - top, 0)
     # The rightmost column is the vertical scroll bar's while the buffer overflows the viewport;
     # the text then renders into a one-column-narrower area.
-    total = Viewport.line_count(text)
     vbar? = h > 0 and total > h
     w = rect.w - if(vbar?, do: 1, else: 0)
 
@@ -77,7 +77,6 @@ defmodule Geex.Loop.TextPane do
 
     gw = Viewport.gutter_width(total)
     text_w = max(w - gw, 0)
-    widest = Viewport.max_line_width(text, state.tab_size)
 
     vbar =
       if vbar?,
@@ -196,7 +195,8 @@ defmodule Geex.Loop.TextPane do
         tab \\ 2,
         found \\ nil
       ) do
-    gw = Viewport.gutter_width(text)
+    lines = Viewport.line_count(text)
+    gw = Viewport.gutter_width(lines)
     text_w = max(w - gw, 0)
     {dcol, cy} = Viewport.cursor_xy(text, cursor, scroll, tab)
 
@@ -206,7 +206,7 @@ defmodule Geex.Loop.TextPane do
     screen =
       text
       |> Paint.to_screen(spans, theme, w, h, scroll, gw, hscroll, selection, tab, found)
-      |> draw_gutter(text, theme, h, scroll, gw, cursor_line)
+      |> draw_gutter(lines, theme, h, scroll, gw, cursor_line)
       |> cursor_line_overlay(theme, w, cy, selection)
 
     {screen, {gw + dcol - hscroll, cy}, hscroll}
@@ -236,8 +236,7 @@ defmodule Geex.Loop.TextPane do
   # its 1-based logical line number, right-aligned, in the theme's line-number colour —
   # the cursor's line brightened (active_line_number). Rows past end-of-file keep the
   # background Paint already filled. (ADR-0027: this number is the command grid's `y`.)
-  defp draw_gutter(screen, text, %Theme{palette: pal}, h, scroll, gw, cursor_line) do
-    lines = Viewport.line_count(text)
+  defp draw_gutter(screen, lines, %Theme{palette: pal}, h, scroll, gw, cursor_line) do
     digits = gw - 2
 
     Enum.reduce(0..(h - 1)//1, screen, fn row, acc ->

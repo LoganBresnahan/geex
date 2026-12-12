@@ -44,18 +44,6 @@ defmodule Geex.Loop.ViewportTest do
     end
   end
 
-  describe "max_line_width/2 — widest line in the whole buffer" do
-    test "is the widest display width across all lines" do
-      # "ijklmno" is the widest at 7 — regardless of which lines are on screen.
-      assert Viewport.max_line_width("ab\ncdef\ngh\nijklmno", 2) == 7
-    end
-
-    test "counts display columns, so a wide glyph is two" do
-      # "a中" = 1 + 2 = 3 columns.
-      assert Viewport.max_line_width("a\u{4E2D}", 2) == 3
-    end
-  end
-
   describe "scroll_for/3 — keep the cursor's line in the viewport" do
     test "a visible cursor leaves the viewport put" do
       assert Viewport.scroll_for(0, 5, 10) == 0

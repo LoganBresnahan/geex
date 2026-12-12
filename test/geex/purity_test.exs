@@ -30,6 +30,7 @@ defmodule Geex.PurityTest do
     Geex.Input.Paste,
     Geex.Layout,
     Geex.Loop.Bindings,
+    Geex.Loop.Extent,
     Geex.Loop.KeyHelp,
     Geex.Loop.Keymap,
     Geex.Loop.Mouse,

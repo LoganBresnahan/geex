@@ -71,10 +71,11 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
-## BUG-40 — Each frame measures every line of the file for the horizontal scroll bar
+## BUG-40 — Each frame measures every line of the file for the horizontal scroll bar  ✅ FIXED (2026-12-11)
 
-- **Status:** open. Found 2026-12-11 measuring BUG-39's fix. Pre-existing: ADR-0035's first
-  2026-12-11 amendment noted the loop's bookkeeping over the file's lines as left.
+- **Status:** fixed 2026-12-11 (ADR-0035's amendment of that day; verification in testing.md).
+  Found measuring BUG-39's fix. Pre-existing: ADR-0035's first 2026-12-11 amendment noted the
+  loop's bookkeeping over the file's lines as left.
 - **Symptom:** on a big file every frame takes longer the more lines the file has, whatever the
   screen shows. On `frame_cost_test.exs`'s 900 KB Elixir file a repaint takes about 23 ms and a
   typed character's frame about 40 ms (medians of 21, the machine idle); on a 20 KB file a repaint
@@ -86,11 +87,14 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
   reductions and 10.8 ms (the median of 21), more than half of a repaint's work in the loop
   (about 1.2 million reductions). A split of the same file pays it twice. A mouse event's hit test
   (`ScrollBar.layout/4`) and a scroll's clamp call it too.
-- **Recommended fix:** keep it per buffer, its change clock (`seq`) and the tab size, so a frame
-  that changed nothing (a repaint, a Down) reuses it; for an edit, take the edited lines' widths
-  against it, measuring the whole text again only when the widest line got narrower. Or work it
-  out off the loop (ADR-0035) and draw the bar's extent when it arrives. Then
-  `frame_cost_test.exs`'s bounds on the loop's work (3 million and 2 million) can come down.
+- **Worse in Chinese** (found fixing it): the longest lines by their bytes were measured until one
+  was shorter in bytes than the widest in columns, and a Chinese line has three bytes for two
+  columns, so most lines were: 23 ms of a 50 ms repaint on a 900 KB file.
+- **Fix:** the loop keeps each shown file's extent (`Geex.Loop.Extent`) with the buffer's change
+  clock (`seq`) and the tab size, so only a change measures the text, once, and without the sort. A
+  repaint of the Elixir file takes 7.3 ms, where it took 18.8 the same day, and the Chinese one 7.6.
+- **Left:** a typed character's frame still measures the whole text once (about 3 ms there, and
+  about 25 in Chinese). ADR-0058's pieces will make that the piece it is in.
 - **Ruled out:** the buffer (BUG-38 and BUG-39: about 35,000 reductions for a repaint and
   125,000 for a typed character mid-file) and the highlighter (BUG-35: about 14,000).
 
