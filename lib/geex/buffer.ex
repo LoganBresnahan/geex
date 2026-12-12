@@ -519,13 +519,25 @@ defmodule Geex.Buffer do
     end
   end
 
-  # `:text` overrides loading. A missing path is a fresh empty buffer (created on first
-  # save). An existing regular file is read; anything else (no path, a directory) is empty.
+  # `:text` overrides loading; with no path, or one that isn't a string, the buffer is empty.
   defp load_text(opts, path) do
     cond do
       Keyword.has_key?(opts, :text) -> {:ok, Keyword.get(opts, :text)}
-      is_binary(path) and Geex.Disk.regular?(path) -> Geex.Disk.read(path)
+      is_binary(path) -> load_file(path)
       true -> {:ok, ""}
+    end
+  end
+
+  # A regular file is read. One that isn't there yet is empty (created on first save), and so is
+  # anything else that is there (a directory, a FIFO, a device), which `Geex.Disk` never opens. One
+  # that can't even be looked at (in a folder you may not enter, a link that leads to itself) is an
+  # error, as one you may not read is: empty, it looked like a new file (BUG-56).
+  defp load_file(path) do
+    case Geex.Disk.stat(path) do
+      {:ok, %{type: :regular}} -> Geex.Disk.read(path)
+      {:ok, _fifo_device_or_directory} -> {:ok, ""}
+      {:error, :enoent} -> {:ok, ""}
+      {:error, _reason} = error -> error
     end
   end
 

@@ -193,17 +193,31 @@ defmodule Geex.Loop.FileOps do
     end
   end
 
-  # A posix reason in words ("permission denied"); anything else as it is.
-  defp why(:saving), do: "it's being saved"
+  @doc """
+  Why a file couldn't be opened, renamed, created or deleted, in words; a reason with none, as it
+  is.
 
-  defp why(reason) when is_atom(reason) do
+      iex> Geex.Loop.FileOps.why({:load_error, :eacces})
+      "permission denied"
+      iex> Geex.Loop.FileOps.why(:max_children)
+      "too many files are open"
+  """
+  @spec why(term()) :: String.t()
+  def why({:load_error, reason}), do: why(reason)
+  def why(:saving), do: "it's being saved"
+  def why(:max_children), do: "too many files are open"
+  def why(:not_regular), do: "it isn't a regular file"
+  # The session went down with the question: a supervisor has it back by now.
+  def why(:down), do: "try again"
+
+  def why(reason) when is_atom(reason) do
     case to_string(:file.format_error(reason)) do
       "unknown POSIX error" <> _ -> inspect(reason)
       words -> words
     end
   end
 
-  defp why(reason), do: inspect(reason)
+  def why(reason), do: inspect(reason)
 
   # On disk, or open in a buffer not saved yet.
   defp taken?(full), do: Geex.Disk.exists?(full) or Geex.BufferSupervisor.whereis(full) != :error

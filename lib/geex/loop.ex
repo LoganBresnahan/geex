@@ -288,6 +288,14 @@ defmodule Geex.Loop do
     {:noreply, schedule_repaint(state |> put_panes(panes) |> enter())}
   end
 
+  def handle_info({:geex_not_opened, [{path, reason}]}, %State{} = state),
+    do: {:noreply, schedule_repaint(say(state, not_opened(name_of(path), reason)))}
+
+  def handle_info({:geex_not_opened, [_, _ | _] = failed}, %State{} = state) do
+    names = for {path, reason} <- failed, do: "#{name_of(path)} (#{FileOps.why(reason)})"
+    {:noreply, schedule_repaint(say(state, "couldn't open " <> few(names)))}
+  end
+
   # Any buffer change drops the live selection: our own edits already cleared it, and an
   # out-of-band edit (agent/reconcile) would otherwise leave a stale selection whose carets
   # no longer match the text — a later copy/cut would grab the wrong region.
@@ -916,8 +924,10 @@ defmodule Geex.Loop do
       {:ok, %{doc: doc, cursor: cursor} = view} ->
         apply_key(event, cursor, doc, fresh_closers(state, view))
 
+      # No text to act on (a start still opening its files): the keys that need none work, as they
+      # do from the tree. Every key was dropped here, the quit keys too (BUG-56).
       _ ->
-        state
+        panel_chord(event, state)
     end
   end
 
@@ -1308,6 +1318,13 @@ defmodule Geex.Loop do
   @doc false
   def open_tabs(pids) do
     if loop = Process.whereis(__MODULE__), do: send(loop, {:geex_open_tabs, pids})
+    :ok
+  end
+
+  # The files `Geex.open_paths/1` couldn't open, `[{path, reason}]`, for the status line.
+  @doc false
+  def say_not_opened(failed) do
+    if loop = Process.whereis(__MODULE__), do: send(loop, {:geex_not_opened, failed})
     :ok
   end
 
@@ -3648,12 +3665,17 @@ defmodule Geex.Loop do
           %{state | focus: :editor, goal: (col || 1) - 1, selection: nil}
 
         {:error, reason, state} ->
-          %{state | notice: "couldn't open #{path}: #{inspect(reason)}"}
+          %{state | notice: not_opened(path, reason)}
       end
     else
       %{state | notice: "no such file here: #{path}"}
     end
   end
+
+  # What the status line says of a file that didn't open. `:slow` is one the session is still
+  # opening when the loop stops waiting for it: it shows by itself once it is read.
+  defp not_opened(path, :slow), do: "still opening #{path}"
+  defp not_opened(path, reason), do: "couldn't open #{path}: #{FileOps.why(reason)}"
 
   # "a/b" → ["a", "a/b"]; "." → [].
   defp ancestors("."), do: []
@@ -3755,7 +3777,7 @@ defmodule Geex.Loop do
   defp open_entry(%{kind: :behind, path: path}, %State{} = state) do
     case open_tab(path, state) do
       {:ok, _pid, state} -> do_fast_forward(state)
-      {:error, reason, state} -> %{state | notice: "couldn't open #{path}: #{inspect(reason)}"}
+      {:error, reason, state} -> %{state | notice: not_opened(path, reason)}
     end
   end
 
@@ -3771,7 +3793,7 @@ defmodule Geex.Loop do
         state
 
       {:error, reason, state} ->
-        %{state | notice: "couldn't open #{path}: #{inspect(reason)}"}
+        %{state | notice: not_opened(path, reason)}
     end
   end
 
@@ -4881,7 +4903,7 @@ defmodule Geex.Loop do
             %{state | focus: :editor}
 
           {:error, reason, state} ->
-            %{state | notice: "couldn't open #{path}: #{inspect(reason)}"}
+            %{state | notice: not_opened(path, reason)}
         end
     end
   end
@@ -5827,7 +5849,7 @@ defmodule Geex.Loop do
             %{state | notice: "no such file here: #{path}"}
 
           {:error, reason, state} ->
-            %{state | notice: "couldn't open #{path}: #{inspect(reason)}"}
+            %{state | notice: not_opened(path, reason)}
         end
     end
   end
@@ -6505,6 +6527,7 @@ defmodule Geex.Loop do
   defp safe_open_file(path) do
     Session.open_file(path)
   catch
+    :exit, {:timeout, _} -> {:error, :slow}
     :exit, _ -> {:error, :down}
   end
 

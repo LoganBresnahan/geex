@@ -30,6 +30,13 @@ defmodule Geex.Loop.StatusLineTest do
     end
   end
 
+  test "with no buffer there is still a line for a notice (BUG-56)" do
+    state = %{State.new(44, 5) | notice: "still opening big.ex"}
+    {screen, :hidden} = StatusLine.draw(Screen.new(44, 5), state, %Reads{active: nil}, :hidden)
+    row = Enum.map_join(0..43, &Screen.get_cell(screen, &1, 4).char)
+    assert String.trim(row) == "[no buffer]  still opening big.ex"
+  end
+
   describe "the minibuffer, when what it holds is longer than the row (BUG-43)" do
     # The bottom row of a 20-column frame, and the cursor's column on it.
     defp minibuffer(mb, search \\ nil) do

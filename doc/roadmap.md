@@ -12,7 +12,7 @@ undo, replay, collab, provenance, MCP export, and the dogfood loop all fall out 
 
 ## Where we are
 
-**Current (2026-12-12):** 2067 tests + 106 properties + 256 doctests green, `--warnings-as-errors`
+**Current (2026-12-12):** 2078 tests + 106 properties + 257 doctests green, `--warnings-as-errors`
 clean, under Elixir 1.20.5. The latest release is 0.9.0 (2026-12-08), naming the catalog's
 `catalog-v4`. What has landed since is under "Unreleased" in [CHANGELOG.md](../CHANGELOG.md).
 
@@ -31,6 +31,7 @@ theirs when they are done: commits and ADRs name them.
 
 | | Item | What is left |
 |---|---|---|
+| **Now** | bugs | BUG-55, BUG-57 and BUG-58, the start and the tree's watch ([bugs.md](bugs.md)) |
 | **Next** | 26 | One helper for the loop's background work; then the search, the tree, the minibuffer and the mouse out of `loop.ex`, each when it is next worked on |
 | | 2 | The typed commands `Loop.Verbs` still spells out by hand, read from the catalog as the rest are |
 | **Wanted,** nothing started | 20.3 | Choosing your own keys in `Alt+Y` (the rules are in [adr/0047](adr/0047-every-key-runs-a-named-command.md) §7), and ready-made sets for either hand (20.4) |
@@ -41,7 +42,6 @@ theirs when they are done: commits and ADRs name them.
 | | 12 | A language inside another highlighted (HEEx in `~H`), and a highlighter that reads only what changed ([adr/0035](adr/0035-the-loop-never-waits.md)): the NIF, `tree_sitter_wasm`, has to learn both |
 | **To decide,** the maintainer's | 7 | What Ctrl+←/→ and Shift+arrows do, and Page Up/Down outside a preview |
 | | 8 | `revert-call` from a line you have rewritten; credit for two agent writes in a row to a CRLF file |
-| | bugs | BUG-55, one file that is very slow to open keeps the others from opening: the small fix now, or the whole one with item 9 ([bugs.md](bugs.md)) |
 | **Parked** | 9 | A fast-forward still runs in the key loop, several files open one after the other, and reconcile takes one file at a time: each when a real file makes it slow |
 | | 23 | Checks on save ([adr/0055](adr/0055-checks-on-save.md)) |
 | | 21 | geex with pharos ([stack.md](stack.md), [geex#1](https://github.com/LoganBresnahan/geex/issues/1)) |
@@ -540,7 +540,18 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
       install `test/fixtures` grammars and the theme (`Geex.Fixtures`).
    - **Not covered: injections** (HEEx inside `~H`, JavaScript inside `<script>`). The NIF runs one
      grammar per file; embedded languages stay the host's colour. Needs the NIF to run
-     `injections.scm` and combine the layers.
+     `injections.scm` and combine the layers. Markdown shows it most: its bold, links and inline code
+     are a second grammar's, so a `.md` file's text has no colour for them.
+   - **Not built: reading only what changed.** Measured 2026-12-12 in the NIF's own calls, one edit in
+     the middle of a file of about 240 KB, the parse and the query together. With the last tree kept
+     and the query asked only about what changed, TypeScript goes from 21 ms to 0.2, JavaScript from
+     21 to 0.1, JSON from 31 to 0.01 and Python from 70 to 3; Elixir only from about 100 to 40, since
+     its grammar lets little of the last tree be used again. (A stylesheet minified onto two lines
+     gained nothing.) The answer was a fresh parse's every time. The query has to be narrowed as well
+     as the parse: alone it is a fifth to a half of the work, and `tree_sitter_wasm`'s README plans
+     only the parse. geex's own share (41 of 136 ms for `loop.ex`) would have to take only the change
+     too. On a 13 KB file the two are 4 ms and nothing waits for them, so it is worth building for
+     big files, or with injections, which parse a file several times.
    - The user config (`config.toml`, [adr/0025](adr/0025-user-config-layer.md)) is still unbuilt;
      ADR-0023's `[grammars]` path line waits for it. `geex install ./path` is the offline path
      meanwhile.

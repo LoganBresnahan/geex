@@ -44,6 +44,15 @@ defmodule Geex.BufferIOTest do
       assert Buffer.get_text(buf) == "in memory"
     end
 
+    test "a file that can't be looked at fails the start, as one that can't be read does" do
+      path = tmp_path()
+      File.ln_s!(Path.basename(path), path)
+      assert {:error, {:load_error, :eloop}} = GenServer.start(Buffer, path: path)
+
+      assert {:error, {:load_error, :enotdir}} =
+               GenServer.start(Buffer, path: __ENV__.file <> "/x")
+    end
+
     test "an unreadable existing file fails the start cleanly (no raised File.Error)" do
       path = tmp_path()
       File.write!(path, "secret")

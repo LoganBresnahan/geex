@@ -27,7 +27,7 @@ defmodule Geex.Loop.StatusLine do
         draw_minibuffer(screen, state)
 
       view == nil ->
-        {draw_status(screen, state, "[no buffer]", ""), :hidden}
+        {draw_status(screen, state, "[no buffer]" <> notice(state), ""), :hidden}
 
       State.preview_current?(state) ->
         {draw_status(screen, state, head(state, view) <> "  preview" <> notice(state), ""),

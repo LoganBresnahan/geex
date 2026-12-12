@@ -1,0 +1,157 @@
+defmodule Geex.StartTest do
+  # What geex does with what it was started on (`Geex.open_paths/1`), and the key loop while it has
+  # no text to act on (BUG-56). The test stands in for the loop, to see what the start tells it, or
+  # for `Geex.CLI`, to see a quit. Uses the global Session, so not async.
+  use ExUnit.Case, async: false
+
+  import ExUnit.CaptureLog
+
+  alias Geex.{LastSession, Loop, Session}
+  alias Geex.Loop.{Bindings, Panes, State}
+
+  setup do
+    dir = Path.join(System.tmp_dir!(), "geex_start_#{Geex.Fixtures.uniq()}")
+    File.mkdir_p!(dir)
+    for f <- ["a.txt", "b.txt"], do: File.write!(Path.join(dir, f), "#{f}\n")
+    # A file nobody can open, root included: a link to itself.
+    File.ln_s!("loop", Path.join(dir, "loop"))
+
+    on_exit(fn ->
+      for %{pid: pid} <- Session.buffers(),
+          do: DynamicSupervisor.terminate_child(Geex.BufferSupervisor, pid)
+
+      Session.set_active_buffer(nil)
+      File.rm_rf(dir)
+    end)
+
+    Session.set_active_buffer(nil)
+    Session.set_start(dir)
+    %{dir: dir}
+  end
+
+  defp stand_in_for(name) do
+    Process.register(self(), name)
+    on_exit(fn -> if Process.whereis(name), do: Process.unregister(name) end)
+  end
+
+  describe "a file that can't be opened" do
+    test "alone: a scratch buffer is shown, and the loop is told which file and why", %{dir: dir} do
+      stand_in_for(Loop)
+      loop = Path.join(dir, "loop")
+
+      log = capture_log(fn -> Geex.open_paths([loop]) end)
+      assert log =~ "[warning] geex: couldn't open #{loop}: {:load_error, :eloop}"
+
+      assert [%{pid: scratch, path: nil}] = Session.buffers()
+      assert Session.active_buffer() == {:ok, scratch}
+      assert_received {:geex_not_opened, [{^loop, {:load_error, :eloop}}]}
+    end
+
+    test "named from the folder it is in, it is told by its whole path", %{dir: dir} do
+      stand_in_for(Loop)
+      capture_log(fn -> File.cd!(dir, fn -> Geex.open_paths("loop") end) end)
+      loop = Path.join(dir, "loop")
+      assert_received {:geex_not_opened, [{^loop, _}]}
+    end
+
+    test "beside others: they open, in order, the first shown", %{dir: dir} do
+      stand_in_for(Loop)
+      [a, loop, b] = paths = for f <- ["a.txt", "loop", "b.txt"], do: Path.join(dir, f)
+
+      capture_log(fn -> Geex.open_paths(paths) end)
+
+      assert Enum.map(Session.buffers(), & &1.path) == [a, b]
+      assert_received {:geex_open_tabs, pids}
+      assert Enum.map(pids, &Geex.Buffer.status(&1).path) == [a, b]
+      assert_received {:geex_not_opened, [{^loop, _}]}
+    end
+
+    test "in the last session: the rest come back, and it is named", %{dir: dir} do
+      [a, b] = paths = for f <- ["a.txt", "b.txt"], do: Path.join(dir, f)
+      [pa, pb] = for p <- paths, do: elem(Session.open_file(p), 1)
+
+      Application.put_env(:geex, :sessions_dir, Path.join(dir, "sessions"))
+      Application.put_env(:geex, :session_memory, true)
+
+      on_exit(fn ->
+        Application.delete_env(:geex, :sessions_dir)
+        Application.put_env(:geex, :session_memory, false)
+        File.chmod(b, 0o600)
+      end)
+
+      panes = %{Panes.new() | panes: %{1 => %{tabs: [Panes.tab(pa), Panes.tab(pb)], at: 1}}}
+      path_of = &Geex.Buffer.status(&1).path
+      :ok = LastSession.write(dir, LastSession.encode(panes, path_of, nil, nil))
+      for p <- [pa, pb], do: DynamicSupervisor.terminate_child(Geex.BufferSupervisor, p)
+      File.chmod!(b, 0o000)
+
+      # root reads it whatever its mode: then there is nothing to name.
+      if File.read(b) == {:error, :eacces} do
+        stand_in_for(Loop)
+        capture_log(fn -> Geex.open_paths(dir) end)
+
+        assert Enum.map(Session.buffers(), & &1.path) == [a]
+
+        assert_received {:geex_restore,
+                         %{mode: :project, panes: %{panes: %{1 => %{tabs: [tab]}}}}}
+
+        assert path_of.(tab.buffer) == a
+        assert_received {:geex_not_opened, [{^b, {:load_error, :eacces}}]}
+      end
+    end
+
+    test "the status line says it in words", %{dir: dir} do
+      state = Loop.new_state(100, 24)
+      [a, b] = for f <- ["a.txt", "b.txt"], do: Path.join(dir, f)
+
+      told = fn failed -> elem(Loop.handle_info({:geex_not_opened, failed}, state), 1).notice end
+      assert told.([{a, {:load_error, :eacces}}]) == "couldn't open a.txt: permission denied"
+
+      assert told.([{a, {:load_error, :eacces}}, {b, :max_children}]) ==
+               "couldn't open a.txt (permission denied), b.txt (too many files are open)"
+    end
+  end
+
+  # A start still opening its files, or a session that doesn't answer.
+  describe "with no text to act on" do
+    setup do
+      stand_in_for(Geex.CLI)
+      %{state: %{Loop.new_state(100, 24) | tree_shown: false, edits_shown: false}}
+    end
+
+    defp key(state, event) do
+      assert {:noreply, %State{} = state} = Loop.handle_info({:geex_io, event}, state)
+      state
+    end
+
+    defp type(state, text),
+      do: text |> String.graphemes() |> Enum.reduce(state, &key(&2, {:char, &1}))
+
+    test "every quit key quits", %{state: state} do
+      for c <- [?x, ?q, ?c] do
+        key(state, {:ctrl, c})
+        assert_received :geex_quit, "Ctrl-#{<<c>>} didn't quit"
+      end
+    end
+
+    test "the command line opens, and opens a file", %{state: state, dir: dir} do
+      state |> key({:alt, ?m}) |> type("open a.txt") |> key({:key, :enter})
+      assert [%{path: path}] = Session.buffers()
+      assert path == Path.join(dir, "a.txt")
+    end
+
+    test "Alt+F, Alt+B, Alt+T and Alt+E do what they do from the tree", %{state: state} do
+      assert key(state, {:alt, ?f}).minibuffer.mode == :files
+      assert key(state, {:alt, ?b}).minibuffer.mode == :palette
+      assert key(state, {:alt, ?t}).tree_shown
+      assert key(state, {:alt, ?e}).edits_shown
+    end
+
+    test "no key stops the loop", %{state: state} do
+      typed = [{:char, "a"}, {:paste, "two\nlines"}]
+      own = for k <- [:enter, :esc, :tab, :shift_tab, :backspace, :delete], do: {:key, k}
+      for event <- Map.keys(Bindings.defaults()) ++ own ++ typed, do: key(state, event)
+      assert Session.buffers() == []
+    end
+  end
+end

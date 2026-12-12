@@ -4,6 +4,8 @@ defmodule Geex do
   see `Geex.Application` for the supervision tree entry point.
   """
 
+  require Logger
+
   @doc """
   Boot geex as an interactive terminal editor and open `path` (if given).
 
@@ -118,14 +120,13 @@ defmodule Geex do
   # Open the session's files (the first shown last, so it is the recent list's first) and hand
   # the loop the panes they rebuild. None opened: a scratch buffer, as with no file.
   defp restore(saved) do
-    pids =
-      for path <- saved |> Geex.LastSession.paths() |> Enum.reverse(),
-          Geex.Disk.regular?(path),
-          {:ok, pid} <- [Geex.Session.open_file(path)],
-          into: %{},
-          do: {path, pid}
+    {opened, failed} =
+      saved
+      |> Geex.LastSession.paths()
+      |> Enum.filter(&Geex.Disk.regular?/1)
+      |> open_each()
 
-    case Geex.LastSession.panes(saved, pids) do
+    case Geex.LastSession.panes(saved, Map.new(opened)) do
       nil ->
         open(nil)
         Geex.Loop.restore(%{mode: :project, tree_w: saved.tree_w, edits_h: saved.edits_h})
@@ -138,6 +139,8 @@ defmodule Geex do
           edits_h: saved.edits_h
         })
     end
+
+    say_not_opened(failed)
   end
 
   # Nothing to bring back: a project session (`geex DIR`) starts keeping one; `geex FILE` keeps
@@ -163,25 +166,52 @@ defmodule Geex do
     end
   end
 
-  defp open([]), do: open(nil)
-
-  # Open the last first, so the first is shown and the recent list reads in argument order. The
-  # editor shows them as tabs in argument order (ADR-0038).
+  # The editor shows the files as tabs in argument order (ADR-0038). None that opens: a scratch
+  # buffer, as with no file, so there is always text a key can act on (BUG-56).
   defp open([_ | _] = paths) do
-    pids = paths |> Enum.reverse() |> Enum.map(&open/1) |> Enum.reverse()
-    Geex.Loop.open_tabs(for {:ok, pid} <- pids, do: pid)
+    {opened, failed} = open_each(paths)
+
+    case opened do
+      [] -> open(nil)
+      _ -> Geex.Loop.open_tabs(for {_path, pid} <- opened, do: pid)
+    end
+
+    say_not_opened(failed)
   end
 
-  defp open(path) when is_binary(path) do
-    if Geex.Disk.dir?(path), do: open(nil), else: Geex.Session.open_file(path)
-  end
+  defp open(path) when is_binary(path), do: open([path])
 
   # No file given: start a pathless scratch buffer and make it active, so the editor
-  # is usable (typing needs an active buffer — with none, the loop ignores keys).
-  defp open(nil) do
+  # is usable (typing needs an active buffer).
+  defp open(none) when none in [nil, []] do
     {:ok, buf} = Geex.BufferSupervisor.start_scratch()
     Geex.Session.set_active_buffer(buf)
     {:ok, buf}
+  end
+
+  # Open `paths` (a directory is a scratch buffer), the last first, so the first is shown and the
+  # recent list reads in order: what opened, `[{path, pid}]`, and what didn't, `[{path, reason}]`,
+  # each in order.
+  defp open_each(paths) do
+    results = for(path <- Enum.reverse(paths), do: {path, open_one(path)}) |> Enum.reverse()
+
+    {for({path, {:ok, pid}} <- results, do: {path, pid}),
+     for({path, {:error, reason}} <- results, do: {path, reason})}
+  end
+
+  defp open_one(path),
+    do: if(Geex.Disk.dir?(path), do: open(nil), else: Geex.Session.open_file(path))
+
+  # A file that was named and didn't open is said on the status line, and kept in the log.
+  defp say_not_opened([]), do: :ok
+
+  defp say_not_opened(failed) do
+    failed = for {path, reason} <- failed, do: {Path.expand(path), reason}
+
+    for {path, reason} <- failed,
+        do: Logger.warning("geex: couldn't open #{path}: #{inspect(reason)}")
+
+    Geex.Loop.say_not_opened(failed)
   end
 
   # geex draws on the terminal via :prim_tty, so any console/Logger output would

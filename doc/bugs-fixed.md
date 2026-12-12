@@ -8,6 +8,28 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-56 — Started on a file it can't read, geex takes no key, not even to quit  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, looking into BUG-55. In
+  every release up to 0.9.0.
+- **Symptom:** `geex FILE`, where you may not read the file, shows the tree, "no file (Alt+F opens one)"
+  and "[no buffer]". `Alt+F`, `Alt+M`, `Ctrl-X`, `Ctrl-Q` and `Ctrl-C` then do nothing, and neither the
+  screen nor the log says why. A click on another file in the tree opens it and gives the keys back;
+  otherwise geex has to be killed from outside. The same while a start waits for a slow file (BUG-55).
+- **Cause (verified):** nothing opened, so there was no active buffer (`Geex.open_paths/1` started a
+  scratch one only when no file was named), and `Geex.Loop`'s `source_key/2` dropped every key when it
+  had no text to act on, the ones that need none included.
+- **Fix:** three parts. With no text, the keys that need none do what they do from the tree: quitting,
+  the command line, the finder, searching the project, showing the tree and the edits. A start that
+  opened nothing shows a scratch buffer. And the status line names each file that didn't open and says
+  why in words ("couldn't open secret.txt: permission denied"), as does opening one from inside, which
+  showed `{:load_error, :eacces}`; the log has it too.
+- **Found with it:** a file that can't even be looked at, in a folder you may not enter or a link that
+  leads to itself, opened as an empty buffer, as a new file does. It is now refused the same way. A
+  folder in the path that isn't there yet, or the file itself, still opens as a new file.
+
+---
+
 ## BUG-54 — Replacing many matches on one long line takes minutes  ✅ FIXED (2026-12-12)
 
 - **Status:** fixed 2026-12-12 (verification in testing.md). Found looking for what else goes along a

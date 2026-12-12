@@ -12,6 +12,29 @@ what was ruled out.
 
 ---
 
+## BUG-58 — Started in a folder that has been deleted, geex ends with the VM's own error
+
+- **Status:** open. Found 2026-12-12, starting the installed program in odd ways. Seldom: the folder
+  you are in was deleted, or a branch without it was checked out.
+- **Symptom:** `geex` prints `Invalid current directory or invalid filename mode: loader cannot read
+  current directory` and `Runtime terminating during boot`, leaves a crash dump in the state directory,
+  and exits 1.
+- **Cause (seen):** the VM's own loader refuses to start there, before any of geex's code runs.
+- **Recommended fix:** the launcher (`rel/launcher.sh.eex`) looks first, and says the folder is gone.
+
+## BUG-57 — One folder that can't be read stops the tree following the whole project
+
+- **Status:** open. Found 2026-12-12, the same way. A database container's data folder, owned by
+  another user, is enough, whether git ignores it or not.
+- **Symptom:** a file made outside geex doesn't show in the tree by itself: not within six seconds,
+  where it takes 0.16 in a project without such a folder. `Alt+F` and `Alt+T` read the tree again and
+  show it. Only the log says so: `geex tree: the file watch keeps stopping; new files show on Alt+F`.
+- **Cause (verified):** `Geex.Tree.Watcher` names each folder to `inotifywait`, the root's own
+  subfolders among them, and `inotifywait` exits at the first it can't watch (`Couldn't watch
+  …/pgdata: Permission denied`). It is started again with the same folders, and given up on the third
+  time.
+- **Recommended fix:** leave out of the list a folder that can't be read (`watch_dirs/2`, `new_dirs/2`).
+
 ## BUG-55 — One file that takes over five seconds to open keeps the others from opening
 
 - **Status:** open. Found 2026-12-12, checking the deploy of `a298bd9`. Far off in practice: on a
@@ -29,10 +52,15 @@ what was ruled out.
   the loop is handed the tabs or the panes, and `Geex.CLI` logs it. The session goes on, and makes
   the file the active one when it is ready, which is why that one shows. From inside, the key loop
   waits for the call, and after it each frame's read of the active buffer waits behind the open.
-- **Recommended fix:** open a file in a process of its own and show it when it is ready, as the
-  tree's reader does (ADR-0035), so neither the start nor the key loop waits: what the roadmap's
-  item 9 parks ("several files open one after the other"). Smaller, and enough for the start: one
-  file's failure caught on its own, so it doesn't take the others along.
+- **Recommended fix,** tried in a scratch copy: `Geex.open_paths/1` starts the buffers itself
+  (`Geex.BufferSupervisor.start_buffer/1`, which waits as long as it takes) before it asks the session
+  for any, so the session only has to find them. With a file made to take 12 seconds,
+  `geex one.txt slow.txt two.txt` and a kept session in two panes both came back whole. The screen says
+  "no file (Alt+F opens one)" meanwhile, and should name what it is opening. Opening from inside the
+  editor still waits: that takes a process for each open (ADR-0035), where a key typed right after
+  Enter must still go to the new file, and belongs to the roadmap's item 9.
+- **Ruled out:** catching each file's failure on its own, which this entry recommended at first. The
+  next file waits behind the slow one, and with 12 seconds it ran out of its own five.
 - **Until then:** from a checkout, `mix geex.ledger compact PATH` keeps a history's last 1,000 edits
   (undo stops there) and who wrote each line. 200,000 edits went from 47 MB to 0.6, and all three
   files opened. The installed program has no command for it.
@@ -55,3 +83,10 @@ what was ruled out.
   Kitty keyboard protocol (ADR-0026's capability-gated extras) reports Esc and Alt as distinct
   keys where the terminal supports it. Worth weighing only if it bites outside a stall.
 - **Ruled out:** a loss of bytes: every key arrived, in order.
+- **Looked at again 2026-12-12, and left parked.** It is there on the installed build: stopped with
+  SIGSTOP, sent Esc and half a second later `t`, then continued, geex toggles the tree; running, it
+  types the `t`. Taking Esc and a letter read together for two keys would instead break every Alt
+  chord, since a terminal sends those in one go. So the protocol is the fix, and it belongs with
+  choosing your own keys (roadmap item 20.3), where the chords only it can report are worth most.
+  Windows Terminal has it since
+  [1.25](https://devblogs.microsoft.com/commandline/windows-terminal-preview-1-25-release/).

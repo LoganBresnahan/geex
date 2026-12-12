@@ -9244,3 +9244,20 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
   74 of its 87 MB. Removed with `mix geex.ledger forget`; a copy made first showed nothing else changed.
 - **Not checked:** a build for another machine (CI's), and days of real use, which is what this deploy is
   for before a release.
+
+### 2026-12-12 — A file that can't be opened: named, and the keys still work (BUG-56)
+
+- **Live, from the checkout** in a private tmux with scratch files and state. `geex secret.txt`, a file
+  with no permissions: a scratch buffer, and "couldn't open secret.txt: permission denied" on the status
+  line; `Alt+F`, a name, Enter opens that file; `Alt+M`, Esc and `Ctrl-X` work. The same file beside a
+  fine one: the fine one opens and takes typing, and the first `Ctrl-X` names the unsaved edit. A link to
+  itself: "too many levels of symbolic links". Two that can't be opened: both named in one line. `open
+  secret.txt` typed in the editor: the same words. Each is in the log as a warning.
+- **The tests, checked by undoing the fix:** each of its nine parts was taken out of a scratch copy on its
+  own, and a test of that part failed. The first round of this found a fault in a new test, not in the
+  code: it passed only when another test had run before it and left a project root behind. It sets its
+  own now, and the file passes under 21 seeds.
+- **BUG-28 looked at again** on the installed build, and left parked: what was seen is in its entry.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2078 tests + 106
+  properties + 257 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+- **Not checked:** macOS, and a file that stops being readable while it is open.

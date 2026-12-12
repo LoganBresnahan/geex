@@ -8,6 +8,11 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 
 ### Fixed
 
+- **A file geex can't open doesn't take the keyboard with it.** `geex FILE`, where you may not read the
+  file, left a screen on which no key worked, `Ctrl-X` included. It now opens an empty buffer and says
+  "couldn't open FILE: permission denied", with every key working. Named beside other files, it is
+  said the same way and the others open. A file in a folder you may not enter is refused too, where it
+  looked like a new, empty one (BUG-56).
 - **One accent in a very long line doesn't slow every key.** In a 2 MB line of minified code with a
   single © or accented letter, each key after it took 0.25 to 0.4 s, and now takes 0.02, as in a line
   without one. `Alt+\` there no longer reads 800 KB back for a bracket beside it, and `Alt+O`, `Alt+U`
