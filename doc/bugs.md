@@ -34,17 +34,28 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
-## BUG-36 — `long_line_loop_test.exs`'s non-ASCII check trips on a busy machine (a clock check)
+## BUG-36 — `long_line_loop_test.exs`'s non-ASCII check trips on a busy machine (a clock check)  ✅ FIXED (2026-12-11)
 
-- **Status:** open. Seen 2026-12-11 once, in a full run under 8 CPU burners (load about 11)
-  checking BUG-27's fix. Never seen on CI or in a plain run. Test only.
+- **Status:** fixed 2026-12-11, the day it was seen (ADR-0057's second 2026-12-11 amendment;
+  verification in testing.md). Seen once, in a full run under 8 CPU burners (load about 11)
+  checking BUG-27's fix; never on CI or in a plain run. Test only.
 - **Symptom:** "non-ASCII files cost what an ASCII one does: French, Japanese" failed with
   `ja.txt: frame 42 ms (ASCII 6)`, against the bound `max(30, 5 × 6)` ms.
-- **Cause:** it times the loop's own frame and key with `:timer.tc` (the best of five), and the
-  clock counts the time the test waited for a scheduler (ADR-0057). It is one of the ten test
-  files that still hold a clock check (ADR-0057 §7).
-- **Recommended fix:** count the loop's work in reductions (`Geex.Cost.reductions/1`: the frame
-  runs in the test's process) against the ASCII file's, as `frame_cost_test.exs` does (BUG-32).
+- **Cause:** it timed the loop's own frame and key with `:timer.tc` (the best of five), and the
+  clock counts the time the test waited for a scheduler (ADR-0057). It was one of the ten test
+  files with a clock check (ADR-0057 §7); it still is, for three other tests.
+- **Also found:** the check no longer caught the regression it was written for. With
+  `Geex.Ascii`'s byte sets left uncompiled (as before 52ecdfc), an unloaded French or Japanese
+  frame took 28 ms, under the 30 ms floor. And reductions don't see that regression at all:
+  compiling a pattern given as a list is the BIF's work, inside one call (a French frame cost
+  1.39 million reductions either way).
+- **Fix:** two tests. The work a frame and a typed key cost, in reductions (the loop's and the
+  buffer's, `Geex.Cost.reductions/2`, the least of five), under 8 times the ASCII file's: 5.4
+  measured, a grapheme costing more than a byte in proportion to the line (linear, measured from
+  5 to 40 characters a line). And what the frames did, by a call trace on the loop and the
+  buffer: every pattern `:binary`'s `match`, `matches` and `split` were given is compiled, a
+  binary, or a list of a few. The uncompiled byte sets fail the second; a walk made quadratic
+  fails the first (16.8 times ASCII).
 
 ---
 

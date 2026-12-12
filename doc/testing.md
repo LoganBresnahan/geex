@@ -51,9 +51,10 @@ four were clock checks that read the waiting as cost. So:
 - **A cost check counts work.** For work in the test's own process, `Geex.Cost.reductions/1`,
   with the bound far from both the measured cost and the regression's, each noted beside it.
 - **Work elsewhere:** another process's is counted there, `Geex.Cost.reductions/2` around the
-  call, the least of several runs (`frame_cost_test.exs`); a NIF's or a program's is checked by
-  what it did (rows painted, calls made), or on the clock with room many times the work, in a
-  sync module.
+  call, the least of several runs (`frame_cost_test.exs`); a NIF's, a BIF's (`:binary.match`
+  compiling a pattern inside the call) or a program's is checked by what it did (rows painted,
+  calls made: `long_line_loop_test.exs` traces the patterns `:binary` is given), or on the clock
+  with room many times the work, in a sync module.
 - **Wait for the event:** `assert_receive` (1 s here) or a condition polled to a deadline;
   `refute_receive` for "nothing came"; never a fixed `Process.sleep`.
 - **Drive geex's timers:** shrink a duration through config (reconcile's quiet period is 0 under
@@ -8322,3 +8323,28 @@ tag); macOS.
 
 **Not checked:** the advisories' attacks (no denial of service was tried); CI's audit step on a
 real run (the next push).
+
+### 2026-12-11 — BUG-36: the non-ASCII check counts work, and a trace checks the byte sets stay compiled (ADR-0057)
+
+- **Measured first** (a probe, deleted): a frame and a typed key on the test's 1,000-line files,
+  counted in the loop, the buffer and Session. A frame: ASCII about 260,000 reductions, French
+  1.39 million, Japanese 1.42 million. A typed key and its frame, loop and buffer: 285,000, about
+  300,000 and 1.44 million. The buffer's share is 2,000–19,000 and Session's under 5,000. Linear
+  in the line: Japanese lines of 5, 10, 20 and 40 characters cost 329,000 to 1.68 million, about
+  38,000 a character a line, against ASCII's 3,200.
+- **The regression it guards, put back** (`Geex.Ascii`'s byte sets uncompiled, as before
+  52ecdfc): a French frame 7 → 28 ms on the clock but 1,387,768 → 1,389,068 reductions, a
+  Japanese one 12 → 28 ms. The old bound, `max(30, 5 × ASCII)` ms, let it pass unloaded.
+- **The trace:** on OTP 28 call tracing reaches `:binary`'s BIFs. A Japanese frame and key gave
+  `match` and `matches` 2,056 compiled patterns each (`{:ac, ref}`), and otherwise binaries of one
+  byte and lists of one.
+- **Mutations**, each put back and compared byte for byte: the byte sets uncompiled (the trace
+  test fails, the count passes); a quadratic walk in `Width.seek` (the count fails, a French frame
+  4,435,663 reductions against ASCII's 263,655; the file's `Width.line` clock test fails too).
+- **Under 24 CPU burners** (load 30–33 on 8 cores), the non-ASCII test alone, four runs: the old
+  one failed three (a Japanese frame at 41 and 39 ms, a key at 47 ms), the two new ones passed
+  every run.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`; `mix test
+  --warnings-as-errors` 1954 tests + 68 properties + 230 doctests, 0 failures, twice.
+
+**Not checked:** the trace on macOS (the same BEAM call tracing).

@@ -7,10 +7,11 @@ defmodule Geex.Cost do
   the work, and give the same answer under any load.
 
   `reductions/1` counts this process's work only. What a call hands to another process is
-  counted there by `reductions/2`, for a process that does nothing else meanwhile; a NIF's or an
-  outside program's work isn't in any count. Check that by what it did, or on the clock with
-  room to spare (ADR-0057 §2 and its amendment). Reductions are OTP's own accounting and can shift between releases, so a bound
-  sits far from both the measured cost and the regression's, each noted beside it.
+  counted there by `reductions/2`, for a process that does nothing else meanwhile. A NIF's, a
+  BIF's (`:binary.match` compiling a pattern inside the call) or an outside program's work isn't
+  in any count: check that by what it did, or on the clock with room to spare (ADR-0057 §2 and
+  its amendments). Reductions are OTP's own accounting and can shift between releases, so a
+  bound sits far from both the measured cost and the regression's, each noted beside it.
   """
 
   @doc "The reductions `fun` costs this process, and what it returned."

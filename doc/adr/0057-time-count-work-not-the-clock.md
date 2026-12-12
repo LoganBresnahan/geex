@@ -136,3 +136,25 @@ be counted:
 - What a typed character's frame waits for grows with the file (BUG-35). Its bound is a ratchet,
   set at about 2.7 times today's count, until that is fixed.
 - Ten test files still hold a clock check (§7).
+
+## Amendment — 2026-12-11, the same day: a BIF's work isn't counted either; a call trace checks what the code did (BUG-36)
+
+`long_line_loop_test.exs`'s non-ASCII check moved under §7, after it failed once under load
+(`ja.txt: frame 42 ms (ASCII 6)`). Counting it found a gap:
+
+- **A BIF's work inside one call isn't in the count.** The regression the check was written for
+  (52ecdfc: `Geex.Ascii`'s byte sets handed to `:binary.match` as lists, so the BIF compiled one
+  on every call, about two a character) costs the same reductions either way: a French frame 1.39
+  million, in 28 ms against 7. Unloaded, the clock check no longer caught it either: 28 ms is
+  under its 30 ms floor.
+- **So the check is two.** The work a frame and a typed key cost, in reductions, the loop's and
+  the buffer's, the least of five, under 8 times an ASCII file's (5.4 measured; a grapheme costs
+  more than a byte, in proportion to the line). And what the frames did, by a call trace
+  (`:erlang.trace/3` on the loop and the buffer, `:erlang.trace_pattern/3` on `:binary`'s
+  `match`, `matches` and `split`): every pattern they were given is compiled, a binary, or a list
+  of a few. Each fails under the mutation that brings its regression back: the byte sets left
+  uncompiled (the trace sees them), and a walk made quadratic (16.8 times ASCII).
+- A trace is global: the check turns it off in an `after`, in a sync module, and waits for
+  `:erlang.trace_delivered/1` before it reads what was collected.
+- Ten test files still hold a clock check, as before: `long_line_loop_test.exs` is still one,
+  for three of its tests, untouched.
