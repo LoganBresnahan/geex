@@ -11,7 +11,7 @@ defmodule Geex.MixProject do
     [
       app: :geex,
       version: version(),
-      elixir: "~> 1.18",
+      elixir: "~> 1.20",
       start_permanent: Mix.env() == :prod,
       # Cassette fixtures are data loaded via Code.eval_file/1, not test modules.
       test_ignore_filters: [&String.starts_with?(&1, "test/fixtures/")],

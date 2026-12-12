@@ -329,6 +329,23 @@ release's section builds up between releases: a user-visible change adds its lin
 heading if there isn't one, and the release commit renames that heading to the version and its
 date, `## X.Y.Z — YYYY-MM-DD` (CLAUDE.md's docs discipline, at the maintainer's word).
 
+**Amended 2026-12-11: Elixir 1.20.5, and its type checker's warnings in the bar.** The maintainer
+asked for Elixir 1.20's compiled types. 1.20 infers the types of a whole function with no
+annotations, and warns where a clause can never match, a check always succeeds, or a call is
+given types it can't take. Under `--warnings-as-errors` those warnings are errors like any other.
+The runtime moves to **Elixir 1.20.5**, its `elixir-otp-28.zip` (sha256 pinned in
+`rel/build-runtime.sh`); OTP stays 28.1.1. 1.20.5 is the newest 1.20 patch. 1.21 was still a
+release candidate, and it moves Unicode from 17.0 to 18.0, which can change where graphemes split
+(ADR-0027), so it waits for its own decision. 1.19.5 and 1.20.5 both carry Unicode 17.0.0:
+commands address the same graphemes, and a recorded command list replays the same. `mix.exs`
+requires `~> 1.20`. CI runs the suite with `--warnings-as-errors`, so a warning in a test file
+fails it too: the checker reads the tests as well as `lib/`. A trial that changed nothing came
+first (a74ec20). 1.20.5 flagged 27 warnings and none was a bug: sizes taken from outside a binary
+match (1.20 asks for the pin), clauses nothing reaches, and `&&` used only to run two things in
+order. The reduction counts the tests take (ADR-0057) moved by less than 2%, all but one, which
+has a wide margin. The maintainer's machine runs 1.20.5 as mise's global Elixir (their choice,
+2026-12-11; 1.19.5 stays installed).
+
 ## See
 
 - `rel/build-runtime.sh`, `rel/launcher.sh.eex`, `install.sh`, `CHANGELOG.md`

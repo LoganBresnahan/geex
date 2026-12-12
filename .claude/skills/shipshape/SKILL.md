@@ -28,11 +28,12 @@ asks for a full audit, the scope is the whole repo. `doc/evidence/` and
 ```bash
 mix compile --warnings-as-errors --force
 mix test
-mix test
+mix test --warnings-as-errors
 ```
 
 `--force` because an incremental compile only re-warns files it recompiles — a
-warning in an untouched module stays invisible. Green **twice in a row** is the
+warning in an untouched module stays invisible. The second run is CI's form: a
+warning in a test file (Elixir 1.20's type checker reads the tests too) fails it. Green **twice in a row** is the
 flaky bar: the reactor, reconcile, and buffer tests are process- and
 timing-shaped and must survive a loaded machine.
 

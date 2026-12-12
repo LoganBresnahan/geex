@@ -304,7 +304,7 @@ mix deps.get
 mix test
 ```
 
-You need Elixir 1.18 or newer (CI and releases use Elixir 1.19.5 on Erlang/OTP 28), a Rust
+You need Elixir 1.20 or newer (CI and releases use Elixir 1.20.5 on Erlang/OTP 28), a Rust
 toolchain (the first build compiles wasmtime and takes minutes), `git`, and on Linux
 `inotify-tools`.
 

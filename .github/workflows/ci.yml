@@ -67,4 +67,4 @@ jobs:
 
       - name: Test
         working-directory: geex
-        run: mix test
+        run: mix test --warnings-as-errors

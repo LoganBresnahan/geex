@@ -8269,3 +8269,28 @@ made the file, so there it ran its plain path; unloaded it ran the retry (the mu
   second with `--warnings-as-errors`.
 
 **Not checked:** a release built on 1.20.5, and CI on it (the switch is its own commit); macOS.
+
+### 2026-12-11 — Elixir 1.20.5 for CI, releases and this machine (ADR-0041)
+
+- **The switch:** `rel/build-runtime.sh` fetches 1.20.5's `elixir-otp-28.zip`, its sha256
+  (`47720f3b…`) the release's own `.sha256sum`, checked in the trial; `mix.exs` requires
+  `~> 1.20`; CI's suite runs with `--warnings-as-errors`, and so does `/shipshape`'s second run.
+- **This machine:** mise's global Elixir is `1.20.5-otp-28` (the maintainer's choice; 1.19.5 stays
+  installed). Its Mix home got Hex 2.8.0, rebar3, and the maintainer's `mix_gleam` 0.7.0 archive
+  copied as it was (0.7.0 isn't on Hex; the archive asks for `~> 1.15`).
+- **`mix deps.get`:** the lock unchanged. Hex 2.8.0 reports security advisories the Hex before it
+  (2.4.2) never showed: bandit 1.13.1 (eleven high, two medium), hpax 1.1.0, plug 1.20.3 and
+  plug_crypto 2.2.0 (medium). Filed as BUG-37, fixed next.
+- **The repo on 1.20.5:** `mix compile --warnings-as-errors --force` clean, and under
+  `MIX_ENV=test` (the NIF went through cargo, already built); `mix test` 1953 tests + 68
+  properties + 230 doctests, 0 failures, twice, the second with `--warnings-as-errors`, no
+  warning in either.
+- **A release on 1.20.5:** `MIX_ENV=prod mix release --overwrite`, as `mix geex.deploy` builds it,
+  then `rel/smoke.sh` with `GEEX_DOWNLOAD_URL` at the package, in its own HOME: every check
+  passed (the version, the payload's link, `geex install json`, `geex highlight`, a `!` command's
+  pane, `!vim` refused, open and Ctrl-X in tmux, no watcher left after a SIGKILL, `geex self
+  prune`, the uninstall). The native-library notes are a local build's usual ones.
+
+**Not checked:** CI's runtime built with 1.20.5 (the script's hash is its cache key, so the first
+push rebuilds it, about 15 minutes a target), and a release made from that runtime (the next `v*`
+tag); macOS.
