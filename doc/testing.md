@@ -9211,3 +9211,36 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
   change, quitting): its 56 screens are the same as before.
 - `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2067
   tests + 106 properties + 256 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+
+### 2026-12-12 — Deployed: this machine's `geex` is `0.9.0+a298bd9d.89a87236`
+
+- **Installed** at the maintainer's word with `mix geex.deploy` from a clean tree at `a298bd9`, after the
+  suite green twice there (2067 tests + 106 properties + 256 doctests). `0.9.0` is kept as the previous
+  version; the build before it was pruned. The editor running at the time went on until it was quit.
+- **Live, the installed program** in a private tmux with scratch files and state: `--version`; `--frob`
+  prints the usage and exits 2; a file, a directory and a bare `geex`; typing, `Ctrl-O`, `Alt+Z`,
+  `Alt+Shift+Z`, a change made outside taken in with `Alt+D`; `Ctrl-X` gives back the shell, the cursor
+  shown and the alternate screen gone; the discovery file is there at `0600` while it runs and gone after;
+  `notes.txt` holding `IO.puts("x")` opens and isn't run; `geex highlight` colours a JSON file. No error
+  in the log, four starts.
+- **Both installed versions timed** on a 900 KB Elixir file, until each thing shows on screen:
+
+  | | 0.9.0, 2,000 edits recorded | this build, 2,000 | this build, 5,000 |
+  |---|---|---|---|
+  | opening it, from the shell | 4.9 s | 0.9 s | 1.2 s |
+  | a character typed | 111 ms | 17 ms | 28 ms |
+  | `Alt+Z` | 4.9 s | 16 ms | 21 ms |
+  | the last of 60 held characters, late by | 282 ms | 4 ms | 6 ms |
+  | memory | 467 MB | 334 MB | 301 MB |
+
+  With 5,000 edits 0.9.0 didn't open it: the open took more than the five seconds it is given, and the
+  start ended in a VM crash. A plain file of 500 MB shows after 3.2 s, one of 1.1 GB after 5.2.
+- **Found: BUG-55.** That limit of five seconds is still there. A file with 200,000 edits in its history
+  passed it, and the rest of the last session, or of the files named, didn't open.
+- **Going back is safe:** 0.9.0's own code opened a history this build wrote (150 edits, a change from
+  outside, an undo, a redo, two saves): the same text, and 60 undos and redos through it.
+- **A mistake of these checks, cleaned up:** timing scripts run this morning for BUG-51 and BUG-52 opened
+  buffers without a `ledger_dir`, so they left 18 ledgers of scratch files in the real state directory,
+  74 of its 87 MB. Removed with `mix geex.ledger forget`; a copy made first showed nothing else changed.
+- **Not checked:** a build for another machine (CI's), and days of real use, which is what this deploy is
+  for before a release.

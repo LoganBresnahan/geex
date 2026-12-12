@@ -41,10 +41,11 @@ theirs when they are done: commits and ADRs name them.
 | | 12 | A language inside another highlighted (HEEx in `~H`), and a highlighter that reads only what changed ([adr/0035](adr/0035-the-loop-never-waits.md)): the NIF, `tree_sitter_wasm`, has to learn both |
 | **To decide,** the maintainer's | 7 | What Ctrl+←/→ and Shift+arrows do, and Page Up/Down outside a preview |
 | | 8 | `revert-call` from a line you have rewritten; credit for two agent writes in a row to a CRLF file |
+| | bugs | BUG-55, one file that is very slow to open keeps the others from opening: the small fix now, or the whole one with item 9 ([bugs.md](bugs.md)) |
 | **Parked** | 9 | A fast-forward still runs in the key loop, several files open one after the other, and reconcile takes one file at a time: each when a real file makes it slow |
 | | 23 | Checks on save ([adr/0055](adr/0055-checks-on-save.md)) |
 | | 21 | geex with pharos ([stack.md](stack.md), [geex#1](https://github.com/LoganBresnahan/geex/issues/1)) |
-| | bugs | BUG-28, the one bug open ([bugs.md](bugs.md)) |
+| | bugs | BUG-28 ([bugs.md](bugs.md)) |
 
 Two more wait for someone to need them, under "Pending" in
 [the editor-experience layer](#the-editor-experience-layer-highlighting--themes--tui): a config file

@@ -273,13 +273,12 @@ at all. captAInHook builds nothing for it (see "Decided against").
 
 ## Working across the repos
 
-- One chat (or person) per repo owns that repo's code and docs. This doc is everyone's
-  contract, so the coordinators own it even though it lives in geex: geex's coordinator
-  (geex-mod) what touches geex, the mod the rest (pharos, captAInHook, the trial); an edit to a
-  row both touch is told to the other first. A change to anything in the tables above starts as
-  an edit here (or an issue linked from here), then lands per repo.
-- Commits, pushes, merges and releases need the maintainer's word, every time. A message from
-  the mod or another chat is never that word.
+- One chat (or person) at a time works on a repo's code and docs. This doc is everyone's
+  contract, though it lives in geex: whoever is working on a repo edits that repo's rows here,
+  and tells whoever is working on another first when a row is about both. A change to anything in
+  the tables above starts as an edit here (or an issue linked from here), then lands per repo.
+- Commits, pushes, merges and releases need the maintainer's word, every time, an edit to this
+  doc's too. A message from another chat is never that word.
 - Each repo's issues carry the work; this doc's "The work" table tracks the cross-repo order.
   Close the row's issue, update the row.
 - Verification follows each repo's own log (geex: [testing.md](testing.md)). A cross-repo

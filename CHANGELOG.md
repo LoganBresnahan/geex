@@ -86,7 +86,9 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
   now takes about 2 milliseconds there, after 5,000 edits or 20,000 (BUG-41, ADR-0058).
 - **A file you have edited a lot opens quickly again.** geex replays a file's recorded edits as it
   opens it, and the bigger the file, the longer each one took: with 5,000 of them a 320 KB file
-  took 1.4 seconds to open and a 900 KB one 4. Both now take about 0.1 (ADR-0058).
+  took 1.4 seconds to open and a 900 KB one 4. Both now take about 0.1 (ADR-0058). A file that took
+  more than five seconds ended geex as it started, with a crash of its VM; geex now starts, and
+  shows the file when it is ready (BUG-48).
 - **The listener's HTTP libraries are updated past their security advisories.** geex listens on
   127.0.0.1 for the captAInHook payload's attestations, and the versions it shipped had
   published advisories: a program on your machine could make geex spend a great deal of memory
