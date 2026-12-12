@@ -4,6 +4,7 @@ defmodule Geex.Loop.ComfortTest do
   use ExUnit.Case, async: false
 
   alias Geex.{Buffer, Loop, Session}
+  alias Geex.Loop.{TextPane, Viewport}
 
   setup do
     dir = Path.join(System.tmp_dir!(), "geex_comfort_#{Geex.Fixtures.uniq()}")
@@ -340,15 +341,15 @@ defmodule Geex.Loop.ComfortTest do
       theme = Geex.Theme.default()
       text = "\tx\nab\ty"
       # The gutter is 4 columns: line 1's `x` at 4 + 4, line 2's `y` at 4 + 4 (a tab from 2).
-      {screen, cursor, _} = Loop.frame(text, [], theme, {0, 1}, 30, 3, 0, 0, nil, true, 4)
+      {screen, cursor, _} = TextPane.paint(text, [], theme, {0, 1}, 30, 3, 0, 0, nil, true, 4)
       assert Geex.Screen.get_cell(screen, 8, 0).char == "x"
       assert Geex.Screen.get_cell(screen, 8, 1).char == "y"
       assert Geex.Screen.get_cell(screen, 6, 1).char == " "
       assert cursor == {8, 0}
 
-      assert Loop.max_line_width(text, 4) == 5
-      assert Loop.max_line_width("ab\n\t\tx", 4) == 9
-      assert Loop.max_line_width("ab\n\t\tx", 2) == 5
+      assert Viewport.max_line_width(text, 4) == 5
+      assert Viewport.max_line_width("ab\n\t\tx", 4) == 9
+      assert Viewport.max_line_width("ab\n\t\tx", 2) == 5
       # A click on any column of the tab lands on it; past it, on `x`.
       rect = %Geex.Rect{x: 0, y: 0, w: 30, h: 5}
       assert {{0, 0}, _} = Geex.Loop.Mouse.text_pos(text, rect, {0, 0}, {6, 1}, 4)

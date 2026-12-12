@@ -11,6 +11,7 @@ defmodule Geex.Loop.Mouse do
   """
 
   alias Geex.{Rect, Width}
+  alias Geex.Loop.Viewport
 
   # Two presses closer than this, on the same cell, are a double-click.
   @double_ms 400
@@ -45,7 +46,7 @@ defmodule Geex.Loop.Mouse do
           {pos(), {-1 | 0 | 1, -1 | 0 | 1}}
   def text_pos(text, %Rect{} = rect, {scroll, hscroll}, {x, y}, tab) do
     lines = String.split(text, "\n")
-    gw = gutter_width(length(lines))
+    gw = Viewport.gutter_width(length(lines))
     # The text rows: under the tab bar, above the scroll-bar row. The text columns: after the
     # gutter, before the vertical scroll bar when the text overflows the rows.
     rows = max(rect.h - 2, 1)
@@ -71,9 +72,6 @@ defmodule Geex.Loop.Mouse do
       {{line, min(g, Geex.Text.length(String.replace_suffix(text_line, "\r", "")))}, {dx, dy}}
     end
   end
-
-  # `Geex.Loop.gutter_width/1` from a line count: the digits (at least two) and a margin each side.
-  defp gutter_width(n), do: max(Geex.Text.length(Integer.to_string(n)), 2) + 2
 
   @doc """
   The word at caret `col` of `line`, as `{from, to}` grapheme columns (half-open): the run of

@@ -132,7 +132,7 @@ defmodule Geex.Width do
   @doc """
   The **1-based grapheme `x`** at display column `display_x` (1-based) of `line` — the cast
   the grid ruler needs (display column → addressing column, [ADR-0027](../../doc/adr/0027-grid-command-addressing.md)
-  §"display ruler"). The dual of `Geex.Loop.cursor_xy/4`'s width walk: a wide glyph owns two
+  §"display ruler"). The dual of `Geex.Loop.Viewport.cursor_xy/4`'s width walk: a wide glyph owns two
   display columns, so **both** map to it; a zero-width grapheme owns none, so it is skipped.
   A `display_x` past the line's drawn width returns the caret **after** the last grapheme
   (`graphemes + 1`), which the resolver clamps to the line end ("to end of line"). Pure — a

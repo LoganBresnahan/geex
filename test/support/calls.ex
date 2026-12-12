@@ -1,8 +1,8 @@
 defmodule Geex.Calls do
   @moduledoc """
   What a module's code calls, read from its compiled file, for the tests that hold a boundary:
-  the pure core reaches no process (`purity_test.exs`), only `Geex.Install` reaches the network
-  (`install_test.exs`).
+  the pure core and a frame's drawing reach no process (`purity_test.exs`), only `Geex.Install`
+  reaches the network (`install_test.exs`).
 
   It reads the abstract code in the beam's debug info rather than the import table, which holds
   only the functions called by name: a captured one (`&File.read/1`) isn't there, nor is a
@@ -23,12 +23,24 @@ defmodule Geex.Calls do
   end
 
   @doc """
-  Every call `module` makes when it runs, each once. Its macros' bodies run in the compiler
-  instead, so they don't count. A compiled module's binary is read the same way.
+  Every call `module` makes to another module when it runs, each once. Its macros' bodies run in
+  the compiler instead, so they don't count. A compiled module's binary is read the same way.
   """
   @spec of(module() | binary()) :: [call()]
-  def of(module) when is_atom(module), do: module |> :code.which() |> read()
-  def of(beam) when is_binary(beam), do: read(beam)
+  def of(module) do
+    {module, functions} = read(module)
+    for {_, calls} <- functions, {to, _, _} = call <- calls, to != module, uniq: true, do: call
+  end
+
+  @doc """
+  The same by function, private ones too, and with the calls a function makes to others of its own
+  module: `%{{name, arity} => calls}`. What lets a search follow the functions a path goes
+  through, where a module has others that do more.
+  """
+  @spec functions(module() | binary()) :: %{{atom(), arity()} => [call()]}
+  def functions(module), do: module |> read() |> elem(1)
+
+  defp read(module) when is_atom(module), do: module |> :code.which() |> read()
 
   defp read(beam) do
     {:ok, {module, [debug_info: {:debug_info_v1, backend, data}]}} =
@@ -36,14 +48,23 @@ defmodule Geex.Calls do
 
     {:ok, forms} = backend.debug_info(:erlang_v1, module, data, [])
 
-    for({:function, _, name, _, clauses} <- forms, runs?(name), do: clauses)
-    |> walk([])
-    |> Enum.uniq()
+    {module,
+     for {:function, _, name, arity, clauses} <- forms, runs?(name), into: %{} do
+       calls = for {to, fun, n} <- walk(clauses, []), uniq: true, do: {to || module, fun, n}
+       {{name, arity}, calls}
+     end}
   end
 
   # `__info__/1` is the compiler's own, in every module.
   defp runs?(:__info__), do: false
   defp runs?(name), do: not String.starts_with?(Atom.to_string(name), "MACRO-")
+
+  # A function of the same module, called or captured by name alone: `nil` until `read/1` names it.
+  defp walk({:call, _, {:atom, _, fun}, args}, acc),
+    do: walk(args, [{nil, fun, length(args)} | acc])
+
+  defp walk({:fun, _, {:function, fun, arity}}, acc) when is_atom(fun),
+    do: [{nil, fun, arity} | acc]
 
   defp walk({:call, _, {:remote, _, {:atom, _, mod}, {:atom, _, fun}}, args}, acc),
     do: walk(args, [{mod, fun, length(args)} | acc])

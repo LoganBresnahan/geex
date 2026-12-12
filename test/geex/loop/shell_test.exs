@@ -163,6 +163,24 @@ defmodule Geex.Loop.ShellTest do
       assert ran(state).output.status == {:exit, 0}
     end
 
+    test "the pane says how long it has run", %{root: root} do
+      {state, _} = editing(Path.join(root, "notes.txt"))
+      state = typed(state, "!sleep 30")
+      state = update_in(state.output.started, &(&1 - 5_000))
+      {:noreply, state} = Loop.handle_info(:repaint, state)
+      screen = Geex.Renderer.current()
+
+      drawn =
+        for y <- 0..(screen.h - 1),
+            x <- 0..(screen.w - 1),
+            into: "",
+            do: Geex.Screen.get_cell(screen, x, y).char
+
+      assert [_, s] = Regex.run(~r/! sleep 30 · running (\d+)s/u, drawn)
+      assert String.to_integer(s) in 5..300
+      state |> key({:ctrl, ?g}) |> ran()
+    end
+
     test "Ctrl-G stops it; a second one waits for the first", %{root: root} do
       {state, _} = editing(Path.join(root, "notes.txt"))
       state = typed(state, "!echo go; sleep 30")

@@ -34,7 +34,12 @@ defmodule Geex.Highlight.PaintTypeScriptTest do
 
   test "a syntax style with a background of its own keeps it" do
     own = {:rgb, 1, 2, 3}
-    theme = %{theme() | styles: Map.put(theme().styles, "keyword", %Style{fg: {:rgb, 9, 9, 9}, bg: own})}
+
+    theme = %{
+      theme()
+      | styles: Map.put(theme().styles, "keyword", %Style{fg: {:rgb, 9, 9, 9}, bg: own})
+    }
+
     hl = %{spans: [%Span{start_byte: 0, end_byte: 2, capture: "keyword"}], ranges: [{0, 4}]}
     screen = Paint.to_screen("as T", hl, theme, 10, 1)
     assert bgs(screen, 0, 0..3) == [own, own, @ts, @ts]
@@ -129,13 +134,12 @@ defmodule Geex.Highlight.PaintTypeScriptTest do
   test "on the cursor's line a range keeps its colour; the line's tint takes the rest" do
     text = "let n: number = 1;\nx;"
     hl = %{spans: [], ranges: [{5, 13}]}
-    {screen, _cursor, _hscroll} = Geex.Loop.frame(text, hl, theme(), {0, 0}, 30, 2, 0)
-    gw = Geex.Loop.gutter_width(text)
+    {screen, _cursor, _hscroll} = Geex.Loop.TextPane.paint(text, hl, theme(), {0, 0}, 30, 2, 0)
+    gw = Geex.Loop.Viewport.gutter_width(text)
     tint = theme().palette.active_line_bg
 
     assert bgs(screen, 0, (gw + 0)..(gw + 4)) == List.duplicate(tint, 5)
     assert bgs(screen, 0, (gw + 5)..(gw + 12)) == List.duplicate(@ts, 8)
     assert bgs(screen, 0, (gw + 13)..(gw + 20)) == List.duplicate(tint, 8)
   end
-
 end

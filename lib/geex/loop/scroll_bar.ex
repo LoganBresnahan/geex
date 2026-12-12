@@ -1,15 +1,17 @@
 defmodule Geex.Loop.ScrollBar do
   @moduledoc """
   A file pane's two scroll bars ([ADR-0039](../../../doc/adr/0039-mouse.md) §7): where they are
-  on screen, where the thumb sits, and what scroll a press or a drag on one asks for. Pure.
-  `Geex.Loop` draws the thumbs with `thumb/3` and hit-tests a press with `layout/3` and `hit/2`.
+  on screen, where the thumb sits, how one is drawn, and what scroll a press or a drag on one
+  asks for. Pure. A pane draws its bars with `draw/3`; `Geex.Loop` finds the one under a press
+  with `layout/4` and `hit/2`.
 
   The vertical bar is the pane's last column, beside the text rows, shown when the text has more
   lines than rows. The horizontal bar is the pane's last row, under the text columns, shown when
   a line is wider than them. A pane's rows (ADR-0038): the tab bar, the text, then that last row.
   """
 
-  alias Geex.Rect
+  alias Geex.{Cell, Rect, Screen, Theme}
+  alias Geex.Loop.Viewport
 
   @enforce_keys [:axis, :x, :y, :len, :content, :offset]
   defstruct @enforce_keys
@@ -61,12 +63,12 @@ defmodule Geex.Loop.ScrollBar do
   @spec layout(String.t(), Rect.t(), {non_neg_integer(), non_neg_integer()}, pos_integer()) ::
           [t()]
   def layout(text, %Rect{} = rect, {scroll, hscroll}, tab) do
-    lines = length(:binary.matches(text, "\n")) + 1
+    lines = Viewport.line_count(text)
     rows = max(rect.h - 2, 0)
     vbar? = rows > 0 and lines > rows
-    gw = Geex.Loop.gutter_width(text)
+    gw = Viewport.gutter_width(lines)
     cols = max(rect.w - if(vbar?, do: 1, else: 0) - gw, 0)
-    widest = if cols > 0, do: Geex.Loop.max_line_width(text, tab), else: 0
+    widest = if cols > 0, do: Viewport.max_line_width(text, tab), else: 0
 
     v =
       if vbar?,
@@ -91,6 +93,34 @@ defmodule Geex.Loop.ScrollBar do
         }
 
     Enum.reject([v, h], &is_nil/1)
+  end
+
+  @doc """
+  Draw `bar` over its cells of `screen`, or nothing for `nil`: a light track with a heavy thumb in
+  the cursor's colour marking the part in view. Both are rules centred in their cells, not full
+  blocks, so a bar reads as a thin line either way round.
+
+      iex> bar = %Geex.Loop.ScrollBar{axis: :h, x: 1, y: 0, len: 4, content: 8, offset: 4}
+      iex> screen = Geex.Loop.ScrollBar.draw(Geex.Screen.new(6, 1), bar, Geex.Theme.default())
+      iex> Enum.map_join(0..5, &Geex.Screen.get_cell(screen, &1, 0).char)
+      " ──━━ "
+  """
+  @spec draw(Screen.t(), t() | nil, Theme.t()) :: Screen.t()
+  def draw(screen, nil, _theme), do: screen
+
+  def draw(screen, %__MODULE__{axis: axis, x: x, y: y} = bar, %Theme{palette: pal}) do
+    {pos, len} = thumb(bar.len, bar.content, bar.offset)
+    {track, thumb} = if axis == :v, do: {"│", "┃"}, else: {"─", "━"}
+
+    Enum.reduce(0..(bar.len - 1)//1, screen, fn i, acc ->
+      cell =
+        if i >= pos and i < pos + len,
+          do: %Cell{char: thumb, fg: pal.cursor, bg: pal.bg},
+          else: %Cell{char: track, fg: pal.line_number, bg: pal.bg}
+
+      {cx, cy} = if axis == :v, do: {x, y + i}, else: {x + i, y}
+      Screen.set_cell(acc, cx, cy, cell)
+    end)
   end
 
   @doc """

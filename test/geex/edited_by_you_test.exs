@@ -95,10 +95,10 @@ defmodule Geex.EditedByYouTest do
   test "the status line and the edits pane say so" do
     who = %{harness: "claude-code", session: "7ccbf3d1-aaaa", turn: "b60e1234", tool_use: "u"}
 
-    assert Geex.Loop.author_label([{{:agent, Map.put(who, :user_modified, true)}, 1}], 0) ==
+    assert Geex.Loop.StatusLine.author([{{:agent, Map.put(who, :user_modified, true)}, 1}], 0) ==
              "✎ claude-code/7ccbf3d1 · turn b60e… · edited by you"
 
-    assert Geex.Loop.author_label([{{:agent, who}, 1}], 0) ==
+    assert Geex.Loop.StatusLine.author([{{:agent, who}, 1}], 0) ==
              "✎ claude-code/7ccbf3d1 · turn b60e…"
 
     name = :"edits_#{Geex.Fixtures.uniq()}"

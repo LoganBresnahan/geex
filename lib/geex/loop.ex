@@ -12,7 +12,7 @@ defmodule Geex.Loop do
       Geex.Session             (active-buffer change) ├─▶ mark dirty ─▶ coalesce
       Geex.Buffer              (text change)          │        │
       Geex.Highlight.Reactor   (overlay ready)        ┘        ▼
-                                          Geex.Highlight.Paint.to_screen + cursor
+                                          Geex.Loop.Frame.draw/2 (screen + cursor)
                                                                │
                                           Geex.Renderer.flush/2 (cells + hardware cursor)
 
@@ -20,17 +20,14 @@ defmodule Geex.Loop do
   events coalesces to a single repaint (`schedule_repaint/1` sets a flag and posts
   one `:repaint` to self; further events while it is pending are folded in).
 
-  Both halves are live: it paints the active buffer + the reactor's overlay, and
-  routes keys to `%Command{}` edits on the one shared path (ADR-0003) or view-local
-  cursor moves (via `Geex.Loop.Keymap`). The frame reserves its **bottom row** for a
-  status line (buffer label · `line:col` · dirty flag); the buffer renders into the
-  rows above, and a **scrolloff** margin keeps the cursor off the viewport edges. The
-  next chrome slice is the line-number gutter — a left-column analog of the status
-  row that shares the same viewport-region math.
+  It routes keys to `%Command{}` edits on the one shared path (ADR-0003) or view-local
+  cursor moves (via `Geex.Loop.Keymap`). For a frame it reads what the frame shows from the
+  processes that have it (`Geex.Loop.Reads`), and `Geex.Loop.Frame` draws it, a pure function of
+  that and the loop's state (`Geex.Loop.State`).
 
   Needs a real terminal (`Geex.TerminalIO` over `:prim_tty`), so it starts only
-  when the terminal is enabled — off under `mix test`, like `Geex.TerminalIO`. Its
-  pure render core (`cursor_xy/4`, `frame/11`) is testable without a terminal.
+  when the terminal is enabled — off under `mix test`, like `Geex.TerminalIO`. The tests
+  call its `handle_info/2` with no terminal, and read the frame back from `Geex.Renderer`.
   """
 
   use GenServer
@@ -38,7 +35,6 @@ defmodule Geex.Loop do
 
   alias Geex.{
     Buffer,
-    Cell,
     Clipboard,
     Command,
     Coord,
@@ -52,7 +48,6 @@ defmodule Geex.Loop do
     Minibuffer,
     Reconcile,
     Renderer,
-    Screen,
     Search,
     Selection,
     Session,
@@ -65,7 +60,7 @@ defmodule Geex.Loop do
   alias Geex.Command.Catalog
   alias Geex.Command.Meta
   alias Geex.Commands.{Delete, Insert, Replace}
-  alias Geex.Highlight.{Paint, Reactor}
+  alias Geex.Highlight.Reactor
   alias Geex.Markdown.{Place, Preview}
 
   alias Geex.LastSession
@@ -74,34 +69,30 @@ defmodule Geex.Loop do
     Bindings,
     EditsPane,
     FileOps,
+    Frame,
     Keymap,
     Mouse,
     Output,
     Panes,
+    Popup,
+    PreviewPane,
+    Reads,
     SaveFlag,
     ScrollBar,
     Settings,
     State,
+    StatusLine,
     TabBar,
-    Verbs
+    Verbs,
+    Viewport
   }
 
   alias Geex.Minibuffer.Recall
   alias Geex.Shell
   alias Geex.MCP.ViewActions
 
-  # Rows of context kept between the cursor and the top/bottom of the viewport
-  # (vim's `scrolloff`). A fixed default for now; a future per-user config knob
-  # (ADR-0025). Clamped to half the window so the bands never cross.
-  @scrolloff 3
-
   # A tab, pane or buffer closing while a save has it (ADR-0035's 2026-11-15 amendment).
   @being_saved "not closed: it's being saved (cancel-save stops it)"
-
-  # Columns of context kept between the cursor and the left/right of the text area
-  # (vim's `sidescrolloff`) — the horizontal analogue, applied via the same
-  # `scroll_for/4` along the column axis.
-  @hscrolloff 8
 
   # The most of a paste's first line the minibuffer takes (roadmap item 19).
   @paste_line 4096
@@ -109,9 +100,6 @@ defmodule Geex.Loop do
   # How often the last session is kept while it changes (roadmap item 18.9).
   @session_ms 2_000
 
-  # Most candidate rows the command palette (ADR-0028 §3) shows at once; a longer match list
-  # scrolls to keep the highlighted row in view. The column the command name is padded to.
-  @palette_rows 8
   # The most files the finder (Alt+F) keeps for a query: far more than the popup shows at once.
   @finder_limit 100
   # A small text (`state.search.inline` bytes) is searched within the key that asked only for a
@@ -126,10 +114,7 @@ defmodule Geex.Loop do
   @search_results 5000
 
   # The minibuffer modes with a candidate popup.
-  @pickers [:palette, :buffers, :files]
-
-  # The status line's mark for a buffer behind its file on disk; a click on it fast-forwards.
-  @behind "behind disk (Alt+D)"
+  @pickers Popup.modes()
 
   ## Public API
 
@@ -147,161 +132,6 @@ defmodule Geex.Loop do
     end
 
     :ok
-  end
-
-  ## Pure render core (no terminal needed — unit-tested directly)
-
-  @doc """
-  The on-screen `{x, y}` of the buffer cursor. `cursor` is `{line, col}` in
-  **grapheme** coordinates (Doc semantics); `x` accounts for **display width** (a
-  wide glyph before the cursor shifts it by two — [`Geex.Width`](`Geex.Width`)) and
-  `y` is the buffer line minus `scroll`. A tab before it runs to its stop, every `tab` columns
-  (roadmap item 18.7).
-  """
-  @spec cursor_xy(
-          String.t(),
-          {non_neg_integer(), non_neg_integer()},
-          non_neg_integer(),
-          pos_integer()
-        ) :: {non_neg_integer(), integer()}
-  def cursor_xy(text, {line, col}, scroll, tab \\ 2) do
-    # Measured up to the cursor only, an ASCII run by its bytes (`Width.seek/3`, BUG-13).
-    {_byte, _col, x} = text |> line_at(line) |> Width.seek({:col, col}, tab)
-    {x, line - scroll}
-  end
-
-  @doc """
-  The next `Geex.Screen`, the cursor's on-screen position, and the horizontal scroll, for
-  the given inputs (the previous `hscroll` carries the column offset between frames).
-
-  Reserves a **line-number gutter** of `gutter_width/1` columns on the left: the text is
-  painted inset by that width, the gutter drawn over the left columns (1-based logical line
-  numbers, [ADR-0027](../../doc/adr/0027-grid-command-addressing.md) — the number you read
-  *is* the command grid's `y`). The text area `[gutter, w)` also scrolls **horizontally** to
-  keep the cursor's column visible (the same `scroll_for/4` along the column axis, with an
-  `@hscrolloff` margin); the cursor's `x` is shifted by the gutter width and the horizontal
-  scroll to match. Returns the resolved `hscroll` so the caller can persist it. With `follow?`
-  false the given `hscroll` is kept even if the cursor is out of view (the mouse scrolled it,
-  ADR-0039). `tab` is the tab size a tab character draws to (roadmap item 18.7). `spans` is the
-  highlight spans (or `%{spans: …, ranges: …}`, with the TypeScript background's ranges,
-  ADR-0056), or a function giving them for the byte ranges the frame paints
-  (`Geex.Highlight.Paint.to_screen/11`). `found` is a search's matches to show (ADR-0053), or
-  `nil`.
-  """
-  @spec frame(
-          String.t(),
-          Paint.highlight() | ([{non_neg_integer(), non_neg_integer()}] -> Paint.highlight()),
-          Theme.t(),
-          {non_neg_integer(), non_neg_integer()},
-          non_neg_integer(),
-          non_neg_integer(),
-          non_neg_integer(),
-          non_neg_integer(),
-          Selection.t() | nil,
-          boolean(),
-          pos_integer(),
-          binary() | nil
-        ) ::
-          {Screen.t(), {non_neg_integer(), integer()}, non_neg_integer()}
-  def frame(
-        text,
-        spans,
-        %Theme{} = theme,
-        {cursor_line, _} = cursor,
-        w,
-        h,
-        scroll,
-        hscroll \\ 0,
-        selection \\ nil,
-        follow? \\ true,
-        tab \\ 2,
-        found \\ nil
-      ) do
-    gw = gutter_width(text)
-    text_w = max(w - gw, 0)
-    {dcol, cy} = cursor_xy(text, cursor, scroll, tab)
-    hscroll = if follow?, do: scroll_for(hscroll, dcol, text_w, @hscrolloff), else: hscroll
-
-    screen =
-      text
-      |> Paint.to_screen(spans, theme, w, h, scroll, gw, hscroll, selection, tab, found)
-      |> draw_gutter(text, theme, h, scroll, gw, cursor_line)
-      |> cursor_line_overlay(theme, w, cy, selection)
-
-    {screen, {gw + dcol - hscroll, cy}, hscroll}
-  end
-
-  # The current-line tint and the selection are two background overlays; show the
-  # cursor-line tint only when nothing is selected (Paint already drew the selection),
-  # so the two never fight over the cursor's row.
-  defp cursor_line_overlay(screen, _theme, _w, _cy, %Selection{}), do: screen
-
-  # Only the cells on the editor's background take the tint: a search's matches keep theirs
-  # (ADR-0053), so the match on the cursor's line still shows.
-  defp cursor_line_overlay(screen, theme, w, cy, nil) when cy >= 0 do
-    %{bg: bg, active_line_bg: tint} = theme.palette
-
-    Enum.reduce(0..(w - 1)//1, screen, fn x, acc ->
-      case Screen.get_cell(acc, x, cy) do
-        %{bg: ^bg} = cell -> Screen.set_cell(acc, x, cy, %{cell | bg: tint})
-        _ -> acc
-      end
-    end)
-  end
-
-  defp cursor_line_overlay(screen, _theme, _w, _cy, nil), do: screen
-
-  @doc """
-  The width in columns of the line-number gutter for `text`: enough digits for the
-  highest line number (1-based) — minimum two — plus a one-column margin on each side.
-  Grows as the file crosses a power of ten, so the numbers stay right-aligned.
-  """
-  @spec gutter_width(String.t()) :: pos_integer()
-  def gutter_width(text), do: max(digits(line_count(text)), 2) + 2
-
-  defp line_at(text, line), do: text |> String.split("\n") |> Enum.at(line, "")
-  # One more than the newlines, found natively: no line is copied out (ADR-0035).
-  defp line_count(text), do: length(:binary.matches(text, "\n")) + 1
-  defp digits(n), do: n |> Integer.to_string() |> Geex.Text.length()
-
-  @doc """
-  The viewport top (first visible buffer line) that keeps cursor `line` visible in
-  a window of `h` rows, given the previous `scroll`. Keeps `scrolloff` rows of
-  context between the cursor and the top/bottom edge: scrolls when the cursor comes
-  within the margin, otherwise leaves the viewport put. The margin is clamped to
-  half the window (so the top and bottom bands never cross) and the top of the file
-  still pins `scroll` at 0 — near line 0 the cursor simply rides above the margin.
-  """
-  @spec scroll_for(non_neg_integer(), non_neg_integer(), non_neg_integer(), non_neg_integer()) ::
-          non_neg_integer()
-  def scroll_for(scroll, line, h, scrolloff \\ 0)
-
-  def scroll_for(scroll, line, h, scrolloff) when h > 0 do
-    margin = min(max(scrolloff, 0), div(h - 1, 2))
-
-    cond do
-      line - margin < scroll -> max(line - margin, 0)
-      line + margin > scroll + h - 1 -> line + margin - h + 1
-      true -> scroll
-    end
-  end
-
-  def scroll_for(scroll, _line, _h, _scrolloff), do: scroll
-
-  @doc """
-  The status line as one string of exactly `w` columns: `left` (the buffer label
-  and any dirty marker) padded so `right` (`line:col`) sits flush against the right
-  edge, each with a one-column margin from the edges. If the two segments together
-  exceed `w` the string runs long and the renderer clips it at the screen edge — the
-  right segment (the position) is the first to go.
-  """
-  @spec status_text(String.t(), String.t(), non_neg_integer()) :: String.t()
-  def status_text(left, right, w) do
-    l = " " <> left
-    r = right <> " "
-    # At least one space, so a long left segment (a notice) never runs into the position.
-    pad = max(w - Width.string(l) - Width.string(r), 1)
-    l <> String.duplicate(" ", pad) <> r
   end
 
   ## GenServer
@@ -468,7 +298,7 @@ defmodule Geex.Loop do
     # drops it. The closers it tracks are checked against the buffer's version when the next key
     # arrives (`fresh_closers/2`), so a notification late behind queued keys can't drop them.
     state =
-      if current_buffer(state) == buffer and v > newest_own_edit(state, buffer),
+      if State.current_buffer(state) == buffer and v > newest_own_edit(state, buffer),
         do: %{state | selection: nil, drag: nil},
         else: state
 
@@ -480,9 +310,9 @@ defmodule Geex.Loop do
   def handle_info({:geex_buffer_notice, buffer, text}, %State{watched: w} = state)
       when is_map_key(w, buffer) do
     text =
-      if buffer == current_buffer(state),
+      if buffer == State.current_buffer(state),
         do: text,
-        else: status_label(safe_status(buffer)[:path]) <> ": " <> text
+        else: TabBar.file_name(safe_status(buffer)[:path]) <> ": " <> text
 
     {:noreply, schedule_repaint(%{state | notice: text})}
   end
@@ -790,7 +620,7 @@ defmodule Geex.Loop do
   # pane left with none closes. If it was the current tab, the tab now shown becomes current.
   def handle_info({:DOWN, _ref, :process, pid, _reason}, %State{watched: w} = state)
       when is_map_key(w, pid) do
-    was_current? = current_buffer(state) == pid
+    was_current? = State.current_buffer(state) == pid
     state = put_panes(state, Panes.drop_buffer(state.panes, pid))
 
     state =
@@ -1059,7 +889,7 @@ defmodule Geex.Loop do
 
       # A pane can have gone (hidden by a resize); then the keys are the editor's again.
       state.focus != :editor ->
-        case focused(state, layout(state)) do
+        case State.focused(state, layout(state)) do
           :output -> apply_output_key(nav, state)
           :edits -> apply_edits_key(nav, state)
           :tree -> apply_tree_key(nav, state)
@@ -1082,7 +912,7 @@ defmodule Geex.Loop do
            do: key,
            else: (_ -> event)
 
-    if preview_current?(state),
+    if State.preview_current?(state),
       do: preview_key(Bindings.as_motion(event), state),
       else: source_key(event, state)
   end
@@ -1110,7 +940,7 @@ defmodule Geex.Loop do
 
   # Note an edit the loop made, by the version it made.
   defp own_edit(%State{} = state, %{seq: seq}) do
-    edit = {current_buffer(state), seq}
+    edit = {State.current_buffer(state), seq}
     %{state | own_edits: Enum.take([edit | state.own_edits], 16)}
   end
 
@@ -1137,13 +967,6 @@ defmodule Geex.Loop do
   ## keymap, the verbs and the MCP surface act on what you are looking at. The loop owns the
   ## other tabs' cursors and every tab's scroll (`Geex.Loop.Panes`).
 
-  defp current_buffer(%State{} = state) do
-    case Panes.current(state.panes) do
-      %{buffer: pid} -> pid
-      nil -> nil
-    end
-  end
-
   # Session's active buffer changed (a file opened, a buffer picked, an agent's open): show it in
   # the current pane, in its tab there or a new one. The loop's own switches arrive here too,
   # already shown. An event that Session has since moved past is ignored, so two quick switches
@@ -1152,7 +975,7 @@ defmodule Geex.Loop do
 
   defp adopt_active(%State{} = state, pid) do
     cond do
-      current_buffer(state) == pid ->
+      State.current_buffer(state) == pid ->
         state
 
       safe_active_buffer() != {:ok, pid} ->
@@ -1308,7 +1131,7 @@ defmodule Geex.Loop do
   defp path_of(pid), do: safe_status(pid)[:path]
 
   # How long the warning that a quit would cut a write short is up before a quit may.
-  @cut_after_ms 1_000
+  @cut_after_ms State.cut_after_ms()
 
   # How long a shutdown waits for a save under way (Logan: a slow network disk isn't cut).
   @shutdown_wait_ms 30_000
@@ -1673,8 +1496,8 @@ defmodule Geex.Loop do
   defp scroll_preview(%State{} = state, id, step) do
     with %{view: :preview, scroll: scroll} = tab <- Panes.shown(state.panes, id),
          {^id, rect} <- pane_rect(state, id) do
-      h = preview_text_rows(rect)
-      %{rows: rows} = preview_rows(state, tab)
+      h = PreviewPane.text_rows(rect)
+      %{rows: rows} = PreviewPane.rows(state, tab)
       bottom = max(length(rows) - h, 0)
 
       to =
@@ -1692,11 +1515,6 @@ defmodule Geex.Loop do
       _ -> state
     end
   end
-
-  # A preview pane's rows: the tab bar, the header, then the rendered rows. Its columns: one of
-  # padding by the border, the text, the scroll bar's.
-  defp preview_text_rows(rect), do: max(rect.h - 2, 0)
-  defp preview_text_width(rect), do: max(rect.w - 2, 1)
 
   # Switch tabs or panes the loop's way: leave, change, enter.
   defp switch(%State{} = state, fun),
@@ -1814,7 +1632,7 @@ defmodule Geex.Loop do
     |> layout()
     |> Map.fetch!(:editor)
     |> Layout.split(state.panes.split)
-    |> Map.new(fn {id, rect} -> {id, preview_text_width(rect)} end)
+    |> Map.new(fn {id, rect} -> {id, PreviewPane.text_width(rect)} end)
   end
 
   # A render arrived: each of the buffer's preview tabs whose width it laid out moves to those rows
@@ -1890,22 +1708,10 @@ defmodule Geex.Loop do
     Place.scroll(new.lines, anchor)
   end
 
-  # The rows a preview tab draws and scrolls by: those its scroll indexes, else the last rows of
-  # any width (clipped or padded) until rows are applied to it (ADR-0035: one answer counts).
-  defp preview_rows(%State{} = state, %{buffer: buf, rows_w: w}) do
-    case state.previews[buf] do
-      %{rows: %{^w => rows}} -> rows
-      %{last: %{} = rows} -> rows
-      _ -> %{rows: [], lines: {}}
-    end
-  end
-
-  defp preview_current?(%State{} = state), do: Panes.preview?(Panes.current(state.panes))
-
   # Whether Page Up/Down would reach a preview: it is current and has the keys.
   defp pages_preview?(%State{} = state) do
     state.settings == nil and not Minibuffer.active?(state.minibuffer) and
-      preview_current?(state) and focused(state, layout(state)) == :editor
+      State.preview_current?(state) and State.focused(state, layout(state)) == :editor
   end
 
   defp watch(%State{} = state, pid) do
@@ -2037,7 +1843,7 @@ defmodule Geex.Loop do
 
         cond do
           double? ->
-            {from, to} = Mouse.word_at(line_at(text, line), col)
+            {from, to} = Mouse.word_at(Viewport.line_at(text, line), col)
             select_to(state, {id, rect}, {line, from}, {line, to}, text)
 
           extend? ->
@@ -2222,11 +2028,11 @@ defmodule Geex.Loop do
   # was already there.
   defp scrolled(tab, text, rect, {dx, dy}, tab_size) do
     rows = max(rect.h - 2, 1)
-    lines = line_count(text)
+    lines = Viewport.line_count(text)
     bottom = max(lines - rows, 0)
     # The text columns: after the gutter, before the vertical scroll bar when there is one.
-    cols = max(rect.w - gutter_width(text) - if(lines > rows, do: 1, else: 0), 1)
-    right = max(max_line_width(text, tab_size) - cols, 0)
+    cols = max(rect.w - Viewport.gutter_width(lines) - if(lines > rows, do: 1, else: 0), 1)
+    right = max(Viewport.max_line_width(text, tab_size) - cols, 0)
 
     %{
       tab
@@ -2245,9 +2051,6 @@ defmodule Geex.Loop do
   ## output pane's while one is open). An edge dragged left and right shows
   ## `TabBar.handle(:cols)`, one dragged up and down `TabBar.handle(:rows)`. Dragging one
   ## resizes; a double-click on one puts it back (an even split, the default size).
-
-  @handle_cols TabBar.handle(:cols)
-  @handle_rows TabBar.handle(:rows)
 
   # The handle under `{x, y}`, or `nil`: `:tree`, `:edits`, or `{:split, path}`.
   defp handle_at(%State{} = state, x, y) do
@@ -2373,7 +2176,7 @@ defmodule Geex.Loop do
     axis = if dir in [:left, :right], do: :cols, else: :rows
     d = if dir in [:left, :up], do: -1, else: 1
 
-    case {focused(state, layout(state)), axis} do
+    case {State.focused(state, layout(state)), axis} do
       {:tree, :cols} -> resize_tree(state, d * @resize_cols)
       {band, :rows} when band in [:edits, :output] -> resize_band(state, -d * @resize_rows)
       {:editor, axis} -> resize_pane(state, axis, d)
@@ -2504,7 +2307,7 @@ defmodule Geex.Loop do
 
         cond do
           only? and match?(%{dirty: true}, safe_status(buf)) ->
-            name = status_label(safe_status(buf)[:path])
+            name = TabBar.file_name(safe_status(buf)[:path])
 
             %{
               state
@@ -2542,7 +2345,7 @@ defmodule Geex.Loop do
         %{state | notice: "the only pane doesn't close"}
 
       dirty = Enum.find(own, &match?(%{dirty: true}, safe_status(&1))) ->
-        name = status_label(safe_status(dirty)[:path])
+        name = TabBar.file_name(safe_status(dirty)[:path])
 
         %{
           state
@@ -2623,17 +2426,10 @@ defmodule Geex.Loop do
     end
   end
 
-  # A press on the status line's "behind disk (Alt+D)": fast-forward. Not while a quit waits on a
-  # save: the warning leads the line then and the mark isn't drawn (`status_head/2`; mod-verify's
-  # review: a press on the warning fast-forwarded).
-  defp status_press(%State{saving: %{quit: quit}} = state, _x) when quit != nil, do: state
-
+  # A press on the status line's "behind disk (Alt+D)": fast-forward.
   defp status_press(%State{} = state, x) do
-    with {:ok, %{behind: behind} = snap} when behind not in [nil, false] <-
-           safe_session_view(),
-         from =
-           1 + Width.string(status_label(snap.path) <> if(snap.dirty, do: " [+]", else: "")) + 2,
-         true <- x >= from and x < from + Width.string(@behind) do
+    with {:ok, view} <- safe_session_view(),
+         true <- StatusLine.on_behind?(state, view, x) do
       do_fast_forward(state)
     else
       _ -> state
@@ -2681,7 +2477,8 @@ defmodule Geex.Loop do
          %State{minibuffer: %{mode: mode}} = state
        )
        when mode in @pickers do
-    {candidates, start, rows, top} = popup_window(state)
+    candidates = candidates(state)
+    {start, rows, top} = Popup.window(state, candidates)
 
     cond do
       y == state.h - 1 -> state
@@ -2709,10 +2506,9 @@ defmodule Geex.Loop do
     end
   end
 
-  # One frame: each file pane (its tab bar, then the text), the dividers between side-by-side
-  # panes, the tree and the edits pane, then the status line (the current tab's) or the
-  # minibuffer, and the palette's popup on top.
-  # The settings view covers the whole screen while it is open (ADR-0040 §7).
+  # A frame: what it shows is read here, then `Geex.Loop.Frame` draws it, and the state keeps where
+  # each pane and list scrolled to. The settings view covers the whole screen while it is open
+  # (ADR-0040 §7).
   defp repaint(%State{settings: %Settings{} = view} = state) do
     screen =
       Settings.draw(
@@ -2734,281 +2530,70 @@ defmodule Geex.Loop do
     active = safe_session_view()
     {state, searched?} = refresh_search(state, active)
     active = if searched?, do: safe_session_view(), else: active
-    layout = layout(state)
-    entries = if layout.edits && !state.output, do: edits_entries(), else: []
-    state = settle_lists(state, layout, entries)
-    editing? = focused(state, layout) == :editor
-    active_pid = safe_active_buffer()
-
-    {screen, panes, cursor} =
-      layout.editor
-      |> Layout.split(state.panes.split)
-      |> Enum.reduce({Screen.new(state.w, state.h), state.panes, :hidden}, fn {id, rect},
-                                                                              {screen, panes,
-                                                                               cursor} ->
-        current? = id == panes.pane
-
-        case pane_view(panes, id, current?, active, active_pid) do
-          # A resize can leave a pane too small to draw (`split/2` refuses to make one): fill it,
-          # so nothing the terminal showed there before the resize stays.
-          _ when rect.w < 3 or rect.h < 3 ->
-            {fill_pane(screen, rect, state.theme), panes, cursor}
-
-          nil ->
-            {draw_empty_pane(screen, rect, current? and editing?, state), panes, cursor}
-
-          # A preview: its rows, no gutter, overlay, marks, selection or ruler, and the hardware
-          # cursor hidden while it has focus (ADR-0043 §1).
-          {tab, :preview} ->
-            {pane, tab} = draw_preview(rect, tab, state)
-            panes = Panes.update_shown(panes, id, fn _ -> tab end)
-            cursor = if current? and editing?, do: :hidden, else: cursor
-
-            screen =
-              screen
-              |> Screen.blit(pane, rect.x, rect.y)
-              |> draw_tab_bar(rect, panes.panes[id], current? and editing?, state)
-
-            {screen, panes, cursor}
-
-          {tab, snap} ->
-            {pane, tab, at} = draw_pane(rect, tab, snap, current?, current? and editing?, state)
-            panes = Panes.update_shown(panes, id, fn _ -> tab end)
-            cursor = if current? and editing?, do: at, else: cursor
-
-            screen =
-              screen
-              |> Screen.blit(pane, rect.x, rect.y)
-              |> draw_tab_bar(rect, panes.panes[id], current? and editing?, state)
-
-            {screen, panes, cursor}
-        end
-      end)
-
-    screen =
-      layout.editor
-      |> Layout.dividers(state.panes.split)
-      |> Enum.reduce(screen, &draw_divider(&2, &1, state.theme))
-      |> draw_tree(layout.tree, state)
-      |> draw_band(layout.edits, state, entries)
-
-    {screen, cursor} =
-      case active do
-        {:ok, snap} -> draw_bottom(screen, state, snap, cursor)
-        _ -> draw_bottom(screen, state, nil, cursor)
-      end
-
-    # The palette popup (ADR-0028 §3) overlays the rows just above the minibuffer input —
-    # painted last so it sits on top of the text; a no-op outside the picker modes.
-    screen = draw_palette(screen, state)
-
+    {screen, cursor, state} = Frame.draw(state, reads(state, active))
     Renderer.flush(screen, cursor)
-    %{state | panes: panes}
+    state
   end
 
-  # What pane `id` shows: its tab and a view of the tab's buffer at the tab's cursor. The current
-  # tab, while it is Session's active buffer, reads Session's view (its cursor lives there); any
-  # other tab reads its buffer and keeps its own cursor, which the buffer clamps to the text
-  # (another pane's edit can have shortened it).
-  defp pane_view(panes, id, current?, active, active_pid) do
-    case Panes.shown(panes, id) do
-      nil ->
-        nil
+  # What a frame shows besides the state, each read once from the process that has it. `active` is
+  # the current buffer's view, as `safe_session_view/0` answered it.
+  defp reads(%State{} = state, active) do
+    root = safe_start().root
+    layout = layout(state, root)
+    active = with {:ok, view} <- active, do: view, else: (_ -> nil)
 
-      %{view: :preview} = tab ->
-        {tab, :preview}
+    %Reads{
+      layout: layout,
+      active: active,
+      views: pane_views(state, active),
+      files: tab_files(Panes.buffers(state.panes)),
+      entries: if(layout.edits && !state.output, do: edits_entries(), else: []),
+      root: root,
+      candidates: if(state.minibuffer.mode in @pickers, do: candidates(state), else: []),
+      now: now_ms(),
+      spans: &window_spans(reactor_of(state, &1), &2, state.typescript_background),
+      blame: &safe_blame/3
+    }
+  end
 
-      %{buffer: pid} = tab ->
-        case {current?, active, active_pid} do
-          {true, {:ok, snap}, {:ok, ^pid}} ->
-            {tab, snap}
+  # Each pane's text at its tab's cursor, by the pane's id. The current tab, while it is Session's
+  # active buffer, reads Session's view (its cursor lives there); any other tab reads its buffer and
+  # keeps its own cursor, which the buffer clamps to the text (another pane's edit can have
+  # shortened it). A preview shows no buffer's text.
+  defp pane_views(%State{panes: panes}, active) do
+    active_pid = safe_active_buffer()
 
-          _ ->
-            case safe_buffer_view(pid, tab.cursor) do
-              {:ok, snap} -> {tab, snap}
-              :error -> nil
-            end
-        end
+    for id <- Panes.ids(panes),
+        %{view: :source, buffer: pid} = tab <- [Panes.shown(panes, id)],
+        view = pane_view(tab, active, id == panes.pane and active_pid == {:ok, pid}),
+        into: %{},
+        do: {id, view}
+  end
+
+  defp pane_view(_tab, %{} = active, true), do: active
+
+  defp pane_view(tab, _active, _active?) do
+    case safe_buffer_view(tab.buffer, tab.cursor) do
+      {:ok, view} -> view
+      :error -> nil
     end
   end
 
-  # One file pane, drawn on a screen of its own size: the tab bar row (drawn after, over the
-  # whole frame), the text, and the horizontal scroll-bar row at the bottom. Grid mode's ruler
-  # (ADR-0027) takes the top text row of the current pane. Returns the pane's screen, the tab
-  # with where it scrolled to, and the hardware cursor's place on the frame (or `:hidden`).
-  defp draw_pane(rect, tab, snap, current?, focused?, %State{} = state) do
-    %{text: text, cursor: {line, _} = cursor} = snap
-    grid? = current? and grid_mode?(state)
-    top = if grid?, do: 1, else: 0
-    # `est` is the pane as the single-editor drawing below knew it: its text rows, then the
-    # scroll-bar row, then one row past the pane (where the old editor's status line sat).
-    est = %{state | w: rect.w, h: rect.h}
-    h_text = max(text_height(est.h) - top, 0)
-    # Reserve the rightmost column for a vertical scroll bar when the buffer overflows the
-    # viewport; the text then renders into a one-column-narrower area.
-    total = line_count(text)
-    vbar? = h_text > 0 and total > h_text
-    tw = est.w - if(vbar?, do: 1, else: 0)
+  # What the tab bars, the tree and a preview's header say of `buffers`, by pid: each one's status,
+  # and whether the markdown preview can be offered for it.
+  defp tab_files(buffers) do
+    offered? = Geex.Markdown.available() == :ok
 
-    # The scroll holds while the cursor stays where it was, even out of view: after the mouse
-    # scrolled this tab or placed its cursor (ADR-0039), and after the pane changed size (the
-    # edits pane shown, a split, the terminal resized), so its text stays where it was (BUG-33,
-    # ADR-0039's 2026-12-11 amendment). A cursor that moves follows again, and a key that acts on
-    # the text drops the hold (`source_key/2`).
-    size = {rect.w, rect.h}
-    held? = held?(tab, cursor, size)
-    scroll = if held?, do: tab.scroll, else: scroll_for(tab.scroll, line, h_text, @scrolloff)
-
-    # `text` (the snapshot) and the overlay (Reactor.render) are read from two processes, so
-    # painting assumes they are the same buffer version. A concurrent MCP/reconcile edit landing
-    # between the two reads can briefly pair text@vN with spans@v(N+1); the overlay only ever
-    # clips (Paint tolerates out-of-range spans) and the change's own repaint corrects it.
-    # Only the spans over what the frame shows: the paint asks for the byte ranges it draws, once
-    # the horizontal scroll is final, so the reactor copies a screen's spans, not the file's
-    # (ADR-0035), nor all of a long line's (BUG-13).
-    reactor = reactor_of(state, tab.buffer)
-
-    {screen, {cx, cy}, hscroll} =
-      frame(
-        text,
-        &window_spans(reactor, &1, state.typescript_background),
-        state.theme,
-        cursor,
-        tw,
-        h_text,
-        scroll,
-        tab.hscroll,
-        if(current?, do: state.selection),
-        not held?,
-        state.tab_size,
-        search_found(state, tab.buffer, snap)
-      )
-
-    gw = gutter_width(text)
-    text_w = max(tw - gw, 0)
-    content_w = max_line_width(text, state.tab_size)
-
-    # Who wrote the rows shown, from the buffer: the screen's rows, not the file's (BUG-38).
-    blame = safe_blame(tab.buffer, scroll, h_text)
-
-    screen =
-      screen
-      |> agent_marks(blame, 0, h_text, state.theme)
-      |> revert_marks(
-        if(current?, do: revert_lines(state), else: []),
-        scroll,
-        h_text,
-        gw,
-        tw,
-        state.theme
-      )
-      |> Screen.resize(est.w, est.h)
-      |> maybe_vscrollbar(vbar?, est.w - 1, h_text, scroll, total, state.theme)
-      # Shift the text + scroll bar down past the reserved ruler row, then paint the
-      # contextual grid chrome over the now-vacant top row + the text region.
-      |> Screen.translate_y(top)
-      |> draw_ruler(grid?, gw, text_w, hscroll, state.theme)
-      |> draw_grid_lines(grid?, gw, text_w, h_text, top, hscroll, state.theme)
-      |> draw_hbar(est, gw, text_w, content_w, hscroll)
-      # Down one more, under the tab bar.
-      |> Screen.translate_y(1)
-
-    at =
-      case {focused?, cursor_target(est.w, h_text, cx, cy, gw)} do
-        {true, {x, y}} -> {x + rect.x, y + top + 1 + rect.y}
-        _ -> :hidden
-      end
-
-    # The current tab's cursor is Session's; keep a copy, for when Session moves on without the
-    # loop (an outside open). A scroll held for the pane's new size stays held at the next frame.
-    hold = if held?, do: {cursor, size}
-
-    tab = %{
-      tab
-      | scroll: scroll,
-        hscroll: hscroll,
-        cursor: cursor,
-        hold: hold,
-        drawn: {cursor, size}
-    }
-
-    {screen, tab, at}
+    Map.new(buffers, fn pid ->
+      status = safe_status(pid)
+      {pid, status && Map.put(status, :preview?, offered? and Geex.Markdown.file?(status.path))}
+    end)
   end
 
-  # Whether a file pane keeps its scroll this frame: its cursor is where the scroll was held (the
-  # pane's size since doesn't matter), or the pane is drawn at a new size with its cursor where the
-  # last frame left it. A tab never drawn (a new one, a split's copy) follows its cursor.
-  defp held?(%{hold: {cursor, _held_at}}, cursor, _size), do: true
-  defp held?(%{drawn: {cursor, drawn_at}}, cursor, size) when drawn_at != size, do: true
-  defp held?(_tab, _cursor, _size), do: false
-
-  # A preview pane on a screen of its own size: the tab bar's row (drawn after), the header, then
-  # the rows from the tab's scroll, a vertical scroll bar when they overflow. Rows carry roles and
-  # capture names; the theme colours them here (`Geex.Markdown.Style`).
-  defp draw_preview(rect, tab, %State{theme: %Theme{palette: pal} = theme} = state) do
-    w = preview_text_width(rect)
-    h = preview_text_rows(rect)
-    %{rows: rows} = preview_rows(state, tab)
-    total = length(rows)
-    scroll = tab.scroll |> min(max(total - h, 0)) |> max(0)
-    blank = %Cell{char: " ", fg: pal.fg, bg: pal.bg}
-
-    # The rows on a screen as wide as the text, so rows of another width (drawn until this tab's
-    # own arrive) stop short of the scroll bar's column, a wide glyph at the edge included; set a
-    # column in from the border, as the editor's text sits off its line numbers.
-    text =
-      rows
-      |> Enum.drop(scroll)
-      |> Enum.take(h)
-      |> Enum.with_index()
-      |> Enum.reduce(Screen.fill_rect(Screen.new(w, h), 0, 0, w, h, blank), fn {row, y}, acc ->
-        draw_preview_row(acc, row, y, w, theme)
-      end)
-
-    body =
-      Screen.new(rect.w, h)
-      |> Screen.fill_rect(0, 0, rect.w, h, blank)
-      |> Screen.blit(text, 1, 0)
-      |> maybe_vscrollbar(total > h, rect.w - 1, h, scroll, total, theme)
-
-    screen =
-      Screen.new(rect.w, rect.h)
-      |> Screen.fill_rect(0, 0, rect.w, rect.h, blank)
-      |> Screen.blit(body, 0, 2)
-      |> Screen.draw_text(
-        0,
-        1,
-        Width.clip(" " <> preview_header(state, tab.buffer), rect.w),
-        %Cell{
-          fg: pal.line_number,
-          bg: pal.bg
-        }
-      )
-
-    {screen, %{tab | scroll: scroll}}
-  end
-
-  @cell_attrs [:bold, :italic, :underline, :reverse, :dim, :strike]
-
-  defp draw_preview_row(screen, row, y, w, theme) do
-    {screen, _x} =
-      Enum.reduce(row.runs, {screen, 0}, fn run, {acc, x} ->
-        {text, style} = Geex.Markdown.Style.run(theme, run)
-
-        if x >= w do
-          {acc, x}
-        else
-          cell = %Cell{
-            fg: style.fg,
-            bg: style.bg,
-            attrs: Enum.filter(style.attrs, &(&1 in @cell_attrs))
-          }
-
-          {Screen.draw_text(acc, x, y, text, cell), x + Geex.Width.string(text)}
-        end
-      end)
-
-    screen
+  # The tab bar of `pane` at `rect` as a frame draws it, for a press on it.
+  defp tab_bar(%State{} = state, pane, rect) do
+    files = pane.tabs |> Enum.map(& &1.buffer) |> Enum.uniq() |> tab_files()
+    Frame.tab_bar(state, %Reads{layout: layout(state), files: files}, pane, rect)
   end
 
   ## The mouse in a preview (ADR-0043 §1): a press focuses the pane and follows a relative link
@@ -3016,8 +2601,7 @@ defmodule Geex.Loop do
   ## text.
 
   defp preview_press(%State{} = state, id, rect, tab, m) do
-    h = preview_text_rows(rect)
-    %{rows: rows} = preview_rows(state, tab)
+    %{rows: rows} = PreviewPane.rows(state, tab)
 
     state = %{
       enter_pane({:file, id}, state)
@@ -3026,14 +2610,15 @@ defmodule Geex.Loop do
 
     cond do
       # On the thumb, it is held where it was pressed; on the track, by its middle (ADR-0039 §7).
-      m.x == rect.x + rect.w - 1 and length(rows) > h and m.y >= rect.y + 2 ->
-        grab = ScrollBar.grab(preview_bar(rect, h, rows, tab.scroll), m.y - rect.y - 2)
+      m.x == rect.x + rect.w - 1 and length(rows) > PreviewPane.text_rows(rect) and
+          m.y >= rect.y + 2 ->
+        grab = ScrollBar.grab(PreviewPane.bar(rect, rows, tab.scroll), m.y - rect.y - 2)
         state = %{state | scrolling: %{pane: id, buffer: tab.buffer, axis: :preview, grab: grab}}
         preview_bar_to(state, id, rect, tab, m.y)
 
       m.y >= rect.y + 2 ->
         row = Enum.at(rows, tab.scroll + m.y - rect.y - 2)
-        follow_link(state, tab, row && href_at(row.runs, m.x - rect.x - 1))
+        follow_link(state, tab, row && PreviewPane.href_at(row.runs, m.x - rect.x - 1))
 
       true ->
         state
@@ -3043,45 +2628,14 @@ defmodule Geex.Loop do
   # The pointer at row `y` with a preview's thumb held: the scroll that puts the grabbed cell of
   # the thumb under it.
   defp preview_bar_to(%State{} = state, id, rect, tab, y) do
-    h = preview_text_rows(rect)
-    %{rows: rows} = preview_rows(state, tab)
+    %{rows: rows} = PreviewPane.rows(state, tab)
     grab = (state.scrolling || %{})[:grab] || 0
-    scroll = ScrollBar.offset_at(preview_bar(rect, h, rows, tab.scroll), y - rect.y - 2 - grab)
+    scroll = ScrollBar.offset_at(PreviewPane.bar(rect, rows, tab.scroll), y - rect.y - 2 - grab)
 
     schedule_repaint(%{
       state
       | panes: Panes.update_shown(state.panes, id, &%{&1 | scroll: scroll})
     })
-  end
-
-  # A preview's vertical bar, as `Geex.Loop.ScrollBar` reads one: in the pane's last column, over
-  # its text rows, over the rendered rows.
-  defp preview_bar(rect, h, rows, scroll),
-    do: %ScrollBar{
-      axis: :v,
-      x: rect.x + rect.w - 1,
-      y: rect.y + 2,
-      len: max(h, 1),
-      content: length(rows),
-      offset: scroll
-    }
-
-  defp href_at(runs, col) do
-    Enum.reduce_while(runs, 0, fn {text, roles}, x ->
-      w = Geex.Width.string(text)
-
-      cond do
-        col < x + w ->
-          {:halt, Enum.find_value(roles, fn r -> match?({:href, _}, r) && elem(r, 1) end)}
-
-        true ->
-          {:cont, x + w}
-      end
-    end)
-    |> case do
-      href when is_binary(href) -> href
-      _ -> nil
-    end
   end
 
   # A relative link to a markdown file opens it in the pane the preview came from (or the current
@@ -3116,117 +2670,6 @@ defmodule Geex.Loop do
     end
   end
 
-  # The preview's header: the file, and when the preview isn't the buffer, why: `[+]` while the
-  # buffer has unsaved edits, "behind" while the disk is ahead, or what the read or process says.
-  defp preview_header(%State{} = state, buf) do
-    st = safe_status(buf) || %{}
-    status = get_in(state.previews, [buf, :status]) || :ok
-
-    [
-      status_label(st[:path]),
-      if(st[:dirty], do: "[+]"),
-      if(st[:behind], do: "behind"),
-      Preview.describe(status)
-    ]
-    |> Enum.reject(&is_nil/1)
-    |> Enum.join(" · ")
-  end
-
-  defp fill_pane(screen, rect, %Theme{palette: pal}),
-    do:
-      Screen.fill_rect(screen, rect.x, rect.y, rect.w, rect.h, %Cell{
-        char: " ",
-        fg: pal.fg,
-        bg: pal.bg
-      })
-
-  # A pane with no tabs: its tab bar, and a hint.
-  defp draw_empty_pane(screen, rect, focused?, %State{theme: %Theme{palette: pal}} = state) do
-    screen
-    |> Screen.fill_rect(rect.x, rect.y, rect.w, rect.h, %Cell{char: " ", fg: pal.fg, bg: pal.bg})
-    |> draw_tab_bar(rect, %{tabs: [], at: 0}, focused?, state)
-    |> Screen.draw_text(
-      rect.x + 1,
-      rect.y + 2,
-      Width.clip("no file (Alt+F opens one)", rect.w - 1),
-      %Cell{
-        fg: pal.line_number,
-        bg: pal.bg
-      }
-    )
-  end
-
-  # The pane's tab bar (ADR-0038) on its top row (`Geex.Loop.TabBar`): each tab numbered (`tab N`)
-  # with its file name, ` [+]` for unsaved edits and a `×` that closes it; the shown tab tinted,
-  # brighter in the focused pane; the pane's own `×` at the right end when it isn't the only one
-  # (ADR-0039).
-  defp draw_tab_bar(screen, rect, pane, focused?, %State{theme: %Theme{palette: pal}} = state) do
-    bar = tab_bar(state, pane, rect)
-
-    screen =
-      Screen.fill_rect(screen, rect.x, rect.y, rect.w, 1, %Cell{
-        char: " ",
-        fg: pal.line_number,
-        bg: pal.bg
-      })
-
-    screen =
-      Enum.reduce(bar.tabs, screen, fn %{i: i, x: x, label: label}, acc ->
-        style =
-          cond do
-            i == pane.at and focused? -> %Cell{fg: pal.fg, bg: pal.bg, attrs: [:reverse]}
-            # With no tint (the terminal palette, unanswered), underlined instead.
-            i == pane.at and pal.mark != [] -> %Cell{fg: pal.fg, bg: pal.bg, attrs: [:underline]}
-            i == pane.at -> %Cell{fg: pal.fg, bg: pal.active_line_bg}
-            true -> %Cell{fg: pal.line_number, bg: pal.bg}
-          end
-
-        Screen.draw_text(acc, rect.x + x, rect.y, Width.clip(label, bar.w - x), style)
-      end)
-
-    # The marks counting the tabs out of view (roadmap item 18.5).
-    screen =
-      [bar.left, bar.right]
-      |> Enum.reject(&is_nil/1)
-      |> Enum.reduce(screen, fn %{x: x, text: text}, acc ->
-        Screen.draw_text(acc, rect.x + x, rect.y, text, %Cell{fg: pal.accent, bg: pal.bg})
-      end)
-
-    screen =
-      case bar.handle do
-        nil ->
-          screen
-
-        x ->
-          Screen.draw_text(screen, rect.x + x, rect.y, @handle_rows, %Cell{
-            fg: pal.active_line_number,
-            bg: pal.bg
-          })
-      end
-
-    case bar.close do
-      nil ->
-        screen
-
-      x ->
-        Screen.draw_text(screen, rect.x + x, rect.y, TabBar.pane_close(), %Cell{
-          fg: pal.line_number,
-          bg: pal.bg
-        })
-    end
-  end
-
-  # The tab bar's layout for a pane at `rect`: what is drawn, and what a click hits.
-  # A pane below the editor's top row is the lower half of a stacked split: its bar keeps the
-  # split's handle (ADR-0038 §6).
-  defp tab_bar(%State{} = state, %{tabs: tabs, at: at} = pane, rect) do
-    offered? = Geex.Markdown.available() == :ok
-    names = Enum.map(tabs, &tab_name(&1, offered?))
-    handle? = rect.y > layout(state).editor.y
-    first = Panes.bar_first(pane)
-    TabBar.layout(names, at, rect.w, map_size(state.panes.panes) > 1, handle?, first)
-  end
-
   # Scroll pane `id`'s tab bar `d` tabs (the wheel over it, a click on a mark): from where it
   # starts now, kept within the tabs by the layout (roadmap item 18.5).
   defp scroll_tab_bar(%State{} = state, id, rect, d) do
@@ -3236,470 +2679,18 @@ defmodule Geex.Loop do
     %{state | panes: Panes.scroll_bar(state.panes, id, moved.first)}
   end
 
-  # A tab's name on the bar: a markdown file's source tab carries the preview's glyph, while the
-  # preview can be offered; a preview's own tab doesn't, its × closes it (ADR-0043 §1).
-  defp tab_name(%{view: :preview, buffer: pid}, _offered?), do: tab_label(pid)
-
-  defp tab_name(%{buffer: pid}, true) do
-    label = tab_label(pid)
-    if Geex.Markdown.file?(safe_status(pid)[:path]), do: {label, :glyph}, else: label
-  end
-
-  defp tab_name(%{buffer: pid}, false), do: tab_label(pid)
-
-  defp tab_label(pid) do
-    case safe_status(pid) do
-      %{path: path, dirty: dirty} -> status_label(path) <> if(dirty, do: " [+]", else: "")
-      nil -> "?"
-    end
-  end
-
-  # A side-by-side split's divider, its handle in the middle (ADR-0039 step 3).
-  defp draw_divider(screen, %Geex.Rect{x: x, y: y, h: h}, %Theme{palette: pal}) do
-    Enum.reduce(y..(y + h - 1)//1, screen, fn row, acc ->
-      Screen.set_cell(acc, x, row, %Cell{char: "│", fg: pal.line_number, bg: pal.bg})
-    end)
-    |> Screen.set_cell(x, y + div(h, 2), %Cell{
-      char: @handle_cols,
-      fg: pal.active_line_number,
-      bg: pal.bg
-    })
-  end
-
-  # Two rows at the bottom are reserved: the status line (h-1) and the horizontal scroll
-  # bar (h-2). The horizontal-bar row is *always* reserved — even when no line overflows —
-  # so showing/hiding the bar never reflows the text vertically. The buffer gets the rest.
-  defp text_height(h), do: max(h - 2, 0)
-
-  # The bottom row is the status line, or the **minibuffer** when it is open — which takes
-  # over the status row and owns the hardware cursor while active.
-  defp draw_bottom(screen, %State{minibuffer: mb} = state, snap, buffer_cursor) do
-    cond do
-      Minibuffer.active?(mb) -> {draw_minibuffer(screen, state), minibuffer_cursor(state)}
-      snap == nil -> {draw_empty_status(screen, state), :hidden}
-      true -> {draw_status(screen, state, snap), buffer_cursor}
-    end
-  end
-
-  # Draw the minibuffer over the bottom row: the mode prompt + the typed input, on the
-  # **active-line background** (the same tint the cursor's row gets — see cursor_line_overlay/5) so
-  # the input field reads as a focused, distinct surface, yet stays clearly different from the
-  # reverse-video status bar it replaces.
-  # A pre-fill the first key replaces (`Minibuffer.prefill/2`) is drawn the other way round from
-  # the row, as selected text reads: reversed, or plain where the row itself is reversed (the
-  # terminal palette's `mark` when it doesn't know the terminal's background).
-  defp draw_minibuffer(
-         screen,
-         %State{w: w, h: h, theme: %Theme{palette: pal}, minibuffer: mb} = state
-       ) do
-    line = Minibuffer.prompt(mb) <> Minibuffer.value(mb) <> prompt_tail(state)
-    style = %Cell{fg: pal.fg, bg: pal.active_line_bg, attrs: pal.mark}
-
-    screen =
-      screen
-      |> Screen.fill_rect(0, h - 1, w, 1, %{style | char: " "})
-      |> Screen.draw_text(0, h - 1, line, style)
-
-    if mb.fresh do
-      flipped =
-        if :reverse in style.attrs,
-          do: List.delete(style.attrs, :reverse),
-          else: [:reverse | style.attrs]
-
-      x = Width.string(Minibuffer.prompt(mb))
-      Screen.draw_text(screen, x, h - 1, Minibuffer.value(mb), %{style | attrs: flipped})
-    else
-      screen
-    end
-  end
-
-  # What follows the search's query in its prompt: the count, and "wrapped" (Q3); the prompt is
-  # drawn over the status line, where the count otherwise shows.
-  defp prompt_tail(%State{minibuffer: %Minibuffer{mode: :search} = mb} = state) do
-    tail = [search_count(state), state.search.note] |> Enum.reject(&(&1 in [nil, ""]))
-    if tail == [] or Minibuffer.value(mb) == "", do: "", else: "   " <> Enum.join(tail, " · ")
-  end
-
-  defp prompt_tail(_state), do: ""
-
-  # The hardware cursor position within the minibuffer: after the prompt, at the input cursor
-  # (counted in display columns so a wide glyph in the input shifts it by two).
-  defp minibuffer_cursor(%State{h: h, minibuffer: mb}) do
-    before = Minibuffer.value(mb) |> Geex.Text.graphemes() |> Enum.take(mb.cursor) |> Enum.join()
-    {Width.string(Minibuffer.prompt(mb)) + Width.string(before), h - 1}
-  end
-
-  # The command-palette popup (ADR-0028 §3): the fuzzy candidate list, drawn over the rows
-  # directly **above** the minibuffer input row. The list reads top-to-bottom (best match at
-  # the top of the block); pressing Alt+K moves the highlight *down on screen* toward the
-  # input, Alt+I up — the on-screen direction matches the editor's own up/down. The highlighted
-  # row takes the active-line tint (the same the input row wears), so eye + Enter agree.
-  defp draw_palette(screen, %State{minibuffer: %Minibuffer{mode: mode} = mb} = state)
-       when mode in [:palette, :buffers, :files] do
-    {candidates, start, rows, top} = popup_window(state)
-    name_col = name_col(mode, candidates, state.w)
-
-    cond do
-      candidates == [] ->
-        draw_palette_empty(screen, state, empty_hint(state))
-
-      # No vertical room for even one candidate row (a degenerate ≤1-row terminal): draw nothing
-      # rather than the empty hint, which would mislead.
-      rows == 0 ->
-        screen
-
-      true ->
-        candidates
-        |> Enum.slice(start, rows)
-        |> Enum.with_index()
-        |> Enum.reduce(screen, fn {entry, i}, acc ->
-          draw_palette_row(acc, entry, top + i, start + i == mb.sel, state, name_col)
-        end)
-    end
-  end
-
-  defp draw_palette(screen, _state), do: screen
-
-  # The popup's candidates, the first one shown, how many rows, and the screen row of the first.
-  # The window scrolls so the highlighted row (`sel`) stays visible: once the selection passes the
-  # first page it rides the bottom of the window. Drawing and a click both read it.
-  defp popup_window(%State{minibuffer: mb} = state) do
-    candidates = candidates(state)
-    rows = min(length(candidates), min(@palette_rows, max(state.h - 1, 0)))
-    start = mb.sel |> Kernel.-(rows - 1) |> max(0) |> min(max(length(candidates) - rows, 0))
-    {candidates, start, rows, state.h - 1 - rows}
-  end
-
-  # The band under the editor: the output pane while one is open, else the edits pane.
-  defp draw_band(screen, nil, _state, _entries), do: screen
-
-  defp draw_band(screen, rect, %State{output: %Output{}} = state, _entries),
-    do: draw_output_pane(screen, rect, state)
-
-  defp draw_band(screen, rect, %State{} = state, entries),
-    do: draw_edits_pane(screen, rect, state, entries)
-
-  # The output pane (ADR-0042): a title row with the command and how it is going, then its
-  # lines, the highlighted one tinted while the pane has focus.
-  defp draw_output_pane(
-         screen,
-         %Geex.Rect{x: x, y: y, w: w, h: h},
-         %State{theme: %Theme{palette: pal}, output: out} = state
-       ) do
-    focused? = state.focus == :output
-
-    hint =
-      cond do
-        state.shell && state.shell.kind == :show ->
-          " Ctrl-G stops "
-
-        focused? and Output.links?(out) ->
-          " Enter opens · #{key_name(state, :next_match)} next · ! again · q closes "
-
-        focused? ->
-          " Enter opens · ! again · q closes "
-
-        true ->
-          " Alt+> "
-      end
-
-    head = "── " <> Output.title(out, now_ms()) <> " "
-    rule = String.duplicate("─", max(w - Width.string(head) - Geex.Text.length(hint), 0))
-
-    screen =
-      screen
-      |> Screen.fill_rect(x, y, w, h, %Cell{char: " ", fg: pal.fg, bg: pal.bg})
-      |> Screen.draw_text(x, y, Width.clip(head <> rule <> hint, w), %Cell{
-        fg: pal.line_number,
-        bg: pal.bg
-      })
-      |> draw_band_handle({x, y, w}, Width.string(head), Geex.Text.length(hint), pal)
-
-    top = Output.first_row(out)
-
-    out
-    |> Output.rows(h - 1)
-    |> Enum.with_index()
-    |> Enum.reduce(screen, fn {text, i}, acc ->
-      row = y + 1 + i
-      selected? = focused? and out.top + i == out.sel
-      {fg, bg} = if selected?, do: {pal.accent, pal.active_line_bg}, else: {pal.fg, pal.bg}
-      attrs = if selected?, do: pal.mark, else: []
-
-      acc
-      |> Screen.fill_rect(x, row, w, 1, %Cell{char: " ", fg: fg, bg: bg, attrs: attrs})
-      |> Screen.draw_text(x, row, Width.clip(text, w), %Cell{fg: fg, bg: bg, attrs: attrs})
-      |> draw_output_link({x, row, w}, out, top + i, text, %Cell{bg: bg, attrs: attrs}, pal)
-    end)
-  end
-
-  # A line's link (where the resolver found it points, ADR-0042's 2026-11-23 amendment),
-  # underlined in the accent over the row just drawn.
-  defp draw_output_link(screen, {x, row, w}, out, i, text, %Cell{} = base, pal) do
-    with %{at: at, len: len} <- Output.link(out, i),
-         {c0, _c1} when c0 < w <- Output.link_cols(out, i) do
-      link = text |> binary_part(at, len) |> Width.clip(w - c0)
-      attrs = Enum.uniq(base.attrs ++ [:underline])
-      Screen.draw_text(screen, x + c0, row, link, %Cell{base | fg: pal.accent, attrs: attrs})
-    else
-      _ -> screen
-    end
-  end
-
-  # The band's handle (ADR-0038 §6), on the edits pane's and the output pane's title row: drag
-  # the row to resize. At the band's centre, so focusing the pane (a click on the title does) and
-  # its longer hint don't move it from under the pointer; kept within the rule, between the
-  # title's `name_w` columns and the hint's `hint_w`, when the band is too narrow.
-  defp draw_band_handle(screen, {x, y, w}, name_w, hint_w, pal) do
-    rule = max(w - name_w - hint_w, 0)
-    glyph_w = Geex.Width.string(@handle_rows)
-    mid = (x + div(w - glyph_w, 2)) |> max(x + name_w) |> min(x + name_w + rule - glyph_w)
-
-    if rule >= glyph_w,
-      do:
-        Screen.draw_text(screen, mid, y, @handle_rows, %Cell{
-          fg: pal.active_line_number,
-          bg: pal.bg
-        }),
-      else: screen
-  end
-
-  # The edits pane (ADR-0034 §6): a title row, then the entries, the highlighted one tinted
-  # while the pane has focus (`draw_band/4` draws nothing when it isn't shown).
-  defp draw_edits_pane(
-         screen,
-         %Geex.Rect{x: x, y: y, w: w, h: h},
-         %State{theme: %Theme{palette: pal}} = state,
-         entries
-       ) do
-    focused? = state.focus == :edits
-    hint = if focused?, do: " Enter opens · Esc back ", else: " Alt+> "
-    title = "── edits " <> String.duplicate("─", max(w - 9 - Geex.Text.length(hint), 0)) <> hint
-
-    screen =
-      screen
-      |> Screen.fill_rect(x, y, w, h, %Cell{char: " ", fg: pal.fg, bg: pal.bg})
-      |> Screen.draw_text(x, y, Width.clip(title, w), %Cell{fg: pal.line_number, bg: pal.bg})
-
-    screen = draw_band_handle(screen, {x, y, w}, 9, Geex.Text.length(hint), pal)
-
-    if entries == [] do
-      Screen.draw_text(screen, x + 2, y + 1, Width.clip("no edits yet", w - 2), %Cell{
-        fg: pal.line_number,
-        bg: pal.bg
-      })
-    else
-      sel = min(state.edits_sel, length(entries) - 1)
-      who_at = EditsPane.who_at(entries, safe_start().root, w)
-
-      entries
-      |> EditsPane.lines(safe_start().root, w, h - 1, sel, focused?, state.edits_view.top)
-      |> Enum.with_index(y + 1)
-      |> Enum.reduce(screen, fn {{text, entry, selected?}, row}, acc ->
-        {bg, attrs} =
-          if selected? and focused?, do: {pal.active_line_bg, pal.mark}, else: {pal.bg, []}
-
-        # Focused, the highlighted entry is in the accent on the active-line bar, a "disk is
-        # newer" one too. With the terminal theme's reverse video (its background unknown) the
-        # accent becomes the bar itself, which still reads as one.
-        fg =
-          cond do
-            selected? and focused? -> pal.accent
-            entry.kind == :behind -> pal.cursor
-            true -> pal.fg
-          end
-
-        acc
-        |> Screen.fill_rect(x, row, w, 1, %Cell{char: " ", fg: fg, bg: bg, attrs: attrs})
-        |> Screen.draw_text(x, row, Width.clip(text, w), %Cell{fg: fg, bg: bg, attrs: attrs})
-        |> agent_who(entry, who_at, {x, row, w}, selected? and focused?, state.theme)
-      end)
-    end
-  end
-
-  # An agent's row: its who column in the session's colour, the colour of its `▌` marks
-  # (2026-11-13). The highlighted row keeps the accent, so the bar still reads as one.
-  defp agent_who(screen, %{row: %{who: {:agent, _} = who}}, {col, n}, at, highlit?, theme) do
-    {x, row, w} = at
-
-    case {highlit?, Theme.agent_colour(theme, who)} do
-      {false, colour} when colour != nil ->
-        Enum.reduce(col..(min(col + n, w) - 1)//1, screen, fn dx, acc ->
-          Screen.set_cell(acc, x + dx, row, %{Screen.get_cell(acc, x + dx, row) | fg: colour})
-        end)
-
-      _ ->
-        screen
-    end
-  end
-
-  defp agent_who(screen, _entry, _who_at, _at, _highlit?, _theme), do: screen
-
-  # The file tree (ADR-0034 §5): a title row, then the rows, with a divider on its right edge.
-  defp draw_tree(screen, nil, _state), do: screen
-
-  defp draw_tree(screen, %Geex.Rect{w: w, h: h}, %State{theme: %Theme{palette: pal}} = state) do
-    focused? = state.focus == :tree
-    inner = max(w - 1, 0)
-    hint = if focused?, do: " a d r · Enter ", else: ""
-
-    title =
-      "── files " <> String.duplicate("─", max(inner - 9 - Geex.Text.length(hint), 0)) <> hint
-
-    screen =
-      screen
-      |> Screen.fill_rect(0, 0, w, h, %Cell{char: " ", fg: pal.fg, bg: pal.bg})
-      |> Screen.draw_text(0, 0, Width.clip(title, inner), %Cell{fg: pal.line_number, bg: pal.bg})
-
-    screen =
-      Enum.reduce(0..(h - 1)//1, screen, fn row, acc ->
-        Screen.draw_text(acc, inner, row, "│", %Cell{fg: pal.line_number, bg: pal.bg})
-      end)
-      # Its handle (ADR-0039 step 3): drag the edge to resize.
-      |> Screen.draw_text(inner, div(h, 2), @handle_cols, %Cell{
-        fg: pal.active_line_number,
-        bg: pal.bg
-      })
-
-    rows = state.tree.rows
-    n = max(h - 1, 0)
-
-    if rows == [] do
-      empty = if state.tree.reading, do: "reading…", else: "no files"
-
-      Screen.draw_text(screen, 1, 1, Width.clip(empty, inner - 1), %Cell{
-        fg: pal.line_number,
-        bg: pal.bg
-      })
-    else
-      sel = min(state.tree.sel, length(rows) - 1)
-      start = state.tree.top
-      {open, current} = tab_files(state)
-
-      rows
-      |> Enum.with_index()
-      |> Enum.slice(start, n)
-      |> Enum.with_index(1)
-      |> Enum.reduce(screen, fn {{row, i}, y}, acc ->
-        {bg, attrs} =
-          if i == sel and focused?, do: {pal.active_line_bg, pal.mark}, else: {pal.bg, []}
-
-        # A file open in a tab is in the accent; the current tab's in bold as well. Focused, the
-        # highlighted row is in the accent too, as the edits pane's is.
-        bold = if row.path == current and not row.dir?, do: [:bold], else: []
-
-        {fg, attrs} =
-          cond do
-            i == sel and focused? -> {pal.accent, bold ++ attrs}
-            row.dir? -> {pal.line_number, attrs}
-            row.path == current -> {pal.accent, [:bold | attrs]}
-            MapSet.member?(open, row.path) -> {pal.accent, attrs}
-            true -> {pal.fg, attrs}
-          end
-
-        mark = if row.dir?, do: if(row.open?, do: "▾ ", else: "▸ "), else: "  "
-
-        text =
-          String.duplicate("  ", row.depth) <>
-            mark <>
-            row.name <>
-            if(row.dir?, do: "/", else: "") <>
-            if(row[:link?], do: " ↗", else: "")
-
-        acc
-        |> Screen.fill_rect(0, y, inner, 1, %Cell{char: " ", fg: fg, bg: bg, attrs: attrs})
-        |> Screen.draw_text(0, y, Width.clip(text, inner), %Cell{fg: fg, bg: bg, attrs: attrs})
-      end)
-    end
-  end
-
-  # The files open in a tab of any pane, as the tree's rows name them (relative to its root), and
-  # the current tab's. Read each frame, so opening or closing a tab shows on the next one.
-  defp tab_files(%State{} = state) do
-    root = safe_start().root
-    paths = Map.new(safe_buffers(), &{&1.pid, &1.path})
-
-    rel = fn pid ->
-      case paths[pid] do
-        path when is_binary(path) and is_binary(root) -> Path.relative_to(path, root)
-        _ -> nil
-      end
-    end
-
-    open =
-      for {_id, pane} <- state.panes.panes,
-          tab <- pane.tabs,
-          path = rel.(tab.buffer),
-          into: MapSet.new(),
-          do: path
-
-    current =
-      case Panes.current(state.panes) do
-        %{buffer: pid} -> rel.(pid)
-        _ -> nil
-      end
-
-    {open, current}
-  end
-
   # The layout for this frame: the tree only once geex knows its root.
-  defp layout(%State{} = state) do
+  defp layout(%State{} = state), do: layout(state, safe_start().root)
+
+  defp layout(%State{} = state, root) do
     Layout.resolve(state.w, state.h, %{
       # The band under the editor holds the output pane while one is open (ADR-0042).
       edits: state.edits_shown or state.output != nil,
-      tree: state.tree_shown and safe_start().root != nil,
+      tree: state.tree_shown and root != nil,
       tree_w: state.tree_w,
       edits_h: state.edits_h,
       least: Layout.least(state.panes.split)
     })
-  end
-
-  # Where the tree and the edits list start (ADR-0039): the row the wheel scrolled them to, until a
-  # key acts on the list; else where they were, scrolled only as far as keeps the highlighted row in
-  # view. (Before the mouse, the window was a function of the highlight alone, so Up from the
-  # bottom row scrolled at once.)
-  defp settle_lists(%State{} = state, layout, entries) do
-    state =
-      case layout.tree do
-        nil ->
-          state
-
-        rect ->
-          rows = length(state.tree.rows)
-          view = list_view(state.tree, min(state.tree.sel, max(rows - 1, 0)), rect.h - 1, rows)
-          %{state | tree: Map.merge(state.tree, view)}
-      end
-
-    case layout.edits do
-      nil ->
-        state
-
-      rect when state.output != nil ->
-        %{state | output: Output.settle(state.output, rect.h - 1)}
-
-      rect ->
-        n = length(entries)
-        sel = min(state.edits_sel, max(n - 1, 0))
-        view = list_view(state.edits_view, sel, rect.h - 1, n)
-        # The entries as drawn: a click picks from what you saw.
-        %{state | edits_view: Map.merge(state.edits_view, Map.put(view, :entries, entries))}
-    end
-  end
-
-  defp list_view(%{top: top, hold: hold}, sel, rows, count) do
-    held? = hold != nil and hold == sel
-    top = if held?, do: top, else: scroll_for(top, sel, rows, 0)
-    %{top: top |> min(max(count - rows, 0)) |> max(0), hold: if(held?, do: hold)}
-  end
-
-  # Which pane has focus, of those on screen (a pane a resize hid gives it back to the editor).
-  defp focused(%State{} = state, layout) do
-    case state.focus do
-      :output when layout.edits != nil and state.output != nil -> :output
-      :edits when layout.edits != nil and state.output == nil -> :edits
-      :tree when layout.tree != nil -> :tree
-      _ -> :editor
-    end
   end
 
   ## The settings view (`Alt+Y`, ADR-0040 §7). `Geex.Loop.Settings` is the view; here is what its
@@ -4124,7 +3115,7 @@ defmodule Geex.Loop do
 
       _ ->
         here =
-          case focused(state, l) do
+          case State.focused(state, l) do
             :editor -> {:file, state.panes.pane}
             pane -> pane
           end
@@ -4259,7 +3250,7 @@ defmodule Geex.Loop do
 
   # The current tab's file, or a notice for a buffer with none.
   defp with_current_file(%State{} = state, verb, fun) do
-    case current_buffer(state) && safe_status(current_buffer(state)) do
+    case State.current_buffer(state) && safe_status(State.current_buffer(state)) do
       %{path: path} when is_binary(path) -> fun.(path)
       _ -> %{state | notice: "nothing to #{verb}: this buffer has no file"}
     end
@@ -4425,7 +3416,7 @@ defmodule Geex.Loop do
   defp run_pipe(%State{shell: %{}} = state, _cmd), do: %{state | notice: @running}
 
   defp run_pipe(%State{} = state, cmd) do
-    if preview_current?(state), do: read_only(state), else: start_pipe(state, cmd)
+    if State.preview_current?(state), do: read_only(state), else: start_pipe(state, cmd)
   end
 
   defp read_only(%State{} = state), do: schedule_repaint(%{state | notice: @read_only})
@@ -4542,7 +3533,9 @@ defmodule Geex.Loop do
   # Alt+Z takes it back. Only while the buffer is the one shown and unchanged since it began.
   # Output ending in a newline loses it when the selection didn't end in one (`sort`, `fmt` …).
   defp replace_selection(%State{} = state, shell, out) do
-    if preview_current?(state), do: read_only(state), else: replace_selection!(state, shell, out)
+    if State.preview_current?(state),
+      do: read_only(state),
+      else: replace_selection!(state, shell, out)
   end
 
   defp replace_selection!(%State{} = state, shell, out) do
@@ -4874,7 +3867,7 @@ defmodule Geex.Loop do
     rows =
       for %{pid: pid, path: path, dirty: dirty} <- Session.buffers() do
         %{
-          name: status_label(path) <> if(dirty, do: " [+]", else: ""),
+          name: TabBar.file_name(path) <> if(dirty, do: " [+]", else: ""),
           description: if(path, do: EditsPane.relative(path, safe_start().root), else: ""),
           invoke: {:buffer, pid}
         }
@@ -4891,435 +3884,6 @@ defmodule Geex.Loop do
         |> Enum.sort_by(fn {_row, score} -> -score end)
         |> Enum.map(fn {row, _score} -> row end)
     end
-  end
-
-  # Names line up at the longest one listed, plus two, up to half the width (ADR-0048 §3).
-  defp name_col(_mode, candidates, w) do
-    longest = candidates |> Enum.map(&Width.string(&1.name)) |> Enum.max(fn -> 0 end)
-    min(longest + 2, max(div(w, 2), 1))
-  end
-
-  # One candidate row: `name` padded to a column, then its description, on the theme bg —
-  # or the active-line tint when highlighted (the Enter target).
-  defp draw_palette_row(
-         screen,
-         entry,
-         y,
-         selected?,
-         %State{w: w, theme: %Theme{palette: pal}},
-         col
-       ) do
-    {bg, attrs} = if selected?, do: {pal.active_line_bg, pal.mark}, else: {pal.bg, []}
-    name_fg = if selected?, do: pal.fg, else: pal.active_line_number
-    # A name longer than the column (a narrow terminal caps it at half the width) is clipped
-    # to leave one space before its keys.
-    label = entry.name |> Width.clip(col - 1) |> Width.pad(col)
-
-    screen
-    |> Screen.fill_rect(0, y, w, 1, %Cell{char: " ", fg: pal.fg, bg: bg, attrs: attrs})
-    |> Screen.draw_text(0, y, Width.clip(label <> entry.description, w), %Cell{
-      fg: name_fg,
-      bg: bg,
-      attrs: attrs
-    })
-    # Re-tint the description (past the name column) in the dimmer fg so the name stands out.
-    |> Screen.draw_text(
-      col,
-      y,
-      Width.clip(entry.description, w - col),
-      %Cell{
-        fg: pal.line_number,
-        bg: bg,
-        attrs: attrs
-      }
-    )
-  end
-
-  defp empty_hint(%State{minibuffer: %Minibuffer{mode: :buffers}}), do: "(no buffers match)"
-  defp empty_hint(%State{minibuffer: %Minibuffer{mode: :palette}}), do: "(no commands match)"
-  defp empty_hint(%State{tree: %{files: nil}}), do: "(reading the files…)"
-  defp empty_hint(%State{finder: %{matching: {_, _}}}), do: "(searching…)"
-  defp empty_hint(_state), do: "(no files match)"
-
-  # Nothing to list: a single dim hint row just above the input.
-  defp draw_palette_empty(screen, %State{w: w, h: h, theme: %Theme{palette: pal}}, hint) do
-    y = h - 2
-
-    if y >= 0 do
-      screen
-      |> Screen.fill_rect(0, y, w, 1, %Cell{char: " ", fg: pal.line_number, bg: pal.bg})
-      |> Screen.draw_text(0, y, Width.clip(hint, w), %Cell{
-        fg: pal.line_number,
-        bg: pal.bg
-      })
-    else
-      screen
-    end
-  end
-
-  # Overlay the status line on the bottom row of `screen`: the buffer label + dirty
-  # marker on the left, the 1-based `line:col` flush right, on a reverse-video bar
-  # (theme fg/bg swapped — always-readable, theme-faithful chrome).
-  # With a preview current: the file, `[+]` or behind, and "preview"; no line:col or author, since
-  # a preview has no cursor (ADR-0043 §1).
-  defp draw_status(screen, %State{w: w, h: h, theme: theme} = state, snap) do
-    if preview_current?(state) do
-      left =
-        status_head(state, snap) <>
-          "  preview" <>
-          if(state.notice, do: "  " <> state.notice, else: "")
-
-      Screen.draw_text(screen, 0, h - 1, status_text(left, "", w), status_style(theme))
-    else
-      draw_source_status(screen, state, snap)
-    end
-  end
-
-  defp draw_source_status(screen, %State{w: w, h: h, theme: theme} = state, snap) do
-    left = status_head(state, snap) <> if(state.notice, do: "  " <> state.notice, else: "")
-
-    {line, _col} = snap.cursor
-
-    found =
-      if search_found(state, current_buffer(state), snap),
-        do: search_count(state) <> "  ",
-        else: ""
-
-    right =
-      case author_label(safe_blame(current_buffer(state), line, 1), 0) do
-        nil -> found <> position(snap.cursor)
-        author -> found <> author <> "  " <> position(snap.cursor)
-      end
-
-    Screen.draw_text(screen, 0, h - 1, status_text(left, right, w), status_style(theme))
-  end
-
-  @doc """
-  The status-line author of `line`, from the buffer's blame (`Geex.Blame`): who last wrote
-  it, when that was an agent. An attested write reads `✎ <harness>/<session>`, the session
-  cut to 8 characters (the tag captAInHook writes into shell history), then the turn cut
-  to 4. A credit by time adds ` · while <program>` (or the tool, with no program): the line
-  changed while that call ran, which isn't a claim the call wrote it (ADR-0032's 2026-11-18
-  amendment). An MCP edit reads `✎ llm/<model>`. `nil` for your own lines, lines as loaded, and
-  unattested out-of-band writes (ADR-0032).
-  """
-  @spec author_label(Geex.Blame.t(), non_neg_integer()) :: String.t() | nil
-  def author_label(blame, line) do
-    case Enum.at(blame, line) do
-      {{:agent, %{harness: harness, session: session} = who}, _group} ->
-        "✎ " <>
-          harness <>
-          "/" <>
-          Geex.Text.slice(session, 0, 8) <>
-          turn_label(who[:turn]) <>
-          edited_by_you(who) <>
-          while_label(who)
-
-      {{:llm, model}, _group} ->
-        "✎ llm/" <> to_string(model)
-
-      _ ->
-        nil
-    end
-  end
-
-  defp turn_label(turn) when is_binary(turn), do: " · turn " <> Geex.Text.slice(turn, 0, 4) <> "…"
-  defp turn_label(_turn), do: ""
-
-  # You edited the agent's change in the permission prompt before accepting it (ADR-0034 §8).
-  defp edited_by_you(%{user_modified: true}), do: " · edited by you"
-  defp edited_by_you(_who), do: ""
-
-  # A credit by time: changed while the call ran, not shown as written by it.
-  defp while_label(%{during: during} = who) when is_binary(during),
-    do: " · while " <> (who[:program] || during)
-
-  defp while_label(_who), do: ""
-
-  @doc """
-  Tint the text of each visible row a revert's preview would change (`ranges`, 0-based inclusive
-  line ranges, `Geex.Revert.lines/1`) with the selection's colour while its question is up
-  (ADR-0033's 2026-11-18 amendment). Only cells on the editor's background or the current-line
-  tint take it (the cursor's line is always one the revert changes), so a search's matches keep
-  theirs. No ranges, no change.
-  """
-  @spec revert_marks(
-          Screen.t(),
-          [{non_neg_integer(), non_neg_integer()}],
-          non_neg_integer(),
-          non_neg_integer(),
-          non_neg_integer(),
-          non_neg_integer(),
-          Theme.t()
-        ) :: Screen.t()
-  def revert_marks(screen, [], _scroll, _h, _gw, _w, _theme), do: screen
-
-  def revert_marks(screen, ranges, scroll, h, gw, w, %Theme{palette: pal}) do
-    for row <- 0..(h - 1)//1,
-        line = scroll + row,
-        Enum.any?(ranges, fn {first, last} -> line >= first and line <= last end),
-        x <- gw..(w - 1)//1,
-        reduce: screen do
-      acc ->
-        case Screen.get_cell(acc, x, row) do
-          # The selection's colour, and its reverse video when the palette has none (ADR-0040 §1),
-          # as Paint marks a selection.
-          %{bg: bg} = cell when bg in [pal.bg, pal.active_line_bg] ->
-            Screen.set_cell(acc, x, row, %{
-              cell
-              | bg: pal.selection,
-                attrs: cell.attrs ++ pal.mark
-            })
-
-          _ ->
-            acc
-        end
-    end
-  end
-
-  defp revert_lines(%State{asking: {:revert, _pid, %{lines: lines}, _info}}), do: lines
-  defp revert_lines(_state), do: []
-
-  @doc """
-  Mark the gutter's left margin column with `▌` on each visible row whose line an agent last
-  wrote (an attested write or an MCP edit), or a lighter `╎` when the credit is by time (the
-  line changed while the agent's Bash call ran, ADR-0032's 2026-11-18 amendment), in that agent
-  session's colour
-  (`Geex.Theme.agent_colour/2`, 2026-11-13), so two sessions' lines tell apart at a glance and
-  match their rows in the edits pane. The cell's background is kept, so the mark sits on the
-  cursor-line tint too. Derived from the blame on every frame, so an edit, undo or late
-  attestation moves or clears it.
-  """
-  @spec agent_marks(Screen.t(), Geex.Blame.t(), non_neg_integer(), non_neg_integer(), Theme.t()) ::
-          Screen.t()
-  def agent_marks(screen, blame, scroll, h, %Theme{palette: pal} = theme) do
-    blame
-    |> Enum.slice(scroll, h)
-    |> Enum.with_index()
-    |> Enum.reduce(screen, fn
-      {{{kind, who} = actor, _group}, row}, acc when kind in [:agent, :llm] ->
-        fg = Theme.agent_colour(theme, actor) || pal.cursor
-        char = if kind == :agent and Geex.Attest.while?(who), do: "╎", else: "▌"
-        Screen.set_cell(acc, 0, row, %{Screen.get_cell(acc, 0, row) | char: char, fg: fg})
-
-      _unmarked, acc ->
-        acc
-    end)
-  end
-
-  defp draw_empty_status(screen, %State{w: w, h: h, theme: theme}) do
-    Screen.draw_text(screen, 0, h - 1, status_text("[no buffer]", "", w), status_style(theme))
-  end
-
-  # The status line's start: the file, `[+]`, behind, and the save under way. While a quit waits
-  # on a save, its warning comes first: the line is clipped at its edge, and the warning is all
-  # that stands before a forced exit, so the name, `[+]` and behind give way (the label ends with
-  # the file's name; mod-verify's review: on 80 columns an ordinary name clipped it).
-  defp status_head(%State{saving: %{quit: quit}} = state, _snap) when quit != nil,
-    do: String.trim_leading(saving_label(state))
-
-  defp status_head(%State{} = state, snap) do
-    status_label(snap.path) <>
-      if(snap.dirty, do: " [+]", else: "") <>
-      if(snap[:behind], do: "  " <> @behind, else: "") <>
-      saving_label(state)
-  end
-
-  defp status_label(nil), do: "[scratch]"
-  defp status_label(path) when is_binary(path), do: Path.basename(path)
-
-  defp position({line, col}), do: "#{line + 1}:#{col + 1}"
-
-  # Reverse video, not fg and bg swapped: the terminal theme's are both `:default` (ADR-0040).
-  defp status_style(%Theme{palette: p}), do: %Cell{fg: p.fg, bg: p.bg, attrs: [:reverse]}
-
-  # Draw the line-number gutter over the left `gw` columns: each visible text row gets
-  # its 1-based logical line number, right-aligned, in the theme's line-number colour —
-  # the cursor's line brightened (active_line_number). Rows past end-of-file keep the
-  # background Paint already filled. (ADR-0027: this number is the command grid's `y`.)
-  defp draw_gutter(screen, text, %Theme{palette: pal}, h, scroll, gw, cursor_line) do
-    lines = line_count(text)
-    digits = gw - 2
-
-    Enum.reduce(0..(h - 1)//1, screen, fn row, acc ->
-      line = scroll + row
-
-      if line < lines do
-        label = " " <> String.pad_leading(Integer.to_string(line + 1), digits) <> " "
-        fg = if line == cursor_line, do: pal.active_line_number, else: pal.line_number
-        Screen.draw_text(acc, 0, row, label, %Cell{fg: fg, bg: pal.bg})
-      else
-        acc
-      end
-    end)
-  end
-
-  # Tint the cursor's whole row (gutter + text) with the theme's active-line background —
-  # the "current line" highlight that follows the cursor. Only the cell backgrounds change
-  # (chars + fg, incl. the brightened active line number, are untouched). A no-op off-screen.
-  @doc """
-  A scroll bar thumb as `{offset, length}` along one axis: for a `viewport` of cells showing
-  `content` cells total, scrolled to `offset`, the thumb length is proportional to the visible
-  fraction (at least one cell) and its position is proportional to how far the scroll is. Used
-  for both the vertical bar (rows over lines) and the horizontal bar (columns over line width).
-  """
-  @spec scrollbar_thumb(pos_integer(), pos_integer(), non_neg_integer()) ::
-          {non_neg_integer(), pos_integer()}
-  def scrollbar_thumb(viewport, content, offset), do: ScrollBar.thumb(viewport, content, offset)
-
-  @doc """
-  The widest display width among **all** lines of `text` — the horizontal extent the buffer
-  can scroll to. Used (not the visible-only width) so the horizontal bar's presence and thumb
-  size stay stable as you scroll *vertically*; only the thumb position tracks `hscroll`.
-  """
-  #
-  # A line's display width is at most its byte length, so lines are measured longest (in
-  # bytes) first, stopping at the first one shorter than the widest found: one line for ASCII
-  # text, not every line each frame (ADR-0035).
-  #
-  # A tab can draw wider than its byte (roadmap item 18.7), so a line's bound is its byte length
-  # plus `tab - 1` for each tab in it; with no tab in the text the bound is the byte length.
-  @spec max_line_width(String.t(), pos_integer()) :: non_neg_integer()
-  def max_line_width(text, tab) do
-    size = byte_size(text)
-    ends = for({at, 1} <- :binary.matches(text, "\n"), do: at) ++ [size]
-    tabs = for({at, 1} <- :binary.matches(text, "\t"), do: at)
-
-    {spans, _} =
-      Enum.map_reduce(ends, {0, tabs}, fn stop, {start, tabs} ->
-        {mine, rest} = Enum.split_while(tabs, &(&1 < stop))
-        {{start, stop - start, stop - start + length(mine) * (tab - 1)}, {stop + 1, rest}}
-      end)
-
-    spans
-    |> Enum.sort_by(&elem(&1, 2), :desc)
-    |> Enum.reduce_while(0, fn {start, len, bound}, best ->
-      if bound <= best,
-        do: {:halt, best},
-        else: {:cont, max(best, Width.line(binary_part(text, start, len), tab))}
-    end)
-  end
-
-  # Draw the vertical scroll bar in column `x` over rows `0..h-1`: a dim track with a brighter
-  # thumb (the accent/cursor colour) marking the visible slice. Shown only when the buffer
-  # overflows the viewport (the caller's `vbar?`).
-  defp maybe_vscrollbar(screen, false, _x, _h, _scroll, _total, _theme), do: screen
-
-  defp maybe_vscrollbar(screen, true, x, h, scroll, total, %Theme{palette: pal}) do
-    {top, len} = scrollbar_thumb(h, total, scroll)
-    # A light vertical track with a heavy, accent-coloured thumb — both centred rules (not a
-    # full block), so the bar reads as a thin line, matching the horizontal bar's weight.
-    track = %Cell{char: "│", fg: pal.line_number, bg: pal.bg}
-    thumb = %Cell{char: "┃", fg: pal.cursor, bg: pal.bg}
-
-    Enum.reduce(0..(h - 1)//1, screen, fn row, acc ->
-      Screen.set_cell(acc, x, row, if(row >= top and row < top + len, do: thumb, else: track))
-    end)
-  end
-
-  # Draw the (permanently reserved) horizontal scroll bar row at `h-2`: first fill it with the
-  # theme background (so the reserved space is themed even with no bar), then — only when a
-  # visible line is wider than the text area — draw a dim track + bright thumb across the text
-  # columns `[gw, gw + text_w)`, the thumb sized/placed by `hscroll` over the widest line.
-  defp draw_hbar(
-         screen,
-         %State{w: w, h: h, theme: %Theme{palette: pal}},
-         gw,
-         text_w,
-         content_w,
-         hscroll
-       ) do
-    row = h - 2
-    screen = Screen.fill_rect(screen, 0, row, w, 1, %Cell{char: " ", fg: pal.fg, bg: pal.bg})
-
-    if row >= 0 and text_w > 0 and content_w > text_w do
-      {left, len} = scrollbar_thumb(text_w, content_w, hscroll)
-      # Both are vertically-centred horizontal rules (not full blocks), so the bar reads as a
-      # thin line rather than a chunky band: a light track with a heavy, accent-coloured thumb.
-      track = %Cell{char: "─", fg: pal.line_number, bg: pal.bg}
-      thumb = %Cell{char: "━", fg: pal.cursor, bg: pal.bg}
-
-      Enum.reduce(0..(text_w - 1)//1, screen, fn i, acc ->
-        Screen.set_cell(
-          acc,
-          gw + i,
-          row,
-          if(i >= left and i < left + len, do: thumb, else: track)
-        )
-      end)
-    else
-      screen
-    end
-  end
-
-  # Hidden left of the text, too: a held scroll can leave the cursor's grapheme (a tab, a wide
-  # glyph) starting under the gutter.
-  defp cursor_target(w, h_text, x, y, gw) when x >= gw and x < w and y >= 0 and y < h_text,
-    do: {x, y}
-
-  defp cursor_target(_w, _h_text, _x, _y, _gw), do: :hidden
-
-  # Grid mode is active iff the minibuffer is open in `:grid` mode — the trigger for the
-  # contextual ruler + grid-line overlay (ADR-0027 §"Render": chrome only while composing).
-  defp grid_mode?(%State{minibuffer: %Minibuffer{mode: :grid}}), do: true
-  defp grid_mode?(_state), do: false
-
-  # The x-axis **ruler** (ADR-0027 amendment) on the reserved top row: a spreadsheet-style
-  # display-column header over the text columns `[gw, gw + text_w)`, locked to `hscroll`. Most
-  # columns show their 1-based **display** column's units digit (`…789…`); every **tens** column
-  # (a multiple of 10) shows its *tens* digit instead, brightened — so column 40 reads `4`, 45 is
-  # five cells past it, and a two-digit `x` like `45` is legible at a glance rather than counting
-  # 0-markers. (Past 99 the tens digit cycles: 100 → `0`, 110 → `1`.)
-  defp draw_ruler(screen, false, _gw, _text_w, _hscroll, _theme), do: screen
-
-  defp draw_ruler(screen, true, gw, text_w, hscroll, %Theme{palette: pal}) do
-    screen =
-      Screen.fill_rect(screen, 0, 0, gw + text_w, 1, %Cell{
-        char: " ",
-        fg: pal.line_number,
-        bg: pal.bg
-      })
-
-    Enum.reduce(0..(text_w - 1)//1, screen, fn i, acc ->
-      d = i + hscroll + 1
-      tens? = rem(d, 10) == 0
-      digit = if tens?, do: rem(div(d, 10), 10), else: rem(d, 10)
-      fg = if tens?, do: pal.active_line_number, else: pal.line_number
-
-      Screen.set_cell(acc, gw + i, 0, %Cell{
-        char: Integer.to_string(digit),
-        fg: fg,
-        bg: pal.bg
-      })
-    end)
-  end
-
-  # The **grid-line overlay** (the user's marking aid): faint dotted vertical rules every 5th
-  # display column across the text rows, the every-10th rules brightened (the accent colour) —
-  # two-tone "multicoloured", palette-derived. Drawn only on **blank** cells (indent gaps, short-
-  # line tails, empty lines) — indent-guide style, so a glyph is never overwritten; a wide glyph's
-  # continuation cell (char "") is skipped too. The rule sits under its ruler tick (same column).
-  defp draw_grid_lines(screen, false, _gw, _text_w, _h_text, _top, _hscroll, _theme), do: screen
-  defp draw_grid_lines(screen, true, _gw, 0, _h_text, _top, _hscroll, _theme), do: screen
-
-  defp draw_grid_lines(screen, true, gw, text_w, h_text, top, hscroll, %Theme{palette: pal}) do
-    rows = top..(top + h_text - 1)//1
-
-    Enum.reduce((hscroll + 1)..(hscroll + text_w)//1, screen, fn d, acc ->
-      if rem(d, 5) == 0 do
-        sx = gw + (d - 1 - hscroll)
-        fg = if rem(d, 10) == 0, do: pal.cursor, else: pal.line_number
-
-        Enum.reduce(rows, acc, fn row, acc2 ->
-          if Screen.get_cell(acc2, sx, row).char == " ",
-            do:
-              Screen.set_cell(acc2, sx, row, %{Screen.get_cell(acc2, sx, row) | char: "┊", fg: fg}),
-            else: acc2
-        end)
-      else
-        acc
-      end
-    end)
   end
 
   # Resolve a key to an action and apply it. The event-shaped results ({:move, ...},
@@ -5612,12 +4176,12 @@ defmodule Geex.Loop do
   # The closers the loop tracks for the current tab, unless a selection is live (a step-over
   # mustn't extend it, the review of item 19).
   defp live_pairs(%State{closers: %{buffer: b, pairs: pairs}, selection: nil} = state),
-    do: if(current_buffer(state) == b, do: pairs, else: [])
+    do: if(State.current_buffer(state) == b, do: pairs, else: [])
 
   defp live_pairs(_state), do: []
 
   defp current_path(%State{} = state),
-    do: with(pid when is_pid(pid) <- current_buffer(state), do: safe_status(pid)[:path])
+    do: with(pid when is_pid(pid) <- State.current_buffer(state), do: safe_status(pid)[:path])
 
   # One indent level for the current file holding `text`: a tab or the tab size's spaces, by the
   # "Indent with" setting, the file's kind and its indented lines (`Keymap.indent_with/3`).
@@ -5700,7 +4264,7 @@ defmodule Geex.Loop do
 
               closers =
                 if tracked != [],
-                  do: %{buffer: current_buffer(state), seq: snap[:seq], pairs: tracked}
+                  do: %{buffer: State.current_buffer(state), seq: snap[:seq], pairs: tracked}
 
               %{
                 state
@@ -6075,37 +4639,6 @@ defmodule Geex.Loop do
   defp after_save(:waiting, %State{} = state), do: quit(state)
   defp after_save(nil, %State{} = state), do: state
 
-  # The save under way on the status line once it has run past `@save_slow_ms`, and what a quit
-  # waiting on it can do.
-  # What a quit can do comes first and the file last, short, so a narrow status line clips the
-  # name, not the warning (mod-verify's review).
-  defp saving_label(%State{saving: %{quit: :waiting} = saving}) do
-    "  quits once saved (quit again cuts the save short; Esc: stay): saving " <>
-      saving_names(saving) <> "…"
-  end
-
-  defp saving_label(%State{saving: %{quit: :now} = saving}) do
-    "  leaving once written (cut short after #{div(@cut_after_ms, 1000)} s): writing " <>
-      writing_name(saving) <> "…"
-  end
-
-  defp saving_label(%State{saving: %{quit: :shutdown} = saving}),
-    do: "  leaving once saved (quit again cuts it short): saving #{writing_name(saving)}…"
-
-  defp saving_label(%State{saving: %{slow: true} = saving}),
-    do: "  saving #{saving_names(saving)}…"
-
-  defp saving_label(_state), do: ""
-
-  defp saving_names(%{paths: [path]}), do: Path.basename(path)
-  defp saving_names(%{paths: paths}), do: plural(length(paths), "file", "files")
-
-  # The file being saved: the first one not answered yet.
-  defp writing_name(%{paths: paths, results: results}) do
-    done = Map.new(results)
-    paths |> Enum.find(List.last(paths), &(not Map.has_key?(done, &1))) |> Path.basename()
-  end
-
   ## replace / replace-all / save-all (2026-11-13, ADR-0053's amendment)
   #
   # `replace TEXT` replaces the file search's matches (the last `Alt+Q` query) in the file you're
@@ -6142,7 +4675,7 @@ defmodule Geex.Loop do
 
   defp start_replace(:file, text, %State{} = state) do
     cond do
-      preview_current?(state) ->
+      State.preview_current?(state) ->
         %{state | notice: @read_only}
 
       state.search.query in [nil, ""] ->
@@ -6396,7 +4929,7 @@ defmodule Geex.Loop do
         %{state | notice: "closed the preview"}
 
       %{buffer: pid} ->
-        name = status_label(safe_status(pid)[:path])
+        name = TabBar.file_name(safe_status(pid)[:path])
         rest = Panes.close_tab(state.panes)
         # The file's last source tab closes the file, and its previews with it.
         gone = Panes.drop_buffer(rest, pid)
@@ -6600,8 +5133,11 @@ defmodule Geex.Loop do
 
   defp cursor_after_insert({line, col}, inserted, text) do
     case String.split(inserted, "\n") do
-      [single] -> {line, Geex.Text.length(Geex.Text.slice(line_at(text, line), 0, col) <> single)}
-      segments -> {line + length(segments) - 1, Geex.Text.length(List.last(segments))}
+      [single] ->
+        {line, Geex.Text.length(Geex.Text.slice(Viewport.line_at(text, line), 0, col) <> single)}
+
+      segments ->
+        {line + length(segments) - 1, Geex.Text.length(List.last(segments))}
     end
   end
 
@@ -6814,7 +5350,7 @@ defmodule Geex.Loop do
   defp open_search(%State{} = state) do
     state = %{state | focus: :editor} |> off_preview()
 
-    with false <- preview_current?(state),
+    with false <- State.preview_current?(state),
          {:ok, %{text: text, cursor: cursor} = snap} <- safe_session_view() do
       range = state.selection && Selection.range(state.selection)
       tab = Panes.current(state.panes)
@@ -6840,7 +5376,7 @@ defmodule Geex.Loop do
 
   # From a preview, the pane it was opened from, when that pane still shows a file.
   defp off_preview(%State{} = state) do
-    with true <- preview_current?(state),
+    with true <- State.preview_current?(state),
          %{from: from} <- Panes.current(state.panes),
          %{} <- state.panes.panes[from] do
       switch(state, &Panes.focus(&1, from))
@@ -6924,20 +5460,16 @@ defmodule Geex.Loop do
       search = %{state.search | query: query, active: true, note: nil}
       find(%{state | search: search}, query, {next_from(state, snap), 1}, :press, snap)
     else
-      _ -> %{state | notice: "nothing to search for (#{key_name(state, :search)} searches)"}
+      _ ->
+        %{
+          state
+          | notice: "nothing to search for (#{Bindings.key_name(state.keys, :search)} searches)"
+        }
     end
   end
 
   defp next_from(%State{} = state, %{cursor: cursor}),
     do: Search.after_position(state.selection && Selection.range(state.selection), cursor)
-
-  # The key the bindings give `command`, as the help writes it, or its name.
-  defp key_name(%State{} = state, command) do
-    case Bindings.keys(state.keys, command) do
-      [key | _] -> Bindings.label(key)
-      [] -> "`#{command}`"
-    end
-  end
 
   # Search the current buffer for `query`, then select the `n`-th match at or after `from`
   # (`goal`). The answer for this buffer, version and query is kept, so Alt+N after it costs a
@@ -6945,7 +5477,7 @@ defmodule Geex.Loop do
   # press while it runs adds to the goal rather than starting again (R8).
   defp find(%State{} = state, query, goal, how, snap \\ nil) do
     with {:ok, %{text: text} = snap} <- if(snap, do: {:ok, snap}, else: safe_session_view()),
-         buffer when is_pid(buffer) <- current_buffer(state) do
+         buffer when is_pid(buffer) <- State.current_buffer(state) do
       key = {buffer, snap.seq, query}
 
       inline? =
@@ -6989,13 +5521,19 @@ defmodule Geex.Loop do
   defp pending(_state, _snap, nil), do: nil
 
   defp pending(%State{} = state, snap, {from, n}),
-    do: %{from: from, n: n, shown: false, buffer: current_buffer(state), at: here(state, snap)}
+    do: %{
+      from: from,
+      n: n,
+      shown: false,
+      buffer: State.current_buffer(state),
+      at: here(state, snap)
+    }
 
   defp here(%State{} = state, %{cursor: cursor}), do: {cursor, state.selection}
 
   # Whether the goal still holds: the same buffer in view, the cursor and selection untouched.
   defp goal_holds?(%State{} = state, %{buffer: buffer, at: at}) do
-    with ^buffer <- current_buffer(state),
+    with ^buffer <- State.current_buffer(state),
          {:ok, snap} <- safe_session_view() do
       here(state, snap) == at
     else
@@ -7180,10 +5718,10 @@ defmodule Geex.Loop do
          %State{search: %{active: true}} = state,
          {:ok, %{seq: seq, text: text} = snap}
        ) do
-    query = active_query(state)
+    query = State.active_query(state)
 
     with true <- is_binary(query) and query != "",
-         buffer when is_pid(buffer) <- current_buffer(state),
+         buffer when is_pid(buffer) <- State.current_buffer(state),
          key = {buffer, seq, query},
          false <- match?(%{found: %{key: ^key}}, state.search),
          false <- match?(%{task: %{key: ^key}}, state.search) do
@@ -7201,52 +5739,6 @@ defmodule Geex.Loop do
   end
 
   defp refresh_search(%State{} = state, _active), do: {state, false}
-
-  defp active_query(%State{search: %{prompt: %{}}, minibuffer: mb}), do: Minibuffer.value(mb)
-  defp active_query(%State{search: %{query: query}}), do: query
-
-  # The matches to draw on `buffer` at this version, when a search is showing them.
-  defp search_found(
-         %{search: %{active: true, found: %{key: {buffer, seq, q}, packed: p}}} = st,
-         buffer,
-         %{seq: seq}
-       ) do
-    if q == active_query(st), do: p
-  end
-
-  defp search_found(_state, _buffer, _snap), do: nil
-
-  # "3 of 12": where the selection is among the matches, or how many there are; "…" while
-  # they're being counted; "no match".
-  defp search_count(%State{search: %{task: %{}}}), do: "…"
-
-  defp search_count(%State{search: %{found: %{key: {_, _, q}, packed: packed}}} = state) do
-    cond do
-      q != active_query(state) ->
-        ""
-
-      Search.count(packed) == 0 ->
-        "no match"
-
-      true ->
-        n = Search.count(packed)
-
-        i =
-          state.selection &&
-            selected_match(state.selection) |> then(&(&1 && Search.index_of(packed, &1)))
-
-        if i, do: "#{i} of #{n}", else: "#{n} #{if n == 1, do: "match", else: "matches"}"
-    end
-  end
-
-  defp search_count(_state), do: ""
-
-  defp selected_match(sel) do
-    case Selection.range(sel) do
-      {{l, s}, {l, e}} when e > s -> {l, s, e}
-      _ -> nil
-    end
-  end
 
   ## Project search (ADR-0053 §6–§7): Alt+Shift+Q (`search-project`, or `search-all` by the
   ## General setting) runs `git grep` (or `grep -r`) through `Geex.Shell` into the output pane,
@@ -7622,7 +6114,7 @@ defmodule Geex.Loop do
 
     # A preview can have become current while grid mode was open (the tab before closed): its
     # buffer is read-only from here.
-    if preview_current?(state),
+    if State.preview_current?(state),
       do: state |> close_minibuffer() |> read_only(),
       else: close_minibuffer(do_grid(Verbs.parse_grid(Minibuffer.value(state.minibuffer)), state))
   end
@@ -7694,20 +6186,47 @@ defmodule Geex.Loop do
     state = state |> remember() |> close_minibuffer()
 
     case Verbs.parse(input) do
-      {:line, n} -> if preview_current?(state), do: read_only(state), else: jump_to_line(n, state)
-      {:open, path} -> do_open(path, state)
-      {:new, path} -> with_path(state, path, &start_file_op(state, {:new, &1}))
-      {:mkdir, path} -> with_path(state, path, &start_file_op(state, {:mkdir, &1}))
-      {:rename, path} -> rename_current(state, path)
-      {:shell, cmd} -> run_shell(state, cmd)
-      :shell_again -> shell_again(state)
-      {:pipe, cmd} -> run_pipe(state, cmd)
-      {:command, command} -> typed_command(command, state)
-      {:search, mode, text} -> typed_search(mode, text, state)
-      {:replace, scope, text} -> start_replace(scope, text, state)
-      {:action, action} -> apply_verb(action, state)
-      :cancel -> state
-      :unknown -> %{state | notice: "unknown command: #{String.trim(input)}"}
+      {:line, n} ->
+        if State.preview_current?(state), do: read_only(state), else: jump_to_line(n, state)
+
+      {:open, path} ->
+        do_open(path, state)
+
+      {:new, path} ->
+        with_path(state, path, &start_file_op(state, {:new, &1}))
+
+      {:mkdir, path} ->
+        with_path(state, path, &start_file_op(state, {:mkdir, &1}))
+
+      {:rename, path} ->
+        rename_current(state, path)
+
+      {:shell, cmd} ->
+        run_shell(state, cmd)
+
+      :shell_again ->
+        shell_again(state)
+
+      {:pipe, cmd} ->
+        run_pipe(state, cmd)
+
+      {:command, command} ->
+        typed_command(command, state)
+
+      {:search, mode, text} ->
+        typed_search(mode, text, state)
+
+      {:replace, scope, text} ->
+        start_replace(scope, text, state)
+
+      {:action, action} ->
+        apply_verb(action, state)
+
+      :cancel ->
+        state
+
+      :unknown ->
+        %{state | notice: "unknown command: #{String.trim(input)}"}
     end
   end
 
@@ -7851,7 +6370,7 @@ defmodule Geex.Loop do
   # ruler"). `y` past EOF leaves `x` cast against "" — harmless, since `to_caret`/`to_span` reject
   # the out-of-range `y` anyway.
   defp cast_coord(%Coord{x: x, y: y}, text, tab),
-    do: %Coord{x: Width.col_at_display(line_at(text, y - 1), x, tab), y: y}
+    do: %Coord{x: Width.col_at_display(Viewport.line_at(text, y - 1), x, tab), y: y}
 
   defp cast_range(%Coord.Range{from: from, to: to} = range, text, tab),
     do: %{range | from: cast_coord(from, text, tab), to: cast_coord(to, text, tab)}
@@ -7884,7 +6403,7 @@ defmodule Geex.Loop do
   # While a preview is current, its buffer is Session's active one: only the verbs that need no
   # cursor reach it (ADR-0043 §1).
   defp apply_verb(action, %State{} = state) do
-    if preview_current?(state) and not preview_verb?(action),
+    if State.preview_current?(state) and not preview_verb?(action),
       do: schedule_repaint(%{state | notice: @read_only}),
       else: verb(action, state)
   end

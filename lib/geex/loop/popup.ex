@@ -1,0 +1,113 @@
+defmodule Geex.Loop.Popup do
+  @moduledoc """
+  The popup over the minibuffer (ADR-0028 §3): what the command palette, the buffer list and the
+  file finder list for what is typed, drawn on the rows directly above the input. Pure.
+
+  The list reads top to bottom, the best match first; Alt+K moves the highlight *down on screen*
+  toward the input, Alt+I up, as the editor's own keys do. The highlighted row takes the active-line
+  tint, as the input row does, so eye and Enter agree.
+  """
+
+  alias Geex.{Cell, Minibuffer, Screen, Theme, Width}
+  alias Geex.Loop.State
+
+  @modes [:palette, :buffers, :files]
+
+  # The most rows shown at once; a longer list scrolls to keep the highlighted row in view.
+  @rows 8
+
+  @type candidate :: %{
+          required(:name) => String.t(),
+          required(:description) => String.t(),
+          optional(atom()) => term()
+        }
+
+  @doc "The minibuffer modes that list candidates."
+  @spec modes() :: [atom()]
+  def modes, do: @modes
+
+  @doc """
+  Which of the candidates are shown, and where: `{start, rows, top}`, the first one's place in the
+  list, how many rows, and the screen row of the first. The window scrolls so the highlighted row
+  stays visible: once the selection passes the first page it rides the bottom. Drawing and a click
+  both read it.
+  """
+  @spec window(State.t(), [candidate()]) ::
+          {non_neg_integer(), non_neg_integer(), integer()}
+  def window(%State{minibuffer: mb, h: h}, candidates) do
+    count = length(candidates)
+    rows = count |> min(@rows) |> min(max(h - 1, 0))
+    start = mb.sel |> Kernel.-(rows - 1) |> max(0) |> min(max(count - rows, 0))
+    {start, rows, h - 1 - rows}
+  end
+
+  @doc "Draw the popup over `screen`; nothing when the minibuffer is in another mode, or closed."
+  @spec draw(Screen.t(), State.t(), [candidate()]) :: Screen.t()
+  def draw(screen, %State{minibuffer: %Minibuffer{mode: mode} = mb} = state, candidates)
+      when mode in @modes do
+    {start, rows, top} = window(state, candidates)
+    name_col = name_col(candidates, state.w)
+
+    cond do
+      candidates == [] ->
+        draw_empty(screen, state)
+
+      # No vertical room for even one candidate row (a degenerate ≤1-row terminal): draw nothing
+      # rather than the empty hint, which would mislead.
+      rows == 0 ->
+        screen
+
+      true ->
+        candidates
+        |> Enum.slice(start, rows)
+        |> Enum.with_index()
+        |> Enum.reduce(screen, fn {entry, i}, acc ->
+          draw_row(acc, entry, top + i, start + i == mb.sel, state, name_col)
+        end)
+    end
+  end
+
+  def draw(screen, %State{}, _candidates), do: screen
+
+  # Names line up at the longest one listed, plus two, up to half the width (ADR-0048 §3).
+  defp name_col(candidates, w) do
+    longest = candidates |> Enum.map(&Width.string(&1.name)) |> Enum.max(fn -> 0 end)
+    min(longest + 2, max(div(w, 2), 1))
+  end
+
+  # One candidate row: its name, then from column `col` its description, dimmer so the name stands
+  # out, on the theme bg, or the active-line tint when highlighted (the Enter target).
+  defp draw_row(screen, entry, y, selected?, %State{w: w, theme: %Theme{palette: pal}}, col) do
+    {bg, attrs} = if selected?, do: {pal.active_line_bg, pal.mark}, else: {pal.bg, []}
+    style = %Cell{fg: pal.line_number, bg: bg, attrs: attrs}
+    name_fg = if selected?, do: pal.fg, else: pal.active_line_number
+
+    screen
+    |> Screen.fill_rect(0, y, w, 1, %{style | char: " ", fg: pal.fg})
+    # A name longer than the column (a narrow terminal caps it at half the width) is clipped
+    # to leave one space before its keys.
+    |> Screen.draw_text(0, y, Width.clip(entry.name, col - 1), %{style | fg: name_fg})
+    |> Screen.draw_text(col, y, Width.clip(entry.description, w - col), style)
+  end
+
+  # Nothing to list: a single dim hint row just above the input.
+  defp draw_empty(screen, %State{w: w, h: h, theme: %Theme{palette: pal}} = state) do
+    y = h - 2
+
+    if y >= 0 do
+      style = %Cell{fg: pal.line_number, bg: pal.bg}
+
+      screen
+      |> Screen.fill_rect(0, y, w, 1, %{style | char: " "})
+      |> Screen.draw_text(0, y, Width.clip(empty_hint(state), w), style)
+    else
+      screen
+    end
+  end
+
+  defp empty_hint(%State{minibuffer: %Minibuffer{mode: :buffers}}), do: "(no buffers match)"
+  defp empty_hint(%State{minibuffer: %Minibuffer{mode: :palette}}), do: "(no commands match)"
+  defp empty_hint(%State{tree: %{files: nil}}), do: "(reading the files…)"
+  defp empty_hint(%State{finder: %{matching: {_, _}}}), do: "(searching…)"
+  defp empty_hint(%State{}), do: "(no files match)"
+end

@@ -2,7 +2,11 @@ defmodule Geex.Loop.StateTest do
   use ExUnit.Case, async: true
 
   # The modules whose functions take the loop's state.
-  @sources ~w(lib/geex/loop.ex)
+  @sources ["lib/geex/loop.ex"] ++
+             for(
+               name <- ~w(frame popup preview_pane status_line text_pane),
+               do: "lib/geex/loop/#{name}.ex"
+             )
 
   # The compiler catches a field the state doesn't have where it knows the value is the struct, and
   # it forgets that of a value a private function returned. So a head that takes the state by name

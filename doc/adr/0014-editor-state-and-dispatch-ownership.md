@@ -3,7 +3,8 @@
 - **Status:** Accepted
 - **Date:** 2026-06-03
 - **Refines:** [ADR-0003](0003-one-shared-path.md)
-- **Amended:** 2026-12-11 (the pure layer is a module of its own, and a test holds it pure)
+- **Amended:** 2026-12-11 (the pure layer is a module of its own, and a test holds it pure; a
+  frame is drawn from values, by modules the same test holds)
 
 ## Context
 
@@ -94,6 +95,38 @@ invariant 3 was held by review.
   which doesn't list a captured function (`&File.read/1`) or a `receive`. The network test
   ([ADR-0040](0040-bare-geex-and-the-catalog.md) §3: only `Geex.Install` makes a request) read import
   tables, so a captured `&:httpc.request/1` would have passed it. It uses the same reader now.
+
+## Amendment — 2026-12-11: a frame is drawn from values
+
+**Context.** Drawing was 1,500 lines of `Geex.Loop` with the reads it needs mixed in: the current
+buffer, each pane's text, each tab's file, who wrote the lines, the highlighting. What a frame
+shows could be checked only with an editor running, and one frame asked for the same thing more
+than once.
+
+**Decision.**
+
+1. **The loop reads, `Geex.Loop.Frame` draws.** For each frame the loop makes one
+   `Geex.Loop.Reads`, all a frame needs besides the loop's own state, and `Frame.draw/2` gives the
+   screen, the hardware cursor, and the state with where each pane and list scrolled to. A drawing
+   function that needs something new gets it there; it never asks a process.
+2. **`test/geex/purity_test.exs` holds the drawing to that**, by function where it holds the core
+   by module: the drawing asks `Geex.Theme` for a colour, and that module can read theme files too.
+3. **Two reads are functions in `Reads`**, the highlighting and who wrote the lines: what is shown
+   depends on how far a pane scrolled, which only drawing it works out
+   ([ADR-0035](0035-the-loop-never-waits.md): a frame copies a screen's worth, not the file's).
+
+**Consequences.**
+
+- A frame can be drawn in a test with nothing running. Two laws hold for any state
+  ([ADR-0044](0044-property-tests-with-stream-data.md)): drawing what was just drawn changes
+  nothing, and no wide glyph is cut in half.
+- A frame asks other processes for 13 things where it asked for 21 (one pane, five tabs), and for
+  15 where it asked for 26 (two panes).
+- A key still changes the state in `Geex.Loop`, and the settings view draws itself
+  (`Geex.Loop.Settings`).
+- Older docs name the moved functions by the loop: `Loop.cursor_xy/4`, `scroll_for/4`,
+  `line_count/1` and `max_line_width/2` are `Geex.Loop.Viewport`'s, `Loop.agent_marks/5` is
+  `Geex.Loop.TextPane`'s.
 
 ## See
 

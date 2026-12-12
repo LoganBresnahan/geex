@@ -1,6 +1,7 @@
 defmodule Geex.Loop.State do
   @moduledoc """
-  The key loop's state (`Geex.Loop`): what a key changes and a frame is drawn from.
+  The key loop's state (`Geex.Loop`): what a key changes and a frame is drawn from, and the
+  questions both ask of it.
 
   A struct, so the compiler catches a field that isn't there. It can only where it knows a value
   is this struct, and it forgets that of one returned from a private function, so every function
@@ -16,6 +17,9 @@ defmodule Geex.Loop.State do
   # (combining marks, emoji before invalid bytes, folded); a longer one in a process of its own
   # (ADR-0035).
   @search_inline 16_384
+
+  # How long the warning that a quit would cut a write short is up before a quit may.
+  @cut_after_ms 1_000
 
   # What `new/2` works out or makes; the rest start as they are written below.
   @enforce_keys [
@@ -119,7 +123,7 @@ defmodule Geex.Loop.State do
     # quit: leave once its write is done, or at `leave_by`) or `:shutdown` (the terminal
     # closing or a signal: leave once the save is done, or at `leave_by`); Esc calls off only
     # `:waiting`; `cut_after` the monotonic ms from which a quit may cut the save short
-    # (the loop's `@cut_after_ms` after the warning went up); `leave_by` the deadline (`%{token, timer}`)
+    # (`cut_after_ms/0` after the warning went up); `leave_by` the deadline (`%{token, timer}`)
     # by which the save is cut short; `cancel` once a cancel came while a write was under way.
     saving: nil,
     # A quit was just stopped by unsaved edits: the next quit leaves (2026-11-15).
@@ -166,7 +170,7 @@ defmodule Geex.Loop.State do
     # `index` arrives.
     # `files` is the same read's file list, packed for the finder (`Geex.Finder.pack/1`).
     # `top` is the first row shown and `hold` the `sel` the wheel last scrolled at
-    # (the loop's `settle_lists/3`, ADR-0039).
+    # (`Geex.Loop.Frame` settles them, ADR-0039).
     # `again` when the files changed on disk while a read ran (`Geex.Tree.Watcher`), so it
     # reads once more when that one answers.
     # `made` the directories made here (`mkdir`, the tree's `a`), shown while they exist even
@@ -250,4 +254,58 @@ defmodule Geex.Loop.State do
       }
     }
   end
+
+  @doc "The current tab's buffer, or `nil` when the current pane has no tab."
+  @spec current_buffer(t()) :: pid() | nil
+  def current_buffer(%__MODULE__{} = state) do
+    case Panes.current(state.panes) do
+      %{buffer: pid} -> pid
+      nil -> nil
+    end
+  end
+
+  @doc "Whether the current tab is a markdown preview (ADR-0043)."
+  @spec preview_current?(t()) :: boolean()
+  def preview_current?(%__MODULE__{} = state), do: Panes.preview?(Panes.current(state.panes))
+
+  @doc """
+  Which pane has focus, of those `layout` has room for: one a resize hid gives it back to the
+  editor.
+  """
+  @spec focused(t(), Geex.Layout.t()) :: :editor | :tree | :edits | :output
+  def focused(%__MODULE__{} = state, layout) do
+    case state.focus do
+      :output when layout.edits != nil and state.output != nil -> :output
+      :edits when layout.edits != nil and state.output == nil -> :edits
+      :tree when layout.tree != nil -> :tree
+      _ -> :editor
+    end
+  end
+
+  @doc "What is being searched for: the prompt's query while it is open, else the last one entered."
+  @spec active_query(t()) :: String.t() | nil
+  def active_query(%__MODULE__{search: %{prompt: %{}}, minibuffer: mb}), do: Minibuffer.value(mb)
+  def active_query(%__MODULE__{search: %{query: query}}), do: query
+
+  @doc """
+  The matches to draw on `buffer` as `view` read it (`Geex.Search`'s packed set), when a search is
+  showing them and they are this version's; else `nil` (ADR-0053).
+  """
+  @spec shown_matches(t(), pid() | nil, map()) :: binary() | nil
+  def shown_matches(
+        %__MODULE__{search: %{active: true, found: %{key: {buffer, seq, q}, packed: p}}} = state,
+        buffer,
+        %{seq: seq}
+      ) do
+    if q == active_query(state), do: p
+  end
+
+  def shown_matches(_state, _buffer, _view), do: nil
+
+  @doc """
+  How long, in milliseconds, the warning that a quit would cut a save's write short is up before a
+  quit may: the loop waits it out, and the status line says it.
+  """
+  @spec cut_after_ms() :: pos_integer()
+  def cut_after_ms, do: @cut_after_ms
 end

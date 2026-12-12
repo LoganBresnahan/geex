@@ -226,6 +226,17 @@ defmodule Geex.Loop.TabBar do
   def hit(_bar, _x), do: nil
 
   @doc """
+  What a file is called on its tab, the status line and in a notice: its name, or `[scratch]` for
+  a buffer with no file.
+
+      iex> Enum.map(["/p/lib/a.ex", nil], &Geex.Loop.TabBar.file_name/1)
+      ["a.ex", "[scratch]"]
+  """
+  @spec file_name(String.t() | nil) :: String.t()
+  def file_name(nil), do: "[scratch]"
+  def file_name(path) when is_binary(path), do: Path.basename(path)
+
+  @doc """
   A handle's glyph, by the way its edge moves: `:cols` for an edge dragged left and right (a
   side-by-side divider, the tree's edge), `:rows` for one dragged up and down (a stacked split's
   bar, the edits pane's title). The `:rows` glyph is two columns: the handle and the space after

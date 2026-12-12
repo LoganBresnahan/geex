@@ -146,7 +146,7 @@ defmodule Geex.Loop.FrameCostTest do
 
   # Measured 2026-12-11 on this file (900 KB, 23,456 lines, 176,000 spans): the loop's own work
   # about 1.2 M reductions a frame, two thirds of it bookkeeping over the file's lines, which
-  # ADR-0035 left (`Loop.max_line_width/2` alone, 0.7 M, lists and sorts every line's length).
+  # ADR-0035 left (`Viewport.max_line_width/2` alone, 0.7 M, lists and sorts every line's length).
   # Taking every span from the highlighter instead of the screen's costs about 4.8 M, and walking
   # every grapheme of the file about 13.6 M. (Measuring every line's width, about 2.4 M, is too
   # close to tell apart.) A typed character's frame waited for about 4.3 M in the highlighter and

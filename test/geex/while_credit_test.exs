@@ -10,8 +10,7 @@ defmodule Geex.WhileCreditTest do
   alias Geex.{Attest, Buffer, Edits, Reconcile, Screen}
   alias Geex.Edits.Log
   alias Geex.Ledger.{Restore, Spool}
-  alias Geex.Loop
-  alias Geex.Loop.EditsPane
+  alias Geex.Loop.{EditsPane, StatusLine, TextPane}
 
   defp hex(text), do: Restore.sha256(text)
 
@@ -234,13 +233,13 @@ defmodule Geex.WhileCreditTest do
     who = %{harness: "claude-code", session: "7ccbf3d1-aaaa", turn: "b60e1234", tool_use: "u"}
     bash = Map.merge(who, %{during: "Bash", program: "python3"})
 
-    assert Loop.author_label([{{:agent, bash}, 1}], 0) ==
+    assert StatusLine.author([{{:agent, bash}, 1}], 0) ==
              "✎ claude-code/7ccbf3d1 · turn b60e… · while python3"
 
-    assert Loop.author_label([{{:agent, Map.delete(bash, :program)}, 1}], 0) ==
+    assert StatusLine.author([{{:agent, Map.delete(bash, :program)}, 1}], 0) ==
              "✎ claude-code/7ccbf3d1 · turn b60e… · while Bash"
 
-    assert Loop.author_label([{{:agent, who}, 1}], 0) == "✎ claude-code/7ccbf3d1 · turn b60e…"
+    assert StatusLine.author([{{:agent, who}, 1}], 0) == "✎ claude-code/7ccbf3d1 · turn b60e…"
 
     name = :"edits_#{Geex.Fixtures.uniq()}"
     start_supervised!({Edits, name: name})
@@ -249,9 +248,9 @@ defmodule Geex.WhileCreditTest do
     assert entry.who == "claude-code/s1 (while Bash)"
 
     theme = Geex.Fixtures.birds()
-    {screen, _cursor, _h} = Loop.frame("a\nb\nc", [], theme, {0, 0}, 30, 3, 0)
+    {screen, _cursor, _h} = TextPane.paint("a\nb\nc", [], theme, {0, 0}, 30, 3, 0)
     blame = [{{:agent, bash}, 1}, {{:agent, who}, 2}, nil]
-    marked = Loop.agent_marks(screen, blame, 0, 3, theme)
+    marked = TextPane.agent_marks(screen, blame, 0, 3, theme)
     assert Screen.get_cell(marked, 0, 0).char == "╎"
     assert Screen.get_cell(marked, 0, 1).char == "▌"
     # The session's colour either way: the same session, a weaker claim.

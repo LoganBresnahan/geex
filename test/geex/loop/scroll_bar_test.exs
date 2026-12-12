@@ -27,6 +27,22 @@ defmodule Geex.Loop.ScrollBarTest do
     %{dir: dir}
   end
 
+  describe "thumb/3 — its length and place, on either axis" do
+    test "thumb length is proportional to the visible fraction" do
+      # 10 of 20 cells visible → a half-length thumb at the start.
+      assert {0, 5} = ScrollBar.thumb(10, 20, 0)
+    end
+
+    test "the thumb travels from start to end with the scroll" do
+      assert {0, 5} = ScrollBar.thumb(10, 20, 0)
+      assert {5, 5} = ScrollBar.thumb(10, 20, 10)
+    end
+
+    test "a tiny viewport over a huge content still shows a one-cell thumb" do
+      assert {0, 1} = ScrollBar.thumb(10, 1000, 0)
+    end
+  end
+
   defp send_io(state, event) do
     {:noreply, state} = Loop.handle_info({:geex_io, event}, state)
     state

@@ -7,6 +7,21 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
+## BUG-43 — A line typed past the right edge of the minibuffer is out of sight
+
+- **Status:** open. Found 2026-12-11 by the first property over a whole frame (roadmap item 26.4):
+  the cursor was off the screen. Pre-existing since the minibuffer was built.
+- **Symptom (seen live, 60 columns):** type a command longer than the row in `Alt+M`, or open a
+  prompt whose question and pre-filled path don't fit together, and what you type past the edge
+  doesn't show. The cursor stays in the last column, wherever you are in the line.
+- **Cause (verified):** `Geex.Loop.StatusLine` draws the prompt and the input from column 0 and
+  lets the screen clip them, and places the cursor at its column in the whole line. Nothing scrolls
+  the row, as `TextPane.paint/12` does a line of text.
+- **Recommended fix:** scroll the row sideways when the cursor doesn't fit, the text and the cursor
+  alike.
+
+---
+
 ## BUG-42 — A file name in wide characters draws over the editor's text  ✅ FIXED (2026-12-11)
 
 - **Status:** fixed 2026-12-11, the day it was found (verification in testing.md). Found reading

@@ -8,9 +8,10 @@ defmodule Geex.InvalidBytesTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
-  alias Geex.{Gen, Loop, Text, Width}
+  alias Geex.{Gen, Text, Width}
   alias Geex.Buffer.Doc
   alias Geex.Highlight.Paint
+  alias Geex.Loop.Viewport
 
   doctest Geex.Text
 
@@ -52,7 +53,7 @@ defmodule Geex.InvalidBytesTest do
         assert String.valid?(Geex.Screen.get_cell(screen, x, y).char)
       end
 
-      assert is_integer(Loop.max_line_width(text, tab))
+      assert is_integer(Viewport.max_line_width(text, tab))
 
       for {line, row} <- Enum.with_index(lines) do
         n = length(graphemes_of(line))
@@ -60,7 +61,7 @@ defmodule Geex.InvalidBytesTest do
         assert Enum.join(graphemes_of(line)) == line
 
         for col <- 0..(n + 1) do
-          assert {x, ^row} = Loop.cursor_xy(text, {row, col}, 0, tab)
+          assert {x, ^row} = Viewport.cursor_xy(text, {row, col}, 0, tab)
           assert x >= 0
         end
 
@@ -152,8 +153,8 @@ defmodule Geex.InvalidBytesTest do
     test "a Latin-1 line draws its byte as one �; the cursor counts it as one column" do
       text = "caf" <> <<0xE9>> <> "!"
       assert row0(text) == "caf�!"
-      assert Loop.cursor_xy(text, {0, 3}, 0) == {3, 0}
-      assert Loop.cursor_xy(text, {0, 4}, 0) == {4, 0}
+      assert Viewport.cursor_xy(text, {0, 3}, 0) == {3, 0}
+      assert Viewport.cursor_xy(text, {0, 4}, 0) == {4, 0}
       assert Text.length(text) == 5
     end
 
@@ -161,16 +162,16 @@ defmodule Geex.InvalidBytesTest do
       text = "👍" <> <<0xFF, 0xFE>> <> "a"
       assert Text.graphemes(text) == ["👍", <<0xFF>>, <<0xFE>>, "a"]
       assert row0(text) == "👍" <> "" <> "��a"
-      assert Loop.cursor_xy(text, {0, 1}, 0) == {2, 0}
-      assert Loop.cursor_xy(text, {0, 3}, 0) == {4, 0}
+      assert Viewport.cursor_xy(text, {0, 1}, 0) == {2, 0}
+      assert Viewport.cursor_xy(text, {0, 3}, 0) == {4, 0}
       assert Width.line(text, 4) == 5
     end
 
     test "a line starting with an invalid byte" do
       text = <<0xFF>> <> "abc"
       assert row0(text) == "�abc"
-      assert Loop.cursor_xy(text, {0, 0}, 0) == {0, 0}
-      assert Loop.cursor_xy(text, {0, 1}, 0) == {1, 0}
+      assert Viewport.cursor_xy(text, {0, 0}, 0) == {0, 0}
+      assert Viewport.cursor_xy(text, {0, 1}, 0) == {1, 0}
       assert Width.col_at_display(text, 1, 4) == 1
       assert Width.col_at_display(text, 2, 4) == 2
     end
@@ -221,8 +222,8 @@ defmodule Geex.InvalidBytesTest do
       # The cursor's column a million characters in walks the non-ASCII line, as on main (~80 ms
       # here, ~300 ms on CI's runner), so the bound is against the same line without the pair:
       # the fallback adds nothing to it (it cost the rest of the line per grapheme before).
-      clean = ms(fn -> Loop.cursor_xy(fr, {0, 1_000_000}, 0, 4) end)
-      assert ms(fn -> Loop.cursor_xy(long, {0, 1_000_000}, 0, 4) end) < 2 * clean + 50
+      clean = ms(fn -> Viewport.cursor_xy(fr, {0, 1_000_000}, 0, 4) end)
+      assert ms(fn -> Viewport.cursor_xy(long, {0, 1_000_000}, 0, 4) end) < 2 * clean + 50
       # The insert in reductions, not wall-clock time (ADR-0057): BUG-31's twin, 20 ms on the
       # clock before. About 800–3,100 reductions (OTP 28); a fallback that segments the whole
       # line costs about 22 million, and one walk of the line about 4.8 million.

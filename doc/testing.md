@@ -8663,3 +8663,34 @@ real run (the next push).
 **Not checked:**
 - a terminal that draws a character at another width than geex measures (an emoji newer than the
   terminal's tables): its row can still be a column off there.
+
+### 2026-12-11 — A frame is drawn from values (roadmap item 26.4, ADR-0014's second amendment)
+
+- **What moved:** the drawing, out of `loop.ex` (8,071 lines, now 6,590) into pure modules:
+  `Geex.Loop.Frame`, `TextPane`, `PreviewPane`, `StatusLine`, `Popup` and `Viewport`. The loop reads
+  what a frame shows (`Geex.Loop.Reads`) and hands it over.
+- **The same frames, every one the suite draws:** a copy of the code before and one of the code
+  after, each made to record its frames, ran the suite with the same seed. 126 tests draw 1,514
+  frames; all are the same in text, colour and cursor, apart from what is random in both (a
+  session's id and the colour it gives, the minute, a file name made from a counter).
+- **Live, old against new:** the scripted session's 56 screens (two entries above), the same.
+- **With nothing running:** `frame_test.exs` draws frames from a state and reads made by hand, and
+  two properties hold over any of them (10,000 runs each): drawing what was just drawn changes
+  nothing, and the cursor is on the frame or hidden with no wide glyph cut in half. The second
+  found BUG-43 (a long minibuffer input runs off the row, open), and one place BUG-42's fix had
+  missed: a popup row drew its description twice, cut differently when it starts with a character
+  that joins the one before it. Each part is drawn once now.
+- **Calls to other processes for one frame**, counted with a trace: 13 where it was 21 (one pane,
+  five tabs), 15 where it was 26 (two panes). The loop's own work is the same.
+- **The purity test follows functions for the drawing** and whole modules for the core. Planted in
+  a scratch copy, it names a Session read in `Frame`, a clock read in the status line and a file
+  read in the preview, each with the way there.
+- **Mutations:** 22 more planted in the drawing and the reads. Five passed the suite at first, all
+  gaps from before the move, and each has a test now: a wheel's scroll kept for one frame only, the
+  time a command has run, the two ends of the "behind disk" mark a click takes, and a preview
+  scrolled past its last row.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 1997
+  tests + 81 properties + 240 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+
+**Not checked:**
+- the settings view, which still draws itself from the loop's reads.

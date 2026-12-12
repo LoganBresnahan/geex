@@ -4,8 +4,9 @@ defmodule Geex.WidthTest do
 
   doctest Geex.Width
 
-  alias Geex.{Gen, Loop, Screen, Width}
+  alias Geex.{Gen, Screen, Width}
   alias Geex.Highlight.Paint
+  alias Geex.Loop.Viewport
 
   describe "cells/1 — column width of a grapheme" do
     test "ASCII printable is one column" do
@@ -121,7 +122,7 @@ defmodule Geex.WidthTest do
     end
   end
 
-  # The draw walk (`Loop.cursor_xy/4`, where a grapheme's cursor is painted) and the address walk
+  # The draw walk (`Viewport.cursor_xy/4`, where a grapheme's cursor is painted) and the address walk
   # (`col_at_display/3`, which grapheme a display column names) are two implementations of one
   # mapping; they must agree, or a click or a grid line would address a grapheme other than the
   # one drawn there.
@@ -131,11 +132,11 @@ defmodule Geex.WidthTest do
       columns = model_columns(graphemes, tab)
 
       for {_g, col} <- Enum.with_index(graphemes), (col + 1) in columns do
-        {x, 0} = Loop.cursor_xy(line, {0, col}, 0, tab)
+        {x, 0} = Viewport.cursor_xy(line, {0, col}, 0, tab)
         assert Width.col_at_display(line, x + 1, tab) == col + 1
       end
 
-      {end_x, 0} = Loop.cursor_xy(line, {0, length(graphemes)}, 0, tab)
+      {end_x, 0} = Viewport.cursor_xy(line, {0, length(graphemes)}, 0, tab)
       assert end_x == length(columns)
       assert Width.col_at_display(line, end_x + 1, tab) == length(graphemes) + 1
     end

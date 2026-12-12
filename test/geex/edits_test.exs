@@ -84,54 +84,45 @@ defmodule Geex.EditsTest do
       ]
 
       assert [
-               %{kind: :behind, path: "/r/held.ex", who: "disk is newer"},
-               %{kind: :edit, path: "/r/x.ex", who: "outside", time: "09:05"}
+               %{kind: :behind, path: "/r/held.ex", name: "held.ex", who: "disk is newer"},
+               %{kind: :edit, path: "/r/x.ex", name: "x.ex", who: "outside", time: "09:05"}
              ] = EditsPane.entries(buffers, rows, "/r")
 
-      # no root: everything
-      assert length(EditsPane.entries(buffers, rows, nil)) == 3
+      # no root: everything, each by its whole path
+      names = buffers |> EditsPane.entries(rows, nil) |> Enum.map(& &1.name)
+      assert names == ["/r/held.ex", "/r/x.ex", "/other/y.ex"]
     end
 
     test "rows scroll to keep the selection visible, and long names are cut" do
-      entries =
-        for i <- 1..6,
-            do: %{kind: :edit, path: "/r/file#{i}.ex", who: "you", time: "10:0#{i}", row: nil}
-
-      lines = EditsPane.lines(entries, "/r", 40, 3, 5, true)
+      lines = EditsPane.lines(Enum.map(1..6, &entry("file#{&1}.ex")), 40, 3, 5, true)
 
       assert Enum.map(lines, fn {_t, e, sel} -> {e.path, sel} end) ==
                [{"/r/file4.ex", false}, {"/r/file5.ex", false}, {"/r/file6.ex", true}]
 
       assert {"▸ file6.ex" <> _, _, true} = List.last(lines)
 
-      long = %{
-        kind: :edit,
-        path: "/r/" <> String.duplicate("a", 50),
-        who: "you",
-        time: "10:00",
-        row: nil
-      }
-
-      [{text, _, _}] = EditsPane.lines([long], "/r", 30, 1, 0, false)
+      [{text, _, _}] = EditsPane.lines([entry(String.duplicate("a", 50))], 30, 1, 0, false)
       assert String.length(text) <= 30
       assert text =~ "…"
     end
 
     # BUG-42: laid out by the columns drawn, so a wide character in a name moves nothing after it.
     test "the columns line up whatever the names are written in, cut or not" do
-      entry = &%{kind: :edit, path: "/r/" <> &1, who: "you", time: "10:00", row: nil}
-      entries = Enum.map(["a.ex", "文档.txt", String.duplicate("字", 30), "é.ex"], entry)
+      entries = Enum.map(["a.ex", "文档.txt", String.duplicate("字", 30), "é.ex"], &entry/1)
 
       for w <- [40, 41] do
-        {who, 3} = EditsPane.who_at(entries, "/r", w)
+        {who, 3} = EditsPane.who_at(entries, w)
 
-        for {text, _entry, _selected?} <- EditsPane.lines(entries, "/r", w, 9, 0, true) do
+        for {text, _entry, _selected?} <- EditsPane.lines(entries, w, 9, 0, true) do
           assert Geex.Width.string(text) == w - 1
           [name, _time] = String.split(text, "you")
           assert Geex.Width.string(name) == who
         end
       end
     end
+
+    defp entry(name),
+      do: %{kind: :edit, path: "/r/" <> name, name: name, who: "you", time: "10:00", row: nil}
   end
 
   describe "kept across restarts (ADR-0034 §6, amended 2026-10-18)" do

@@ -277,6 +277,22 @@ defmodule Geex.Loop.Bindings do
   defp kind(_key), do: 3
 
   @doc """
+  The key to name for `command` in a hint: the first of its keys (`keys/2`), or the command's own
+  name when no key runs it.
+
+      iex> bindings = Geex.Loop.Bindings.defaults()
+      iex> {Geex.Loop.Bindings.key_name(bindings, :quit), Geex.Loop.Bindings.key_name(%{}, :quit)}
+      {"Ctrl-X", "`quit`"}
+  """
+  @spec key_name(t(), command()) :: String.t()
+  def key_name(bindings, command) do
+    case keys(bindings, command) do
+      [key | _] -> label(key)
+      [] -> "`#{command}`"
+    end
+  end
+
+  @doc """
   How `chord` is written for a person: `Alt+I`, `Alt+;`, `Alt+Shift+Z`, `Ctrl-O`, `Alt+↑`, `Home`.
 
       iex> Enum.map([{:alt, ?i}, {:alt, ?;}, {:alt, ?Z}, {:alt, ?1}, {:alt, :left}, {:ctrl, ?o}, {:key, :page_up}],

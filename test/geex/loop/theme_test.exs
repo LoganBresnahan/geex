@@ -5,6 +5,7 @@ defmodule Geex.Loop.ThemeTest do
   use ExUnit.Case, async: false
 
   alias Geex.{Loop, Screen, Session, Theme}
+  alias Geex.Loop.Viewport
 
   setup do
     dir = Path.join(System.tmp_dir!(), "geex_theme_#{Geex.Fixtures.uniq()}")
@@ -102,7 +103,7 @@ defmodule Geex.Loop.ThemeTest do
     # Back to the editor, select all: the text is reversed.
     state = send_io(state, {:key, :esc}) |> send_io({:alt, ?a})
     {_state, screen} = frame(state)
-    gutter = Loop.gutter_width("a.txt\n")
+    gutter = Viewport.gutter_width("a.txt\n")
     assert :reverse in Screen.get_cell(screen, 30 + gutter, 1).attrs
   end
 
