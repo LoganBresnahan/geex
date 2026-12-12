@@ -177,9 +177,9 @@ else
 fi
 
 # The file watchers die with the VM, however it dies. On Linux geex runs each inotifywait under a
-# shell of its own (Geex.Watch, BUG-34), where a second process reads the port's stdin and KILLs
-# the watch's process group when the VM's end closes. This guards against a change to that shell
-# that drops the kill (and is why geex ships no bosun: ADR-0041 §6's amendments).
+# shell of its own (Geex.Watch, BUG-34), where a process reads the port's stdin and KILLs the
+# watch's process group when the VM's end closes. This guards against a change to that shell that
+# drops the kill (and is why geex ships no bosun: ADR-0041 §6's amendments).
 if [ "$(uname -s)" = Linux ] && command -v tmux >/dev/null 2>&1 &&
   command -v inotifywait >/dev/null 2>&1; then
   # A repository, so the tree's watcher runs too, beside the open file's and the installed one's.

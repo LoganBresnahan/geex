@@ -12,7 +12,8 @@
   Rewritten the same day after the maintainer's redirect: the first draft's follow pane is dropped.
   **Amended** 2026-10-18 again: the edits list is kept across restarts (`edits.jsonl`).
   **Amended** 2026-10-19: the tree's file operations (empty directories made here show; what an
-  operation made is highlighted; edits rows keep a renamed file's old path).
+  operation made is highlighted; edits rows keep a renamed file's old path). **Amended**
+  2026-12-11, three times: the file watches (BUG-30; BUG-34, and what it left).
 - **Date:** 2026-10-15
 - **Relates to:** [ADR-0028](0028-editor-shell-and-minibuffer.md) (the shell; it deferred tabs and
   the file tree "behind the pane system"), [ADR-0014](0014-editor-state-and-dispatch-ownership.md)
@@ -620,3 +621,19 @@ the worker, no `:stop` reached the watcher, and the watch stayed dead with nothi
 - **Costs:** geex keeps 13 lines of shell and a small process that the library used to provide. A
   change to the library's inotify backend no longer reaches Linux, though changes to the argument
   and parsing functions geex calls still do.
+
+## Amendment — 2026-12-11, later: whichever of a watch's processes is killed, none is left (what BUG-34 left)
+
+One process read the shell's stdin, to end the watch when the VM's end closed. KILLed alone, it
+left the shell and `inotifywait` running for good, since nothing read the stdin any more: the hole
+[ADR-0041](0041-release-without-burrito.md) §6 names, which BUG-34's fix had moved there.
+
+- **Two guards.** The first reads the stdin, as before. The second reads a pipe from the first and
+  KILLs the group when the first ends, however it ended. So a watch whose shell, `inotifywait` or
+  either guard is KILLed leaves nothing after it; only both guards KILLed together would. Killing
+  the first ends the watch there and then, and its owner is told, where the watch had gone on with
+  nothing left to end it.
+- **`FILESYSTEM_FSINOTIFY_EXECUTABLE_FILE` names the `inotifywait` to run**, as it does for the
+  library, which the last amendment had dropped. It is a program's path, not a piece of shell. When
+  there is no such program no watch starts, and the log names what it looked for.
+- **Cost:** one more process for each watch, a shell that takes 110 KB, 44 of them its own.

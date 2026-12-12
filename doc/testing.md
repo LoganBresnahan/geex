@@ -8738,3 +8738,28 @@ real run (the next push).
 **Not checked:**
 - a Chinese file typed into, live: a typed character there still measures the whole text, which
   item 26.7 changes.
+
+### 2026-12-11 — What BUG-34 left: a watch's second guard, the named `inotifywait`, a test's sleep (roadmap item 26.6)
+
+- **Tests first:** seven of `watch_test.exs`'s eleven failed on the old code: two on the named
+  program, four that count a watch's processes, and one that KILLs each of them in turn, ends the
+  watch, and finds nothing left. They found a fault in the first draft: `{ …; } >/dev/null` keeps a saved copy of the port's output, so the VM
+  never saw a watch end on its own. `exec >/dev/null` in the guard drops it.
+- **Three shells:** the tests pass with dash (this machine's `sh`), bash and busybox as `sh`, twice
+  each.
+- **Live**, in a scratch repository under tmux (three watches: the file's, the tree's, the installed
+  packages'), with `FILESYSTEM_FSINOTIFY_EXECUTABLE_FILE` naming a wrapper: the wrapper ran three
+  times and an outside write showed as "behind disk". Then one process of each watch KILLed:
+  `inotifywait` or the first guard ends the watch, nothing of it is left, and the log says so; the
+  second guard leaves the other three running. A KILLed VM left nothing in each case.
+- **`install_test.exs`** installs until the watcher notices one, where it slept 300 ms first. A deaf
+  watcher, one that tells nobody and one watching another folder each fail it.
+- **Mutations**, in a scratch copy: eight in `watch.ex` and three in the installed packages'
+  watcher, all caught.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2010
+  tests + 82 properties + 241 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+
+**Not checked:**
+- both guards KILLed at once, which still leaves the shell and `inotifywait`;
+- the release's smoke check, which counts `inotifywait`s by name and wasn't changed but for its
+  comment: CI runs it on a release.

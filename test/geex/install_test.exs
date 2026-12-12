@@ -271,15 +271,24 @@ defmodule Geex.InstallTest do
 
     @tag :inotify
     test "with inotify, for real", ctx do
-      if System.find_executable("inotifywait") do
-        start_supervised!(
-          {Geex.Installed.Watcher, name: :installed_watcher_real, notify: self(), delay_ms: 20}
-        )
+      start_supervised!(
+        {Geex.Installed.Watcher, name: :installed_watcher_real, notify: self(), delay_ms: 20}
+      )
 
-        Process.sleep(300)
-        {:ok, _} = Install.install_path(write_zip(ctx, "json.zip", json_files()))
-        assert_receive {:geex_installed, :grammar, "json"}, 2_000
+      # `inotifywait` sets its watch some time after it starts: install, each one different from
+      # the last, until one is noticed.
+      noticed? = fn i ->
+        files = json_files(%{"LICENSE" => "MIT, #{i}\n"})
+        {:ok, _} = Install.install_path(write_zip(ctx, "json.zip", files))
+
+        receive do
+          {:geex_installed, :grammar, "json"} -> true
+        after
+          100 -> false
+        end
       end
+
+      assert Enum.any?(1..50, noticed?)
     end
 
     # A stand-in worker that answers FileSystem.subscribe/1, and tells `test` it started.

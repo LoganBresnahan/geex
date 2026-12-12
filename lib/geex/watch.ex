@@ -15,21 +15,24 @@ defmodule Geex.Watch do
   nothing to say so.
 
   This shell waits for `inotifywait` and ends with it. The port's exit then tells the owner
-  `:stop`, and the watch process ends. A second process reads the shell's stdin, and when the VM
-  closes it (the watch was stopped, or the VM died, however it died), it KILLs the shell's process
-  group. The group holds only this watch, because the VM starts each port program in a session of
-  its own (`Geex.Shell`). It kills the group, not `inotifywait`'s pid: once the shell has reaped
+  `:stop`, and the watch process ends. Two more processes guard it. The first reads the shell's
+  stdin, and when the VM closes it (the watch was stopped, or the VM died, however it died), it
+  KILLs the shell's process group. The second reads a pipe from the first, and does the same when
+  the first ends, however it ended. So whichever one process of a watch is KILLed, none of the
+  others outlives the watch (ADR-0034's 2026-12-11 amendment on BUG-34's leftovers).
+
+  The group holds only this watch, because the VM starts each port program in a session of its own
+  (`Geex.Shell`). The guards kill the group, not `inotifywait`'s pid: once the shell has reaped
   `inotifywait`, that pid can be given to another process, but a group lasts while any of its
-  processes is there. So a shell KILLed alone no longer leaves `inotifywait` running after the VM
-  (ADR-0041 §6): the reader still ends it. A reader KILLed alone does leave it, since nothing then
-  reads the stdin.
+  processes is there.
 
   The owner is the caller, and it is told everything from the start. A subscription made after the
   start (`FileSystem.subscribe/1`) could miss the `:stop` of a watch that ended at once.
 
   The shell's stderr, `inotifywait`'s complaints included, goes to the `:watch_log` file when that
   is set. The terminal UI sets it to the log (BUG-30), so nothing is written under the renderer.
-  Without `inotifywait` (inotify-tools) no watch starts: `:ignore`, with a warning.
+  Without `inotifywait` (inotify-tools) no watch starts: `:ignore`, with a warning. It is the one on
+  the PATH, or the one `FILESYSTEM_FSINOTIFY_EXECUTABLE_FILE` names, the library's own variable.
 
   **Elsewhere** (macOS) the watch is the library's own worker, subscribed for the caller.
   """
@@ -44,31 +47,32 @@ defmodule Geex.Watch do
   #
   # - The log is tried with `true` before `exec` takes it. A redirection that fails on `exec` (a
   #   special builtin) ends the shell, and so the watch; one on `true` doesn't.
-  # - `exec 3<&0` keeps the port's stdin for the reader: a command run in the background gets
+  # - `exec 3<&0` keeps the port's stdin for the first guard: a command run in the background gets
   #   /dev/null as its stdin.
-  # - The reader's stdout is /dev/null, so it never holds the port's output open after the shell
-  #   and `inotifywait` are gone.
-  # - When `inotifywait` ends, the shell KILLs the reader by its pid, which is safe: the reader is
-  #   the shell's own child and isn't reaped yet. Then it exits with `inotifywait`'s status.
+  # - Neither guard has the port's output, so neither holds it open after the shell and
+  #   `inotifywait` are gone: the first one's is the pipe to the second, the second's is /dev/null.
+  #   That takes an `exec`: a redirection on the braces keeps the old output, to put back after.
+  # - The shell ends with `inotifywait`'s status. The guards are left to the port's end: it closes
+  #   with the watch, and the first one to notice takes the other with it.
   @script ~S"""
   log=$1
   shift
   if [ -n "$log" ] && { true >>"$log"; } 2>/dev/null; then exec 2>>"$log"; fi
+  end_all() { kill -s KILL -- "-$$" 2>/dev/null; }
   exec 3<&0
   "$@" 3<&- &
   p=$!
-  { read -r a <&3; kill -s KILL -- "-$$" 2>/dev/null; } >/dev/null &
-  r=$!
+  { read -r a <&3; end_all; } | { exec >/dev/null; read -r a; end_all; } &
   wait "$p"
-  s=$?
-  kill -s KILL "$r" 2>/dev/null
-  exit "$s"
   """
+
+  # Names the `inotifywait` to run, as it does for the `file_system` library.
+  @named "FILESYSTEM_FSINOTIFY_EXECUTABLE_FILE"
 
   @doc """
   Watches `dirs` for the caller (see the moduledoc). Options, on Linux only: `:inotifywait`, the
-  program (default: the one on the PATH; `nil` means there is none), and `:log`, where the shell's
-  stderr goes (default: the `:watch_log` setting; `nil` means the VM's own stderr).
+  program's name or path (default: see the moduledoc), and `:log`, where the shell's stderr goes
+  (default: the `:watch_log` setting; `nil` means the VM's own stderr).
   """
   @spec start_link([Path.t()], keyword()) :: GenServer.on_start()
   def start_link(dirs, opts \\ []) do
@@ -86,12 +90,10 @@ defmodule Geex.Watch do
 
   @impl true
   def init({dirs, owner, opts}) do
-    program =
-      Keyword.get_lazy(opts, :inotifywait, fn -> System.find_executable("inotifywait") end)
-
+    name = Keyword.get_lazy(opts, :inotifywait, &inotifywait/0)
     log = Keyword.get_lazy(opts, :log, fn -> Application.get_env(:geex, :watch_log) end)
 
-    if program do
+    if program = System.find_executable(name) do
       # The port's exit arrives as a message. The owner is the parent: its exit stops the watch.
       Process.flag(:trap_exit, true)
       {:ok, args} = FSInotify.parse_options(dirs: dirs, recursive: false)
@@ -101,11 +103,17 @@ defmodule Geex.Watch do
       {:ok, %{port: port, owner: owner, dirs: dirs}}
     else
       Logger.warning(
-        "geex watch: no inotifywait on the PATH (inotify-tools): changes made outside geex " <>
-          "aren't seen"
+        "geex watch: no #{name} to run (inotify-tools): changes made outside geex aren't seen"
       )
 
       :ignore
+    end
+  end
+
+  defp inotifywait do
+    case System.get_env(@named, "") do
+      "" -> "inotifywait"
+      path -> path
     end
   end
 

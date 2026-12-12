@@ -284,6 +284,11 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
   ends at once can't slip past a later subscription. Also found: the library's worker outlives its
   backend, so each `:stop` would have left an idle process behind; a `Geex.Watch` ends with its
   `inotifywait`.
+- **What that left, fixed later the same day** (ADR-0034's last amendment): the reader KILLed alone
+  left the shell and `inotifywait` behind, so a second process now guards the first;
+  `FILESYSTEM_FSINOTIFY_EXECUTABLE_FILE` names the `inotifywait` again, as it does for the library;
+  and the installed packages' test waits for its watch by installing until one is noticed, not for
+  300 ms.
 
 ---
 

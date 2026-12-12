@@ -354,7 +354,8 @@ a second process reads the shell's stdin and KILLs the shell's process group whe
 closes. A shell SIGKILLed alone no longer leaves `inotifywait` behind, because the group outlasts
 the shell and the reader still ends it (checked: the watch went on reporting, and the port's close
 ended the rest). The reader SIGKILLed alone does leave the shell and `inotifywait` running after the
-VM, which is the same hole moved to another process. bosun stays out. `rel/smoke.sh`'s check now
+VM, which is the same hole moved to another process. (Closed later that day: a second process
+guards the first; ADR-0034's last amendment.) bosun stays out. `rel/smoke.sh`'s check now
 guards geex's own shell, and `test/geex/watch_test.exs` checks it on every CI run.
 
 ## See
