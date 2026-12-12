@@ -75,6 +75,41 @@ defmodule Geex.Width do
   end
 
   @doc """
+  The longest start of `text` that draws in `cols` columns. A wide glyph with room for only half
+  of it is left out.
+
+      iex> {Geex.Width.clip("a字b", 2), Geex.Width.clip("a字b", 3), Geex.Width.clip("ab", 5)}
+      {"a", "a字", "ab"}
+  """
+  @spec clip(String.t(), integer()) :: String.t()
+  def clip(text, cols) when is_binary(text), do: binary_part(text, 0, clip_at(text, cols, 0))
+
+  defp clip_at(text, cols, at) do
+    with {grapheme, rest} <- Geex.Text.next_grapheme(text),
+         left when left >= 0 <- cols - cells(grapheme) do
+      clip_at(rest, left, at + byte_size(grapheme))
+    else
+      _ -> at
+    end
+  end
+
+  @doc """
+  `text`, with spaces after it to at least `cols` columns.
+
+      iex> {Geex.Width.pad("字", 4), Geex.Width.pad("abc", 2)}
+      {"字  ", "abc"}
+  """
+  @spec pad(String.t(), integer()) :: String.t()
+  def pad(text, cols) when is_binary(text) do
+    case cols - string(text) do
+      # Twice for a text ending in a character that joins the next one (the Arabic number sign):
+      # it takes the first space into itself.
+      short when short > 0 -> pad(text <> String.duplicate(" ", short), cols)
+      _ -> text
+    end
+  end
+
+  @doc """
   The columns `grapheme` takes when it starts at display column `at` (0-based): a tab runs to
   the next stop of every `tab` columns; anything else is `cells/1`.
 

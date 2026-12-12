@@ -8,6 +8,10 @@ decision record (`doc/adr/`) or the bug (`doc/bugs.md`) behind it. Install or up
 
 ### Fixed
 
+- **A file name in Chinese, Japanese or Korean, or with emoji, stays in its pane.** A long one
+  ran out of the file tree and over the start of the editor's lines beside it, and in the finder
+  and the edits pane it pushed what follows it out of line. Names are now cut and lined up by the
+  columns they take on screen (BUG-42).
 - **Typing in a big highlighted file costs what the screen shows.** Each typed character used to
   move every coloured span in the file and sort them all again before its frame could draw: on a
   900 KB file a typed character's frame took twice a repaint's time. Now only the spans on screen

@@ -511,7 +511,7 @@ defmodule Geex.Loop.Settings do
         do: " Search: " <> view.query <> "▏",
         else: String.duplicate("─", w)
 
-    screen = Screen.draw_text(screen, 0, 1, clip(rule, w), dim)
+    screen = Screen.draw_text(screen, 0, 1, Width.clip(rule, w), dim)
     widths = column_widths(rows, w)
 
     # The highlight stays on screen, even after the terminal shrank.
@@ -532,7 +532,7 @@ defmodule Geex.Loop.Settings do
           row.cells
           |> fit_left(row[:left_cut], widths, w - 1)
           |> Enum.zip(widths)
-          |> Enum.map_join("  ", fn {cell, width} -> pad(cell, width) end)
+          |> Enum.map_join("  ", fn {cell, width} -> Width.pad(cell, width) end)
           |> String.trim_trailing(" ")
 
         acc
@@ -598,8 +598,6 @@ defmodule Geex.Loop.Settings do
     |> Enum.zip_with(&Enum.max/1)
   end
 
-  defp pad(text, width), do: text <> String.duplicate(" ", max(width - Width.string(text), 0))
-
   # A cell that must keep its end (a path's file name): cut from the left, with "…", to what the
   # line leaves it.
   defp fit_left(cells, nil, _widths, _w), do: cells
@@ -625,27 +623,13 @@ defmodule Geex.Loop.Settings do
     |> elem(0)
   end
 
-  defp clip(text, w) do
-    if Width.string(text) <= w, do: text, else: take(text, w)
-  end
-
   # Cut to `w` columns with "…" at the end, so a cut text doesn't read as all there is (BUG-29:
   # descriptions stopped mid-word at the screen's edge).
   defp cut(text, w) do
     cond do
       Width.string(text) <= w -> text
       w < 1 -> ""
-      true -> take(text, w - 1) <> "…"
+      true -> Width.clip(text, w - 1) <> "…"
     end
-  end
-
-  defp take(text, w) do
-    text
-    |> String.graphemes()
-    |> Enum.reduce_while({"", 0}, fn g, {acc, n} ->
-      gw = Width.string(g)
-      if n + gw > w, do: {:halt, {acc, n}}, else: {:cont, {acc <> g, n + gw}}
-    end)
-    |> elem(0)
   end
 end

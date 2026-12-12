@@ -141,6 +141,33 @@ defmodule Geex.WidthTest do
     end
   end
 
+  # What chrome is laid out with (BUG-42): `clip/2` keeps as much of a text as its columns hold, and
+  # no grapheme is cut.
+  property "clip/2 is the longest start of a text that draws in so many columns" do
+    check all(text <- Gen.fragment(max_length: 20), cols <- integer(-2..24)) do
+      clip = Width.clip(text, cols)
+      kept = Geex.Text.graphemes(clip)
+      {start, rest} = Enum.split(Geex.Text.graphemes(text), length(kept))
+
+      assert start == kept
+      assert Width.string(clip) <= max(cols, 0)
+      if rest != [], do: assert(Width.string(clip) + Width.cells(hd(rest)) > cols)
+    end
+  end
+
+  property "pad/2 draws in the columns asked for, or in the text's own when it is wider" do
+    check all(text <- Gen.fragment(max_length: 20), cols <- integer(-2..24)) do
+      padded = Width.pad(text, cols)
+      assert String.starts_with?(padded, text)
+      assert Width.string(padded) == max(cols, Width.string(text))
+    end
+  end
+
+  # The property's first counterexample: the Arabic number sign joins the space after it.
+  test "pad/2 after a character that joins the next one" do
+    assert Width.string(Width.pad("\u{0600}", 2)) == 2
+  end
+
   # The third walk: the painter (`Highlight.Paint.to_screen/10`, through `Screen.put_grapheme/4`)
   # puts each grapheme in the column `col_at_display/3` says it occupies: a wide glyph's lead in
   # its first column and a continuation ("") in its second, nothing for a zero-width one, blanks

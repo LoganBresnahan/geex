@@ -2978,7 +2978,7 @@ defmodule Geex.Loop do
       |> Screen.draw_text(
         0,
         1,
-        palette_clip(" " <> preview_header(state, tab.buffer), rect.w),
+        Width.clip(" " <> preview_header(state, tab.buffer), rect.w),
         %Cell{
           fg: pal.line_number,
           bg: pal.bg
@@ -3148,7 +3148,7 @@ defmodule Geex.Loop do
     |> Screen.draw_text(
       rect.x + 1,
       rect.y + 2,
-      palette_clip("no file (Alt+F opens one)", rect.w - 1),
+      Width.clip("no file (Alt+F opens one)", rect.w - 1),
       %Cell{
         fg: pal.line_number,
         bg: pal.bg
@@ -3181,7 +3181,7 @@ defmodule Geex.Loop do
             true -> %Cell{fg: pal.line_number, bg: pal.bg}
           end
 
-        Screen.draw_text(acc, rect.x + x, rect.y, palette_clip(label, bar.w - x), style)
+        Screen.draw_text(acc, rect.x + x, rect.y, Width.clip(label, bar.w - x), style)
       end)
 
     # The marks counting the tabs out of view (roadmap item 18.5).
@@ -3409,7 +3409,7 @@ defmodule Geex.Loop do
     screen =
       screen
       |> Screen.fill_rect(x, y, w, h, %Cell{char: " ", fg: pal.fg, bg: pal.bg})
-      |> Screen.draw_text(x, y, palette_clip(head <> rule <> hint, w), %Cell{
+      |> Screen.draw_text(x, y, Width.clip(head <> rule <> hint, w), %Cell{
         fg: pal.line_number,
         bg: pal.bg
       })
@@ -3428,7 +3428,7 @@ defmodule Geex.Loop do
 
       acc
       |> Screen.fill_rect(x, row, w, 1, %Cell{char: " ", fg: fg, bg: bg, attrs: attrs})
-      |> Screen.draw_text(x, row, palette_clip(text, w), %Cell{fg: fg, bg: bg, attrs: attrs})
+      |> Screen.draw_text(x, row, Width.clip(text, w), %Cell{fg: fg, bg: bg, attrs: attrs})
       |> draw_output_link({x, row, w}, out, top + i, text, %Cell{bg: bg, attrs: attrs}, pal)
     end)
   end
@@ -3438,7 +3438,7 @@ defmodule Geex.Loop do
   defp draw_output_link(screen, {x, row, w}, out, i, text, %Cell{} = base, pal) do
     with %{at: at, len: len} <- Output.link(out, i),
          {c0, _c1} when c0 < w <- Output.link_cols(out, i) do
-      link = text |> binary_part(at, len) |> palette_clip(w - c0)
+      link = text |> binary_part(at, len) |> Width.clip(w - c0)
       attrs = Enum.uniq(base.attrs ++ [:underline])
       Screen.draw_text(screen, x + c0, row, link, %Cell{base | fg: pal.accent, attrs: attrs})
     else
@@ -3479,12 +3479,12 @@ defmodule Geex.Loop do
     screen =
       screen
       |> Screen.fill_rect(x, y, w, h, %Cell{char: " ", fg: pal.fg, bg: pal.bg})
-      |> Screen.draw_text(x, y, palette_clip(title, w), %Cell{fg: pal.line_number, bg: pal.bg})
+      |> Screen.draw_text(x, y, Width.clip(title, w), %Cell{fg: pal.line_number, bg: pal.bg})
 
     screen = draw_band_handle(screen, {x, y, w}, 9, Geex.Text.length(hint), pal)
 
     if entries == [] do
-      Screen.draw_text(screen, x + 2, y + 1, palette_clip("no edits yet", w - 2), %Cell{
+      Screen.draw_text(screen, x + 2, y + 1, Width.clip("no edits yet", w - 2), %Cell{
         fg: pal.line_number,
         bg: pal.bg
       })
@@ -3511,45 +3511,29 @@ defmodule Geex.Loop do
 
         acc
         |> Screen.fill_rect(x, row, w, 1, %Cell{char: " ", fg: fg, bg: bg, attrs: attrs})
-        |> Screen.draw_text(x, row, palette_clip(text, w), %Cell{fg: fg, bg: bg, attrs: attrs})
-        |> agent_who(entry, text, who_at, {x, row, w}, selected? and focused?, state.theme)
+        |> Screen.draw_text(x, row, Width.clip(text, w), %Cell{fg: fg, bg: bg, attrs: attrs})
+        |> agent_who(entry, who_at, {x, row, w}, selected? and focused?, state.theme)
       end)
     end
   end
 
   # An agent's row: its who column in the session's colour, the colour of its `▌` marks
-  # (2026-11-13). The highlighted row keeps the accent, so the bar still reads as one. The row
-  # is laid out by display width, so the column's grapheme offset becomes a screen column the
-  # same way (a wide character in the file's name takes two; mod-verify's review).
-  defp agent_who(screen, %{row: %{who: {:agent, _} = who}}, text, {col, n}, at, highlit?, theme) do
+  # (2026-11-13). The highlighted row keeps the accent, so the bar still reads as one.
+  defp agent_who(screen, %{row: %{who: {:agent, _} = who}}, {col, n}, at, highlit?, theme) do
     {x, row, w} = at
-    dx = Geex.Width.string(Geex.Text.slice(text, 0, col))
 
     case {highlit?, Theme.agent_colour(theme, who)} do
-      {false, colour} when colour != nil and dx < w ->
-        part = text |> Geex.Text.slice(col, n) |> clip_cells(w - dx)
-        cell = Screen.get_cell(screen, x + dx, row)
-        Screen.draw_text(screen, x + dx, row, part, %{cell | fg: colour})
+      {false, colour} when colour != nil ->
+        Enum.reduce(col..(min(col + n, w) - 1)//1, screen, fn dx, acc ->
+          Screen.set_cell(acc, x + dx, row, %{Screen.get_cell(acc, x + dx, row) | fg: colour})
+        end)
 
       _ ->
         screen
     end
   end
 
-  defp agent_who(screen, _entry, _text, _who_at, _at, _highlit?, _theme), do: screen
-
-  # The longest start of `text` that fits in `cols` display columns.
-  defp clip_cells(text, cols) do
-    text
-    |> Geex.Text.graphemes()
-    |> Enum.reduce_while({[], 0}, fn g, {acc, used} ->
-      used = used + Geex.Width.cells(g)
-      if used <= cols, do: {:cont, {[g | acc], used}}, else: {:halt, {acc, used}}
-    end)
-    |> elem(0)
-    |> Enum.reverse()
-    |> Enum.join()
-  end
+  defp agent_who(screen, _entry, _who_at, _at, _highlit?, _theme), do: screen
 
   # The file tree (ADR-0034 §5): a title row, then the rows, with a divider on its right edge.
   defp draw_tree(screen, nil, _state), do: screen
@@ -3565,7 +3549,7 @@ defmodule Geex.Loop do
     screen =
       screen
       |> Screen.fill_rect(0, 0, w, h, %Cell{char: " ", fg: pal.fg, bg: pal.bg})
-      |> Screen.draw_text(0, 0, palette_clip(title, inner), %Cell{fg: pal.line_number, bg: pal.bg})
+      |> Screen.draw_text(0, 0, Width.clip(title, inner), %Cell{fg: pal.line_number, bg: pal.bg})
 
     screen =
       Enum.reduce(0..(h - 1)//1, screen, fn row, acc ->
@@ -3583,7 +3567,7 @@ defmodule Geex.Loop do
     if rows == [] do
       empty = if state.tree.reading, do: "reading…", else: "no files"
 
-      Screen.draw_text(screen, 1, 1, palette_clip(empty, inner - 1), %Cell{
+      Screen.draw_text(screen, 1, 1, Width.clip(empty, inner - 1), %Cell{
         fg: pal.line_number,
         bg: pal.bg
       })
@@ -3624,7 +3608,7 @@ defmodule Geex.Loop do
 
         acc
         |> Screen.fill_rect(0, y, inner, 1, %Cell{char: " ", fg: fg, bg: bg, attrs: attrs})
-        |> Screen.draw_text(0, y, palette_clip(text, inner), %Cell{fg: fg, bg: bg, attrs: attrs})
+        |> Screen.draw_text(0, y, Width.clip(text, inner), %Cell{fg: fg, bg: bg, attrs: attrs})
       end)
     end
   end
@@ -4911,7 +4895,7 @@ defmodule Geex.Loop do
 
   # Names line up at the longest one listed, plus two, up to half the width (ADR-0048 §3).
   defp name_col(_mode, candidates, w) do
-    longest = candidates |> Enum.map(&Geex.Text.length(&1.name)) |> Enum.max(fn -> 0 end)
+    longest = candidates |> Enum.map(&Width.string(&1.name)) |> Enum.max(fn -> 0 end)
     min(longest + 2, max(div(w, 2), 1))
   end
 
@@ -4929,11 +4913,11 @@ defmodule Geex.Loop do
     name_fg = if selected?, do: pal.fg, else: pal.active_line_number
     # A name longer than the column (a narrow terminal caps it at half the width) is clipped
     # to leave one space before its keys.
-    label = entry.name |> Geex.Text.slice(0, max(col - 1, 0)) |> String.pad_trailing(col)
+    label = entry.name |> Width.clip(col - 1) |> Width.pad(col)
 
     screen
     |> Screen.fill_rect(0, y, w, 1, %Cell{char: " ", fg: pal.fg, bg: bg, attrs: attrs})
-    |> Screen.draw_text(0, y, palette_clip(label <> entry.description, w), %Cell{
+    |> Screen.draw_text(0, y, Width.clip(label <> entry.description, w), %Cell{
       fg: name_fg,
       bg: bg,
       attrs: attrs
@@ -4942,7 +4926,7 @@ defmodule Geex.Loop do
     |> Screen.draw_text(
       col,
       y,
-      palette_clip(entry.description, w - col),
+      Width.clip(entry.description, w - col),
       %Cell{
         fg: pal.line_number,
         bg: bg,
@@ -4964,7 +4948,7 @@ defmodule Geex.Loop do
     if y >= 0 do
       screen
       |> Screen.fill_rect(0, y, w, 1, %Cell{char: " ", fg: pal.line_number, bg: pal.bg})
-      |> Screen.draw_text(0, y, palette_clip(hint, w), %Cell{
+      |> Screen.draw_text(0, y, Width.clip(hint, w), %Cell{
         fg: pal.line_number,
         bg: pal.bg
       })
@@ -4972,9 +4956,6 @@ defmodule Geex.Loop do
       screen
     end
   end
-
-  defp palette_clip(text, w),
-    do: text |> Geex.Text.graphemes() |> Enum.take(max(w, 0)) |> Enum.join()
 
   # Overlay the status line on the bottom row of `screen`: the buffer label + dirty
   # marker on the left, the 1-based `line:col` flush right, on a reverse-video bar

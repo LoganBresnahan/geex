@@ -7,6 +7,25 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
+## BUG-42 — A file name in wide characters draws over the editor's text  ✅ FIXED (2026-12-11)
+
+- **Status:** fixed 2026-12-11, the day it was found (verification in testing.md). Found reading
+  the drawing code to move it out of `loop.ex` (roadmap item 26.4). Pre-existing since the tree.
+- **Symptom (seen live):** a file with a long name in Chinese, Japanese or Korean, or with emoji,
+  runs out of the file tree: its row covers the divider and the start of the editor's line beside
+  it, which can't be read. In the finder and the palette such a name runs into the folder after
+  it, in the edits pane it pushes who wrote the file and the time out of line, and on a tab cut to
+  fit its bar a character can lose its right half.
+- **Cause (verified):** those rows were cut and padded to a pane's width by graphemes
+  (`Loop.palette_clip/2`, `EditsPane.fit/2`, the palette's name column), and a wide one draws in
+  two columns. One place had been put right before (the edits pane's who column), by measuring
+  afterwards.
+- **Fix:** `Geex.Width.clip/2` and `pad/2`, by display columns, wherever the chrome cuts or pads a
+  text; the settings view, which measured by columns already, uses them in place of its own.
+- **Ruled out:** the file's text, which Paint clips by columns.
+
+---
+
 ## BUG-41 — One undo replays every edit the file has recorded, and the key loop waits for it
 
 - **Status:** open, the fix decided

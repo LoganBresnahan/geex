@@ -116,6 +116,22 @@ defmodule Geex.EditsTest do
       assert String.length(text) <= 30
       assert text =~ "…"
     end
+
+    # BUG-42: laid out by the columns drawn, so a wide character in a name moves nothing after it.
+    test "the columns line up whatever the names are written in, cut or not" do
+      entry = &%{kind: :edit, path: "/r/" <> &1, who: "you", time: "10:00", row: nil}
+      entries = Enum.map(["a.ex", "文档.txt", String.duplicate("字", 30), "é.ex"], entry)
+
+      for w <- [40, 41] do
+        {who, 3} = EditsPane.who_at(entries, "/r", w)
+
+        for {text, _entry, _selected?} <- EditsPane.lines(entries, "/r", w, 9, 0, true) do
+          assert Geex.Width.string(text) == w - 1
+          [name, _time] = String.split(text, "you")
+          assert Geex.Width.string(name) == who
+        end
+      end
+    end
   end
 
   describe "kept across restarts (ADR-0034 §6, amended 2026-10-18)" do

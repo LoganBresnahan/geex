@@ -11,6 +11,8 @@ defmodule Geex.Loop.EditsPane do
   learned of it (`Oct 17 14:46` for an earlier run's).
   """
 
+  alias Geex.Width
+
   @earlier_max 500
 
   @type entry :: %{
@@ -88,20 +90,20 @@ defmodule Geex.Loop.EditsPane do
     |> Enum.map(fn
       # The rows below it are from earlier runs. Never selected: the keys step over it.
       {{%{kind: :earlier} = entry, _name}, _i} ->
-        {Geex.Text.slice("  ── earlier " <> String.duplicate("─", w), 0, w), entry, false}
+        {Width.clip("  ── earlier " <> String.duplicate("─", w), w), entry, false}
 
       {{entry, name}, i} ->
         selected? = i == sel
         marker = if selected? and focused?, do: "▸ ", else: "  "
         left = marker <> fit(name, name_w) <> "  " <> fit(entry.who, who_w)
-        pad = max(w - Geex.Text.length(left) - Geex.Text.length(entry.time) - 1, 1)
+        pad = max(w - Width.string(left) - Width.string(entry.time) - 1, 1)
         {left <> String.duplicate(" ", pad) <> entry.time, entry, selected?}
     end)
   end
 
   @doc """
-  Where the who column is in `lines/7`'s rows: `{column, width}`, so a row's writer can be drawn
-  in its own colour (2026-11-13).
+  Where the who column is in `lines/7`'s rows: `{column, width}`, in display columns, so a row's
+  writer can be drawn in its own colour (2026-11-13).
 
       iex> e = %{kind: :edit, path: "/r/lib/a.ex", who: "you", time: "17:21", row: nil}
       iex> Geex.Loop.EditsPane.who_at([e], "/r", 30)
@@ -114,11 +116,12 @@ defmodule Geex.Loop.EditsPane do
     {2 + name_w + 2, who_w}
   end
 
-  # The rows' names, the name column's width and the who column's.
+  # The rows' names, the name column's width and the who column's (display columns: a wide
+  # character in a name takes two, BUG-42).
   defp widths(entries, root, w) do
     names = Enum.map(entries, &if(&1.path, do: relative(&1.path, root), else: ""))
-    name_w = names |> Enum.map(&Geex.Text.length/1) |> Enum.max(fn -> 0 end) |> min(div(w, 2))
-    who_w = entries |> Enum.map(&Geex.Text.length(&1.who)) |> Enum.max(fn -> 0 end) |> min(36)
+    name_w = names |> Enum.map(&Width.string/1) |> Enum.max(fn -> 0 end) |> min(div(w, 2))
+    who_w = entries |> Enum.map(&Width.string(&1.who)) |> Enum.max(fn -> 0 end) |> min(36)
     {names, name_w, who_w}
   end
 
@@ -151,11 +154,10 @@ defmodule Geex.Loop.EditsPane do
         if(who[:user_modified], do: ", edited by you", else: "") <>
         if(Geex.Attest.while?(who), do: " (while #{who.during})", else: "")
 
-  # Pad, or cut with an ellipsis, to exactly `w` graphemes.
+  # Pad, or cut with an ellipsis, to exactly `w` columns.
   defp fit(text, w) do
-    if Geex.Text.length(text) > w,
-      do: Geex.Text.slice(text, 0, max(w - 1, 0)) <> "…",
-      else: text <> String.duplicate(" ", w - Geex.Text.length(text))
+    text = if Width.string(text) > w, do: Width.clip(text, w - 1) <> "…", else: text
+    Width.pad(text, w)
   end
 
   defp hhmm(%NaiveDateTime{} = at), do: Calendar.strftime(at, "%H:%M")

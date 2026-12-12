@@ -8641,3 +8641,25 @@ real run (the next push).
 
 **Not checked:**
 - the mouse and the grammar installs, live: the suite drives both.
+
+### 2026-12-11 — File names cut and lined up by display columns (BUG-42)
+
+- **Seen live first** (tmux, 110×24, a scratch project with two long file names in Chinese): the
+  tree's rows for them covered the divider, and the editor's second and third lines couldn't be
+  read. After the fix each name stops at the tree's edge and the lines are there; the finder, a
+  tab cut to its bar and a split's two bars keep theirs too. No error in the log.
+- **Tests:** `wide_names_test.exs` draws the tree, a tab too wide for its bar in a split, and the
+  finder, through the loop, and fails on any frame with a wide glyph cut in half. `edits_test.exs`:
+  each row of the edits pane draws in the pane's width less one, who at the column `who_at/3`
+  gives. All four fail on the code before.
+- **Properties:** `Width.clip/2` is the longest start of a text that draws in so many columns, and
+  `Width.pad/2` draws in the columns asked for, 10,000 runs each. The second failed first, on the
+  Arabic number sign, which joins the space put after it; it has an example test.
+- **Nothing else moved:** the scripted session's 56 screens (the entry above) are the same as
+  before.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 1991
+  tests + 79 properties + 236 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+
+**Not checked:**
+- a terminal that draws a character at another width than geex measures (an emoji newer than the
+  terminal's tables): its row can still be a column off there.
