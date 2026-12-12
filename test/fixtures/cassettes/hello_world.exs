@@ -2,7 +2,7 @@
 #
 # A PAIR (ADR-0014 / §15c): the recorded command sequence AND an independently
 # authored `golden` final buffer state. The test reconstructs the commands through
-# the real `parse/1` + provenance path, replays them through `Geex.Dispatch.replay/2`,
+# the real `parse/1` + provenance path, replays them through `Geex.Runner.replay/2`,
 # and diffs the result against `golden` — NOT against a state the same replay
 # regenerated. So a runner-logic regression cannot pass silently.
 #

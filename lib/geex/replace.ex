@@ -1,8 +1,9 @@
 defmodule Geex.Replace do
   @moduledoc """
   Replacing a search's matches in a text (`replace` and `replace-all`, 2026-11-13, ADR-0053's
-  amendment). Pure: the loop runs it off the key loop on a buffer's text (ADR-0035) and
-  dispatches what it answers through the one shared path.
+  amendment). Pure, but for the clock its command's stamp is read from: the loop runs it off the
+  key loop on a buffer's text (ADR-0035) and dispatches what it answers through the one shared
+  path.
 
   **The matches are the search's own** (`Geex.Search.matches/2`): each line's leftmost
   non-overlapping occurrences, smart case, never across a line end, a CRLF line's `"\\r"` no

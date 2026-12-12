@@ -5,8 +5,7 @@ defmodule Geex.Commands.EditTest do
   alias Geex.Command
   alias Geex.Command.Meta
   alias Geex.Commands.Edit
-  alias Geex.Dispatch
-  alias Geex.EditorState
+  alias Geex.{EditorState, Runner}
 
   defp edits(blocks), do: Enum.map(blocks, fn {s, r} -> %{"search" => s, "replace" => r} end)
 
@@ -107,11 +106,11 @@ defmodule Geex.Commands.EditTest do
       stamped = stamped(cmd)
       initial = EditorState.new("one\ntwo")
 
-      {:ok, applied} = Dispatch.apply_command(stamped, initial)
+      {:ok, applied} = Runner.apply_command(stamped, initial)
       assert EditorState.text(applied) == "ONE\ntwo"
-      assert Dispatch.replay(initial, [stamped]) == {:ok, applied}
+      assert Runner.replay(initial, [stamped]) == {:ok, applied}
       # idempotent across repeated replays
-      assert Dispatch.replay(initial, [stamped]) == Dispatch.replay(initial, [stamped])
+      assert Runner.replay(initial, [stamped]) == Runner.replay(initial, [stamped])
     end
   end
 end

@@ -4,12 +4,12 @@ defmodule Geex.ReplaceTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
-  alias Geex.{Dispatch, EditorState, Gen, Replace, Search, Text}
+  alias Geex.{EditorState, Gen, Replace, Runner, Search, Text}
 
   doctest Geex.Replace
 
   defp applied(text, cmd) do
-    {:ok, state} = Dispatch.apply_command(cmd, EditorState.new(text))
+    {:ok, state} = Runner.apply_command(cmd, EditorState.new(text))
     EditorState.text(state)
   end
 

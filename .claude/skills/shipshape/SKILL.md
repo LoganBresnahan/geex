@@ -46,8 +46,8 @@ the summary line, not the scrollback.
 Coverage is judged by **behavior mapping**, not a percentage. For each changed
 public behavior in scope, name the test that pins it — the usual surfaces:
 
-- `Geex.Dispatch` / `Geex.Buffer`: apply → record, failing command leaves state
-  + history untouched, undo/redo replay-from-base (`dispatch_test`,
+- `Geex.Runner` / `Geex.Dispatch` / `Geex.Buffer`: apply → record, failing command leaves
+  state + history untouched, undo/redo replay-from-base (`runner_test`, `session_test`,
   `buffer_test`).
 - **Replay determinism**: `test/geex/cassette_test.exs` — the §15c golden pair.
   A change to any command's `run/2` or to `EditorState` must keep it green
@@ -157,10 +157,9 @@ And no agent-callable tool reaches `System.stop`/`System.halt`:
 grep -rnE 'System\.(stop|halt)' lib/geex/mcp/   # expect: no hits
 ```
 
-**Purity** (invariant 3, judgment): a module documented as pure (`Coord`,
-`Width`, `Fuzzy`, `Selection`, `Dispatch.apply_command/2`, `replay/2`, command
-`run/2` bodies) gains no `GenServer.call`, `Process`, `send`, `File`, or
-`System` call.
+**Purity** (invariant 3): `test/geex/purity_test.exs` holds it, so the gate is the
+list in that file: a new module documented as pure is on it, and no line was added to
+`@allowed` to get a module past it.
 
 **Log shape**: new `Logger` calls carry the `"geex <subsystem>: "` prefix and
 the level semantics in CLAUDE.md.

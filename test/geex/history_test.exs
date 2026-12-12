@@ -3,7 +3,7 @@ defmodule Geex.HistoryTest do
   use ExUnitProperties
   doctest Geex.History
 
-  alias Geex.{Blame, Command, Dispatch, EditorState, Gen, History, Reconcile}
+  alias Geex.{Blame, Command, EditorState, Gen, History, Reconcile, Runner}
   alias Geex.Ledger.{Codec, Compact, Restore}
   alias Geex.Command.Meta
   alias Geex.Commands.{Delete, Insert, Replace}
@@ -184,10 +184,10 @@ defmodule Geex.HistoryTest do
     check all({base, ops} <- transitions()) do
       final = Enum.reduce(ops, History.new(base), &run_op/2)
 
-      {:ok, via_dispatch} = Dispatch.replay(final.base, History.commands_oldest_first(final))
+      {:ok, via_runner} = Runner.replay(final.base, History.commands_oldest_first(final))
       {:ok, editor, blame} = Blame.replay(final.base, History.commands_oldest_first(final))
 
-      assert EditorState.text(via_dispatch) == History.text(final)
+      assert EditorState.text(via_runner) == History.text(final)
       assert editor == final.editor
       assert blame == final.blame
       assert length(final.blame) == length(EditorState.lines(final.editor))

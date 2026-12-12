@@ -33,7 +33,7 @@ defmodule Geex.History do
       amendment). Later ids pass any id a replayed command carries (`group/4`'s `keep_steps:`).
   """
 
-  alias Geex.{Blame, Dispatch, EditorState}
+  alias Geex.{Blame, EditorState, Runner}
   alias Geex.Buffer.Doc
   alias Geex.Command.Meta
 
@@ -115,7 +115,7 @@ defmodule Geex.History do
   """
   @spec dispatch(t(), struct()) :: {:ok, t()} | {:error, term()}
   def dispatch(%__MODULE__{} = h, command) do
-    with {:ok, editor} <- Dispatch.apply_command(command, h.editor) do
+    with {:ok, editor} <- Runner.apply_command(command, h.editor) do
       {:ok,
        %{
          h
@@ -162,7 +162,7 @@ defmodule Geex.History do
 
     applied =
       Enum.reduce_while(commands, {:ok, h.editor, h.blame}, fn command, {:ok, editor, blame} ->
-        case Dispatch.apply_command(command, editor) do
+        case Runner.apply_command(command, editor) do
           {:ok, next} -> {:cont, {:ok, next, advance(blame, editor, next, command)}}
           {:error, _reason} = error -> {:halt, error}
         end
@@ -201,8 +201,8 @@ defmodule Geex.History do
 
   def undo(%__MODULE__{commands: [command | rest]} = h) do
     # These all applied once, so replay can't fail; a (theoretically impossible) failure
-    # changes nothing. Blame.replay folds Dispatch.apply_command/2 exactly as
-    # Dispatch.replay/2 does, rebuilding the blame alongside.
+    # changes nothing. Blame.replay folds Runner.apply_command/2 exactly as
+    # Runner.replay/2 does, rebuilding the blame alongside.
     case Blame.replay(h.base, Enum.reverse(rest), h.base_blame) do
       {:ok, editor, blame} -> {:ok, revert(h, editor, blame, rest, [command | h.redo]), command}
       {:error, _reason} -> {:error, :nothing_to_undo}
@@ -218,7 +218,7 @@ defmodule Geex.History do
   def redo(%__MODULE__{redo: []}), do: {:error, :nothing_to_redo}
 
   def redo(%__MODULE__{redo: [command | rest_redo]} = h) do
-    with {:ok, editor} <- Dispatch.apply_command(command, h.editor) do
+    with {:ok, editor} <- Runner.apply_command(command, h.editor) do
       blame = advance(h.blame, h.editor, editor, command)
       {:ok, revert(h, editor, blame, [command | h.commands], rest_redo), command}
     end
@@ -289,7 +289,7 @@ defmodule Geex.History do
 
     applied =
       Enum.reduce_while(taken, {:ok, h.editor, h.blame}, fn command, {:ok, editor, blame} ->
-        case Dispatch.apply_command(command, editor) do
+        case Runner.apply_command(command, editor) do
           {:ok, next} -> {:cont, {:ok, next, advance(blame, editor, next, command)}}
           {:error, _reason} = error -> {:halt, error}
         end

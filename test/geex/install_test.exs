@@ -475,16 +475,10 @@ defmodule Geex.InstallTest do
   # calls an HTTP client or opens a connection, and only `geex install` and the settings view
   # call it.
   test "only Geex.Install can make a request" do
-    # Every remote function a module calls is in its import table: read each of geex's.
-    beams = :code.lib_dir(:geex) |> Path.join("ebin/*.beam") |> Path.wildcard()
-    assert length(beams) > 50
+    modules = Geex.Calls.modules()
+    assert length(modules) > 50
 
-    callers =
-      for beam <- beams,
-          {:ok, {mod, [imports: imports]}} =
-            :beam_lib.chunks(String.to_charlist(beam), [:imports]),
-          Enum.any?(imports, &outbound?/1),
-          do: mod
+    callers = for mod <- modules, Enum.any?(Geex.Calls.of(mod), &outbound?/1), do: mod
 
     # Bandit and ThousandIsland serve the loopback listeners; they're deps, not geex's modules.
     # (Geex.MCP.Port listens on loopback to find a free port: not outbound.)
@@ -494,6 +488,6 @@ defmodule Geex.InstallTest do
   # A call that reaches out: any HTTP client call, or opening a TCP or TLS connection.
   defp outbound?({:httpc, _f, _a}), do: true
   defp outbound?({:inets, _f, _a}), do: true
-  defp outbound?({m, :connect, _a}) when m in [:gen_tcp, :ssl, :gen_udp], do: true
+  defp outbound?({m, :connect, _a}) when m in [:gen_tcp, :ssl, :gen_udp, :socket], do: true
   defp outbound?(_mfa), do: false
 end

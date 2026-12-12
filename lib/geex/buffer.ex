@@ -7,7 +7,7 @@ defmodule Geex.Buffer do
   `dispatch/2` (the public path is `Geex.Dispatch.run/1`, which resolves the active
   buffer and calls this). The buffer performs the impure half of dispatch
   atomically inside its own process: **gather** its `EditorState`, **apply** the
-  command via the pure `Geex.Dispatch.apply_command/2`, **scatter** the new state back, and
+  command via the pure `Geex.Runner.apply_command/2`, **scatter** the new state back, and
   **record** the command in history. A failing command leaves the state and history
   untouched.
 
@@ -805,7 +805,7 @@ defmodule Geex.Buffer do
       trims ->
         # The newline goes where the trimmed text ends: work it out on the trimmed editor, then
         # apply the trim and it as one group (at most two commands, one step).
-        {:ok, trimmed_editor} = Geex.Dispatch.apply_command(hd(trims), history.editor)
+        {:ok, trimmed_editor} = Geex.Runner.apply_command(hd(trims), history.editor)
         commands = trims ++ List.wrap(newline_command(trimmed_editor, newline))
         {:ok, both} = History.group(history, commands, nil)
         {both, {:group, commands}}

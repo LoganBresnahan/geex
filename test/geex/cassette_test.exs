@@ -12,8 +12,7 @@ defmodule Geex.CassetteTest do
   alias Geex.Command
   alias Geex.Command.Meta
   alias Geex.Commands.{Delete, Insert}
-  alias Geex.Dispatch
-  alias Geex.EditorState
+  alias Geex.{EditorState, Runner}
 
   @modules %{insert: Insert, delete: Delete}
 
@@ -38,7 +37,7 @@ defmodule Geex.CassetteTest do
   test "a recorded command sequence replays to the independently-authored golden state" do
     %{initial: initial, commands: commands, golden: golden} = load_cassette("hello_world")
 
-    assert {:ok, final} = Dispatch.replay(EditorState.new(initial), commands)
+    assert {:ok, final} = Runner.replay(EditorState.new(initial), commands)
 
     # Diff against the golden the cassette recorded — NOT a state this replay made.
     assert final == golden
@@ -48,8 +47,8 @@ defmodule Geex.CassetteTest do
   test "replay is deterministic — the same cassette yields the identical state twice" do
     %{initial: initial, commands: commands} = load_cassette("hello_world")
 
-    assert {:ok, a} = Dispatch.replay(EditorState.new(initial), commands)
-    assert {:ok, b} = Dispatch.replay(EditorState.new(initial), commands)
+    assert {:ok, a} = Runner.replay(EditorState.new(initial), commands)
+    assert {:ok, b} = Runner.replay(EditorState.new(initial), commands)
     assert a == b
   end
 

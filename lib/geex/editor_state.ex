@@ -17,7 +17,7 @@ defmodule Geex.EditorState do
       history (ADR-0015). Two stores, two histories, by design.
 
   Keeping this struct to exactly "the replay-able buffer state" is what makes
-  `Geex.Dispatch.replay/2` a deterministic, no-LLM regression backbone (§15c).
+  `Geex.Runner.replay/2` a deterministic, no-LLM regression backbone (§15c).
   """
 
   alias Geex.Buffer.Doc

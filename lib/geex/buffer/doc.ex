@@ -4,8 +4,8 @@ defmodule Geex.Buffer.Doc do
 
   This is the **replay-able unit** (ADR-0002, mcp-ai-integration.md §15c). It has
   no process, no I/O — `insert/3` and `delete/3` are pure functions returning a new
-  `Doc`. A `Geex.Buffer` process will hold a `Doc` plus an undo history of the
-  commands applied to it; replaying that command list through `Geex.Dispatch`
+  `Doc`. A `Geex.Buffer` process holds a `Doc` plus an undo history of the
+  commands applied to it; replaying that command list through `Geex.Runner`
   reproduces the `Doc` exactly. Keeping the data model pure is what makes the
   command system testable without the terminal (§15a).
 

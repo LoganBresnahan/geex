@@ -534,7 +534,7 @@ defmodule Geex.Loop.KeymapTest do
   end
 
   defp apply_text(cmd, text) do
-    {:ok, editor} = Geex.Dispatch.apply_command(cmd, Geex.EditorState.new(text))
+    {:ok, editor} = Geex.Runner.apply_command(cmd, Geex.EditorState.new(text))
     Geex.EditorState.text(editor)
   end
 

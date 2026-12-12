@@ -808,7 +808,7 @@ Condensed from the research.
   fail validation returns a **tool result with `isError: true`** (the model sees it
   and self-corrects), *not* `-32602`. `-32602` is reserved for an **unknown tool** or
   a **malformed call** (missing/non-string `name`, non-object `arguments`); a tool
-  that runs and fails (or crashes — contained via `Dispatch.apply_command/2`) is also
+  that runs and fails (or crashes — contained via `Runner.apply_command/2`) is also
   `isError: true`.
 - **Content blocks:** `{content: [block], isError}`; text block is
   `{type: "text", text}`. Model the block as a tagged struct so `image` /

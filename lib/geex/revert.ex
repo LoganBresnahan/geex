@@ -17,10 +17,10 @@ defmodule Geex.Revert do
   with base `after`, ours the current text, and theirs `after` with the chosen hunks undone
   (`Geex.Edit.Merge.plan/3`). If any later change (yours, or another agent's) overlaps a hunk
   being taken back, the revert is **refused** and the overlapping lines are named: a partial
-  revert would leave text nobody wrote. Pure.
+  revert would leave text nobody wrote. Pure, but for the clock the commands' stamp is read from.
   """
 
-  alias Geex.{Command, Dispatch, EditorState, History}
+  alias Geex.{Command, EditorState, History, Runner}
   alias Geex.Command.Meta
   alias Geex.Commands.Replace
   alias Geex.Edit.{LineDiff, Merge}
@@ -112,8 +112,8 @@ defmodule Geex.Revert do
 
     commands = Enum.take_while(rest, &in_group?(&1, group))
 
-    with {:ok, before} <- Dispatch.replay(h.base, earlier),
-         {:ok, after_state} <- Dispatch.replay(before, commands) do
+    with {:ok, before} <- Runner.replay(h.base, earlier),
+         {:ok, after_state} <- Runner.replay(before, commands) do
       {:ok, EditorState.text(before), EditorState.text(after_state)}
     else
       _ -> {:error, :not_found}

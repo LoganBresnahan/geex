@@ -49,7 +49,7 @@ defmodule Geex.BlameTest do
   end
 
   describe "replay/2" do
-    test "ends where Dispatch.replay/2 ends, with one entry per line" do
+    test "ends where Runner.replay/2 ends, with one entry per line" do
       base = EditorState.new("one\ntwo\n")
       {:ok, c1} = Insert.parse(%{line: 1, col: 0, text: "new\n"})
 
@@ -58,10 +58,10 @@ defmodule Geex.BlameTest do
 
       cmds = [Command.put_meta(c1, Meta.human()), Command.put_meta(c2, Meta.new(agent("s9")))]
 
-      {:ok, via_dispatch} = Geex.Dispatch.replay(base, cmds)
+      {:ok, via_runner} = Geex.Runner.replay(base, cmds)
       {:ok, editor, blame} = Blame.replay(base, cmds)
 
-      assert EditorState.text(editor) == EditorState.text(via_dispatch)
+      assert EditorState.text(editor) == EditorState.text(via_runner)
       assert length(blame) == length(EditorState.lines(editor))
       assert Enum.map(blame, &actor/1) == [agent("s9"), :human, nil, nil]
     end
@@ -177,7 +177,7 @@ defmodule Geex.BlameTest do
 
         cmd = Command.put_meta(cmd, Meta.new(actor, reconcile: stamp))
 
-        case Geex.Dispatch.apply_command(cmd, editor) do
+        case Geex.Runner.apply_command(cmd, editor) do
           {:ok, next} -> {[cmd | acc], next}
           {:error, _} -> {acc, editor}
         end

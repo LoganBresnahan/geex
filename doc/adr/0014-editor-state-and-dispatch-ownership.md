@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-06-03
 - **Refines:** [ADR-0003](0003-one-shared-path.md)
+- **Amended:** 2026-12-11 (the pure layer is a module of its own, and a test holds it pure)
 
 ## Context
 
@@ -52,6 +53,47 @@ minibuffer input being typed).
   untouched) — do it **before** more Doc-typed commands accrete.
 - The clipboard is deliberately **not** in `EditorState` — see
   [ADR-0015](0015-clipboard-subsystem.md).
+
+## Amendment — 2026-12-11: the two layers are two modules, and a test holds the pure one
+
+**Context.** Decision 3's two layers lived in one module. `Geex.Dispatch` held the pure
+`apply_command/2` and `replay/2`, and the public `run/1`, which calls `Geex.Session` and
+`Geex.Buffer`. So `Geex.History` and `Geex.Blame`, pure values both, depended through it on the
+processes that own them: 18 modules in one dependency cycle, the ledger, the reconciler and the
+highlighter among them. Nothing impure ran in a replay, but nothing would have said so if it had:
+invariant 3 was held by review.
+
+**Decision.**
+
+1. **`Geex.Runner` is the pure layer**: `apply_command/2` and `replay/2`, unchanged. It is the
+   "runner" this ADR already names. **`Geex.Dispatch` keeps the door**, `run/2` and `run_on/3`, the
+   name [ADR-0003](0003-one-shared-path.md) and every caller's docs use. An older ADR's
+   `Dispatch.apply_command/2` or `Dispatch.replay/2` is the runner's function of that name.
+2. **A pure module reaches no process, clock, file or random number, however far its calls
+   lead.** `test/geex/purity_test.exs` reads the compiled code of the core invariant 3 names, of
+   every command, and of the other modules documented as pure, and of every geex module they call.
+   What they may call outside geex is a list of modules and functions that only work out a value;
+   anything else fails, named with the way there (`Geex.History > Geex.Dispatch > Geex.Session
+   calls GenServer.call/2`). A new kind of call is added to the list on purpose, or not at all.
+3. **The unit is the module, not the function.** A check that followed single functions would have
+   passed before this change: `apply_command/2` itself never touched a process. Holding whole
+   modules to it is what keeps the layers apart.
+
+**Consequences.**
+
+- The cycle is 11 modules now (`mix xref graph --format cycles`). `Blame`, `History`, `Revert`,
+  `Dispatch` and `Session` left it, and the highlight reactor with its supervisor is a cycle of
+  its own.
+- The test names its exceptions, each for one module. `Geex.Ascii` and `Geex.Shell.Text` keep
+  their compiled patterns in `:persistent_term` (BUG-36): a constant, the same whenever it is
+  read. The runner calls a command's `run/2`, and `Geex.MCP.Schema` its `__command__/0` and
+  `__fields__/0`, on a module known only when it runs: every command module is checked itself.
+- `Geex.Revert` and `Geex.Replace` build stamped commands, so they read the clock for `meta.at`
+  and aren't on the list. Their docs say so now.
+- The reader (`Geex.Calls`, test support) reads the compiled abstract code, not the import table,
+  which doesn't list a captured function (`&File.read/1`) or a `receive`. The network test
+  ([ADR-0040](0040-bare-geex-and-the-catalog.md) §3: only `Geex.Install` makes a request) read import
+  tables, so a captured `&:httpc.request/1` would have passed it. It uses the same reader now.
 
 ## See
 

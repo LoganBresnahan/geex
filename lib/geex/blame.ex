@@ -21,7 +21,7 @@ defmodule Geex.Blame do
   Pure: `value -> value`, like the dispatch core.
   """
 
-  alias Geex.{Dispatch, EditorState}
+  alias Geex.{EditorState, Runner}
   alias Geex.Command.Meta
 
   @type writer :: {Meta.actor(), pos_integer() | nil}
@@ -79,7 +79,7 @@ defmodule Geex.Blame do
   end
 
   @doc """
-  Replay `commands` (oldest first) over `base`, the way `Geex.Dispatch.replay/2` does, and
+  Replay `commands` (oldest first) over `base`, the way `Geex.Runner.replay/2` does, and
   build the blame alongside, starting from `base_blame` (by default every line unwritten; a
   compacted ledger's checkpoint carries the blame its base had). Returns the resulting editor
   state and its blame.
@@ -90,7 +90,7 @@ defmodule Geex.Blame do
     start = base_blame || new(EditorState.lines(base))
 
     Enum.reduce_while(commands, {:ok, base, start}, fn command, {:ok, editor, blame} ->
-      case Dispatch.apply_command(command, editor) do
+      case Runner.apply_command(command, editor) do
         {:ok, next} ->
           blame = step(blame, EditorState.lines(editor), EditorState.lines(next), writer(command))
           {:cont, {:ok, next, blame}}

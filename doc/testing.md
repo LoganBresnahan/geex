@@ -8565,3 +8565,32 @@ real run (the next push).
 - a tree `Doc` (not built; it needs an ADR);
 - an agent's edit through MCP live (frozen; the reconcile path was live);
 - macOS, and a loaded machine on the clock.
+
+### 2026-12-11 — The pure core reaches no process (roadmap item 26.1, ADR-0014's amendment)
+
+- **`Geex.Runner`** takes `apply_command/2` and `replay/2` from `Geex.Dispatch`, unchanged;
+  `Dispatch` keeps `run/2` and `run_on/3`. Their tests move with them (`runner_test.exs`, was
+  `dispatch_test.exs`). `mix xref graph --format cycles`: the 18-module cycle is 11, without
+  `Blame`, `History`, `Revert`, `Dispatch` and `Session`.
+- **`purity_test.exs`** reads the compiled code of 31 modules and every command, and of each geex
+  module they lead to, and fails on any call that isn't on its list of functions that only work
+  out a value, naming the way there. It can't pass by finding nothing: `Geex.Dispatch` must be
+  caught (`Geex.Dispatch > Geex.Session calls GenServer.call/2`), and a module compiled in the
+  test with a call, a capture, two receives, a send, an `apply/3` and a call on a module known
+  late must give exactly those, its macro's `File.read!/1` left out.
+- **Mutations**, nine, in a scratch copy of the repo, each caught: `Blame` asking `Session`;
+  `Coord` reading the clock; the runner reading its own pid; `History` capturing
+  `File.read/1`; `Search` shuffling; a `receive` in the runner; `Coord` calling a module known
+  late; `History` back to `Dispatch`; a command writing a file.
+- **The network test** (only `Geex.Install` makes a request) uses the same reader. A captured
+  `&:httpc.request/1` planted in `Geex.Fuzzy` passed the old one, which read import tables, and
+  fails the new one.
+- **Closing a gap in the BUG-39 entry above.** The 10,000-run property pass it reports ran before
+  `Blame.step/4`'s last simplification and before the generators were widened. Run again on the
+  final code: `doc_walks_test.exs`, `blame_test.exs` and `history_test.exs`, 15 properties at
+  10,000 runs each, 49 passed.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 1985
+  tests + 77 properties + 234 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+
+**Not checked:**
+- live: nothing a person or an agent sees changed.

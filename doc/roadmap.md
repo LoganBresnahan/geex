@@ -12,7 +12,7 @@ undo, replay, collab, provenance, MCP export, and the dogfood loop all fall out 
 
 ## Where we are
 
-**Current (2026-12-11):** 1982 tests + 77 properties + 234 doctests green, `--warnings-as-errors`
+**Current (2026-12-11):** 1985 tests + 77 properties + 234 doctests green, `--warnings-as-errors`
 clean, under Elixir 1.20.5; 0.9.0 is the latest release, naming the catalog's `catalog-v4`. **2026-10-18:** geex and `tree_sitter_wasm` are Apache-2.0 ([LICENSE](../LICENSE), [NOTICE](../NOTICE)). In flight: geex ships bare, with grammars and themes from a catalog (item 12 of the command-surface track, [adr/0040](adr/0040-bare-geex-and-the-catalog.md)). geex installs as a local binary: `mix geex.deploy` builds it with Burrito and links `~/.local/bin/geex` ([adr/0036](adr/0036-installed-binary.md)). **2026-10-19:** Burrito is gone; a release is a tarball per target with its own OTP, installed by `install.sh` (`curl … | sh`), and `mix geex.deploy` installs a local build the same way (item 13, [adr/0041](adr/0041-release-without-burrito.md)). Later that day: files are created, deleted and renamed from the TUI, by typed verbs and the tree's `a`/`d`/`r` (item 14); shell commands run from the minibuffer (`!`, `!!`, `|`, item 15); both ship in 0.3.4. From 0.3.5 the captAInHook payload ships in each release, linked at `~/.local/share/geex/integrations/geex-attest.sh` (ADR-0041's amendment). **2026-11-06:** a read-only markdown preview (item 16, [adr/0043](adr/0043-markdown-preview.md)): `Alt+Shift+P` opens a markdown file's rendered preview beside it, re-rendered when the file on disk changes; it needs the `markdown_inline` companion grammar, published in `catalog-v3`. Merged to main after the maintainer's look and released in 0.4.0; 1314 tests + 116 doctests green. **2026-11-09:** property tests with StreamData (item 17, [adr/0044](adr/0044-property-tests-with-stream-data.md)): slice 1 moved six seeded loops over to generated, shrinking cases; slice 2 covered the attestation path and found and fixed BUG-8 (an attestation missed a group's undone hunks); slice 3 covered addressing and the parse round-trip; a verify pass completed BUG-8's fix and strengthened three properties, and found BUG-9, fixed the same day; 1313 tests + 19 properties + 118 doctests green. Later that day, on the branch `editor-comfort`: the maintainer's editor-comfort list (item 18): typing over a selection, `[+]` that follows the text, the output pane's handle, a final newline on save, a scrolling tab bar, `Alt+Y`'s Commands tab, the tab size (fixing BUG-10), resizing from the keyboard, and the last session brought back; 1370 tests + 22 properties + 130 doctests green; merged to main after geex-d3's verify and the maintainer's OK. Then the typing assists (item 19, [adr/0045](adr/0045-typing-assists.md)): pairs closed as you type them (VS Code's rule for stepping over), Enter keeping the indent, an "Indent with" setting, bracketed paste, and BUG-11 (input deaf after a byte that isn't UTF-8) fixed; 1418 tests + 27 properties + 143 doctests green, merged after three geex-d3 passes. All three items released in 0.5.0. **2026-11-11:** keys you can move (item 20,
 [adr/0047](adr/0047-every-key-runs-a-named-command.md)), merged after three mod-verify passes: `Alt+Shift+W/A/S/D`
 stop resizing, and every key runs a named command from one table of bindings, typed in `Alt+M`.
@@ -71,9 +71,9 @@ own dates.)
 
 The command system is built **and wired into the running app** (ADR-0014). The
 dispatch "world" is `Geex.EditorState` (today `{doc}`); a command's pure runner is
-`run(command, %EditorState{})`. `Geex.Dispatch` has the pure inner layer
-(`apply_command/2` + deterministic `replay/2`) and the public `run/1` (resolve active
-buffer → gather → apply → scatter → record). `Geex.Buffer` owns the `EditorState` + the
+`run(command, %EditorState{})`. `Geex.Runner` is the pure inner layer
+(`apply_command/2` + deterministic `replay/2`) and `Geex.Dispatch` the public `run/1` (resolve
+active buffer → gather → apply → scatter → record). `Geex.Buffer` owns the `EditorState` + the
 one undo history and exposes the read-only `snapshot/1` / `get_text/1` / `history/1`
 surface; `Geex.Session` owns the active-buffer pointer + the view-local cursor and
 exposes `snapshot/0` (§15b). `Geex.CommandRegistry` (seeded with `Insert`/`Delete`) is in
@@ -294,7 +294,7 @@ replay. **Status:** the *connect + edit + provenance + save* clauses are proven 
 external loopback MCP client; the named-harness-honoring-the-preset run is the open item);
 `:external` reconcile is shown live (2026-10-14, once `inotify-tools` was installed on the dev
 box: an out-of-band disk write to an open buffer's file was reconciled into the live buffer via
-the real watcher — see [testing.md](testing.md)); replay is proven by the §15c cassette (`Dispatch.replay/2`), not
+the real watcher — see [testing.md](testing.md)); replay is proven by the §15c cassette (`Runner.replay/2`), not
 re-shown in the dogfood.
 
 v0.5 **non-goals** (deferred, [mcp-ai-integration.md](mcp-ai-integration.md) §12):
@@ -976,6 +976,25 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
    (`#603F7C`) and keeps the blue for TypeScript, while Kanagawa and Tokyo Night get a `typescript`
    colour of their own, since their selections sat close to the fallback. Those colours are in the
    catalog's theme copies, shipped in `catalog-v4` with geex 0.9.0.
+26. **The code kept easy to change** — the maintainer's go 2026-12-11, after a look at how the
+   code is organized: the layers are sound, but the key loop is one module of 8,227 lines, a
+   fifth of `lib/`, and grows about 2,000 a month. In order:
+   1. **The pure core reaches no process** — **built 2026-12-11**
+      ([adr/0014](adr/0014-editor-state-and-dispatch-ownership.md)'s amendment): `Geex.Runner`
+      is the pure half of `Geex.Dispatch`, and a test reads the compiled code to hold it.
+   2. **A tree-based `Doc`, decided** (an ADR): the edits whose cost still grows with the file's
+      lines (BUG-39).
+   3. **A struct for the loop's state**, so the compiler catches a misspelled field.
+   4. **The frame drawn outside `loop.ex`**, as a pure module: what's on screen from the state.
+   5. **BUG-40**, in that module: the horizontal bar's width without measuring every line.
+   6. **What BUG-34 left**: the user's own `inotifywait` path, a test's fixed sleep, and the
+      processes a killed watch reader leaves.
+   7. **The tree-based `Doc`, built.**
+   8. **The docs tidied**: fixed bugs in an archive of their own, this file's bug paragraph
+      shortened.
+
+   Then, as each is next worked on: one helper for the loop's background work, and more pieces
+   out of `loop.ex` (search, the tree, the minibuffer, the mouse).
 
 **Bugs shelf:** [bugs.md](bugs.md) — BUG-1 (renderer atomicity) and BUG-2 (highlighter two-pass
 tail flicker) are both **FIXED** (2026-06-09), and BUG-3 (Ctrl-C/Z/\\ and Ctrl-S/Q taken by the

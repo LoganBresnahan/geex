@@ -227,7 +227,7 @@ defmodule Geex.AttestTest do
       :attested = Buffer.attest(buf, attestation("1\n2\n", "1\nTWO\n"))
 
       {:ok, replayed} =
-        Geex.Dispatch.replay(Geex.EditorState.new("1\n2\n"), Buffer.history(buf))
+        Geex.Runner.replay(Geex.EditorState.new("1\n2\n"), Buffer.history(buf))
 
       assert Geex.EditorState.text(replayed) == "1\nTWO\n"
     end

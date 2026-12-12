@@ -40,8 +40,8 @@ One Mix app, `:geex`, under `lib/geex/`:
 
 - **Command system** — `Geex.Command` (the macro DSL → a serialization-neutral
   field-spec), `Geex.Commands.*` (each a pure `run(cmd, %EditorState{})`),
-  `Geex.Dispatch` (pure `apply_command/2` + deterministic `replay/2`; public
-  `run/1` = resolve active buffer → gather → apply → scatter → record).
+  `Geex.Runner` (pure: `apply_command/2` + deterministic `replay/2`), `Geex.Dispatch` (the
+  public `run/1` = resolve active buffer → gather → apply → scatter → record).
 - **World** — `Geex.Buffer` (GenServer: owns the ONE undo history as a pure
   `Geex.History` value, every transition going through it (ADR-0033); `Geex.Blame`
   derives who last wrote each line; `Buffer.Doc` is the text), `Geex.Session` (active-buffer pointer, the
@@ -52,7 +52,7 @@ One Mix app, `:geex`, under `lib/geex/`:
   `Grid`) — **frozen by ADR-0032**: keep it green, add no tools; and the TUI: `Geex.Loop` (+ `loop/`), `Screen`/`Cell`/`Renderer`,
   `TerminalIO` (`:prim_tty`, no NIF), `Input.Parser`, `Minibuffer`, `Layout` (pure: where
   the tree, the file panes and the edits pane go), `Loop.Panes` (pure: the split file panes
-  and each one's tabs, ADR-0038), `Loop.Mouse` (pure: where a mouse event lands, ADR-0039), `Loop.Settings` (pure: the `Alt+Y` view, ADR-0040), `Loop.Bindings` (pure: which named command each key runs, translated as a key arrives, ADR-0047), `Geex.Finder` (`Alt+F`'s fuzzy file ranking, run off the loop), `Geex.Tree` (the tree's files, from `git
+  and each one's tabs, ADR-0038), `Loop.Mouse` (pure: where a mouse event lands, ADR-0039), `Loop.Settings` (the `Alt+Y` view, ADR-0040), `Loop.Bindings` (pure: which named command each key runs, translated as a key arrives, ADR-0047), `Geex.Finder` (`Alt+F`'s fuzzy file ranking, run off the loop), `Geex.Tree` (the tree's files, from `git
   ls-files`; `Tree.Watcher` re-reads them as files come and go), and `Geex.Edits` (the in-memory edits list behind the edits pane, ADR-0034).
 - **Capabilities** — `Geex.Highlight.*` (reactor + tree-sitter-on-wasm via the
   sibling path dep `../tree_sitter_wasm`), `Geex.Theme` (+ `Theme.Terminal`, the terminal's own
@@ -70,9 +70,11 @@ One Mix app, `:geex`, under `lib/geex/`:
    door that edits a `Doc` and skips the history. (ADR-0002/0003/0014.)
 2. **Provenance on every command.** Every recorded command carries `meta.actor`
    (`:human` / `{:llm, _}` / `:external`). (ADR-0005.)
-3. **The pure core stays pure and replay stays deterministic.** `apply_command/2`,
-   `replay/2`, the `run/2` bodies, `History`, `Blame`, `Coord`, `Fuzzy`, `Selection`, `Width` are
-   `value -> value`. A recorded command list replays to the same state — the
+3. **The pure core stays pure and replay stays deterministic.** `Geex.Runner`, the
+   commands' `run/2` bodies, `History`, `Blame`, `Coord`, `Fuzzy`, `Selection`, `Width` are
+   `value -> value`, and nothing they call reaches a process, the clock, a file or chance:
+   `test/geex/purity_test.exs` reads the compiled code, theirs and that of every other module
+   listed there as pure (ADR-0014). A recorded command list replays to the same state — the
    §15c golden-pair cassette (`test/geex/cassette_test.exs`) pins it; never
    regenerate the golden from the replay under test.
 4. **The terminal belongs to the renderer.** In TUI mode only
@@ -142,7 +144,7 @@ inject a stub via `Geex.Reconcile`'s `:start_watcher` option.
 
 ## Conventions when you touch code
 
-- **Pure fn naming:** `Dispatch.apply_command/2`, never `apply/2` (collides with
+- **Pure fn naming:** `Runner.apply_command/2`, never `apply/2` (collides with
   `Kernel.apply`). Check for name collisions in the module before adding a
   helper (`Protocol.route/2` is the JSON-RPC router).
 - **Assert against values, never rendered bytes** — buffer text, cursor, the
@@ -231,7 +233,7 @@ session's `Co-Authored-By` trailer.
   (default `~/.local/share/geex/`), each with `installed.json` written last; `geex install NAME |
   --list | ./pkg`; `GEEX_CATALOG_URL` (a `file://` dir or `http(s)://` base) replaces the release
   host. Tests get their own `data_dir`. Only `Geex.Install` touches the network, and only on
-  the user's word (a test reads the import tables). Compiled grammars cache in
+  the user's word (a test reads the compiled code). Compiled grammars cache in
   `$XDG_CACHE_HOME/geex/wasm` (off under test: `wasm_cache`)
 - durable ledger (ADR-0033): `$XDG_STATE_HOME/geex/ledger/<key>.jsonl` (default
   `~/.local/state/geex/ledger/`; `<key>` = 16 hex of the sha256 of the absolute path),
