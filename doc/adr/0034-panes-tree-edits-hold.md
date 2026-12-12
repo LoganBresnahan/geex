@@ -13,7 +13,8 @@
   **Amended** 2026-10-18 again: the edits list is kept across restarts (`edits.jsonl`).
   **Amended** 2026-10-19: the tree's file operations (empty directories made here show; what an
   operation made is highlighted; edits rows keep a renamed file's old path). **Amended**
-  2026-12-11, three times: the file watches (BUG-30; BUG-34, and what it left).
+  2026-12-11, three times: the file watches (BUG-30; BUG-34, and what it left), and the first of
+  them again 2026-12-12 (BUG-57).
 - **Date:** 2026-10-15
 - **Relates to:** [ADR-0028](0028-editor-shell-and-minibuffer.md) (the shell; it deferred tabs and
   the file tree "behind the pane system"), [ADR-0014](0014-editor-state-and-dispatch-ownership.md)
@@ -578,7 +579,9 @@ watchers started a watch on a folder that wasn't there.
 - **No watch on a folder that isn't there.** The tree's watcher starts no worker when the root is
   missing, and stops the one it had; the next read starts one once the root exists.
   `Geex.Reconcile` skips an open file's folder that isn't there, so the next open of a file there
-  watches it.
+  watches it. *2026-12-12 (BUG-57):* nor on a folder you may not read. One watch covers the whole
+  tree, and `inotifywait` ends at the first folder it can't watch, so a database container's data
+  folder, owned by another user, was enough to stop the tree following the project.
 - **Found on the way (BUG-34):** §5's "a worker that stops (a directory gone before `inotifywait`
   started) asks for a read" doesn't happen. When `inotifywait` exits on its own, the library's
   shell is still waiting on its stdin, so no exit reaches the worker and nothing tells the

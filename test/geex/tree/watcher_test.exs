@@ -190,6 +190,45 @@ defmodule Geex.Tree.WatcherTest do
     assert length(level1) == length(names)
   end
 
+  # A directory nobody may read, root excepted: then it is watched like any other.
+  defp lock!(dir) do
+    File.mkdir_p!(dir)
+    File.chmod!(dir, 0o000)
+    on_exit(fn -> File.chmod(dir, 0o700) end)
+    File.ls(dir) == {:error, :eacces}
+  end
+
+  # `inotifywait` given one it can't watch ends, the rest unwatched (BUG-57).
+  test "a directory you may not read is left out", %{root: root} do
+    if lock!(Path.join(root, "data")) and lock!(Path.join(root, "lib/geex/cache")) do
+      w = start(start_worker: stub(self()))
+      files = Watcher.dirs_of(["README.md", "lib/geex/a.ex"])
+      Watcher.watch(w, root, files, self())
+      assert_receive {:started, worker, dirs}
+      assert dirs == [root | Enum.map(~w(_build empty lib lib/geex), &Path.join(root, &1))]
+
+      # One made later, and one under it.
+      made = Path.join(root, "made")
+      File.mkdir_p!(Path.join(made, "open"))
+      lock!(Path.join(made, "shut"))
+      send(w, {:file_event, worker, {made, [:created, :isdir]}})
+      assert_receive {:started, _worker, dirs}
+      assert Enum.filter(dirs, &String.starts_with?(&1, made)) == [made, Path.join(made, "open")]
+
+      # One that was watched, and is shut by the next read.
+      lock!(Path.join(made, "open"))
+      Watcher.watch(w, root, files, self())
+      assert_receive {:started, _worker, dirs}
+      assert Enum.filter(dirs, &String.starts_with?(&1, made)) == [made]
+
+      # And in a tree of too many, of which only the top is watched.
+      many = for i <- 1..5_000, do: "gone/#{i}"
+      Watcher.watch(w, root, many, self())
+      assert_receive {:started, _worker, dirs}
+      assert dirs == [root | Enum.map(~w(_build empty lib made), &Path.join(root, &1))]
+    end
+  end
+
   test "watch/4 is a no-op when no watcher runs" do
     assert Watcher.watch(:no_such_tree_watcher, "/x", ["."], self()) == :ok
   end
@@ -222,6 +261,15 @@ defmodule Geex.Tree.WatcherTest do
       after
         200 -> :ok
       end
+    end
+
+    test "a directory you may not read doesn't stop the watch of the others", %{root: root} do
+      lock!(Path.join(root, "data"))
+      w = start(delay_ms: 20)
+      Watcher.watch(w, root, ["."], self())
+      watching(root, root)
+      File.write!(Path.join(root, "lib/b.ex"), "")
+      assert_receive {:geex_tree_changed, ^root}
     end
 
     test "a new file, a file in a new directory, and a deleted file are each reported",

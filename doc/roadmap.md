@@ -12,7 +12,7 @@ undo, replay, collab, provenance, MCP export, and the dogfood loop all fall out 
 
 ## Where we are
 
-**Current (2026-12-12):** 2082 tests + 106 properties + 257 doctests green, `--warnings-as-errors`
+**Current (2026-12-12):** 2084 tests + 106 properties + 257 doctests green, `--warnings-as-errors`
 clean, under Elixir 1.20.5. The latest release is 0.9.0 (2026-12-08), naming the catalog's
 `catalog-v4`. What has landed since is under "Unreleased" in [CHANGELOG.md](../CHANGELOG.md).
 
@@ -31,7 +31,7 @@ theirs when they are done: commits and ADRs name them.
 
 | | Item | What is left |
 |---|---|---|
-| **Now** | bugs | BUG-57 and BUG-58, the tree's watch and a start in a deleted folder ([bugs.md](bugs.md)) |
+| **Now** | bugs | BUG-58, a start in a deleted folder ([bugs.md](bugs.md)) |
 | **Next** | 26 | One helper for the loop's background work; then the search, the tree, the minibuffer and the mouse out of `loop.ex`, each when it is next worked on |
 | | 2 | The typed commands `Loop.Verbs` still spells out by hand, read from the catalog as the rest are |
 | **Wanted,** nothing started | 20.3 | Choosing your own keys in `Alt+Y` (the rules are in [adr/0047](adr/0047-every-key-runs-a-named-command.md) §7), and ready-made sets for either hand (20.4) |

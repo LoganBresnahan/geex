@@ -13,6 +13,9 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
   "couldn't open FILE: permission denied", with every key working. Named beside other files, it is
   said the same way and the others open. A file in a folder you may not enter is refused too, where it
   looked like a new, empty one (BUG-56).
+- **The tree keeps following a project with a folder you can't read.** A database's data folder, owned by
+  another user, was enough for files made outside geex to stop showing in the tree until `Alt+F` or
+  `Alt+T` (BUG-57, ADR-0034).
 - **One slow file doesn't cost you the others.** When a file took over five seconds to open, for a
   history of 100,000 edits or a slow disk, the rest of the last session, or of the files you named,
   didn't open, and the screen stayed empty meanwhile. They now all open, in order, and until then geex

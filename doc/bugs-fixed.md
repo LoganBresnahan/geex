@@ -8,6 +8,25 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-57 — One folder that can't be read stops the tree following the whole project  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, starting the installed
+  program in odd ways. A database container's data folder, owned by another user, was enough, whether git
+  ignores it or not. In every release so far.
+- **Symptom:** a file made outside geex didn't show in the tree by itself: not within six seconds, where it
+  takes 0.16 in a project without such a folder. `Alt+F` and `Alt+T` read the tree again and showed it.
+  Only the log said so: `geex tree: the file watch keeps stopping; new files show on Alt+F`.
+- **Cause (verified):** `Geex.Tree.Watcher` names each folder to one `inotifywait`, the root's own
+  subfolders among them, and `inotifywait` exits at the first it can't watch (`Couldn't watch …/pgdata:
+  Permission denied`). It was started again with the same folders, and given up on the third time.
+- **Fix:** a folder you may not read is left out, wherever it comes from: a read of the tree, one made
+  while geex runs, one shut since, the top of a tree too big to watch whole. git can't list what is in it
+  either, so the tree has nothing to show of it.
+- **Not touched:** the watch on open files has an `inotifywait` for each folder, so one that fails takes
+  no other with it.
+
+---
+
 ## BUG-56 — Started on a file it can't read, geex takes no key, not even to quit  ✅ FIXED (2026-12-12)
 
 - **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, looking into BUG-55. In

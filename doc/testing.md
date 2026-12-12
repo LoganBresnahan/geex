@@ -9283,3 +9283,20 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
   properties + 257 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
 - **Not checked:** a disk that is itself slow, and a file that slow opened from inside, which still holds
   the editor (roadmap item 9).
+
+### 2026-12-12 — The tree follows a project with a folder nobody may read (BUG-57)
+
+- **Live, the installed build against the checkout,** in a private tmux with scratch files and state: a git
+  project with `pgdata/`, no permissions on it, git-ignored and then not. The installed `a298bd9` shows a
+  new file not within 5 s, and its log has "the file watch keeps stopping". The checkout shows it 0.16 s
+  after it is made, at the root and in a folder that is unfolded, with nothing in the log.
+- **`inotifywait` and `access` asked directly:** a folder without read permission ends the first ("Couldn't
+  watch noread: Permission denied") and is `:write` to the second; one you may read but not enter is
+  watched, and `:read_write`. So what is left out is what it would fail on.
+- **The tests, checked by undoing the fix:** each of its four places was put back in a scratch copy on its
+  own, and a test failed. The first round found one without a test, a folder shut after it was watched; it
+  has one now. One runs the real `inotifywait`.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2084 tests + 106
+  properties + 257 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+- **Not checked:** macOS, whose watch is the library's own program, and a run as root, who may read
+  everything: there the new tests have nothing to leave out, and the first passes without asking.

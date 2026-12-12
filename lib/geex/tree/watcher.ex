@@ -18,6 +18,8 @@ defmodule Geex.Tree.Watcher do
   ignore, and stays watched while it exists, even empty: `mkdir -p a/b`, then a file in `a/b`
   later, is seen. Without that, `a/b` would wait for a read to list a file in it.
 
+  A directory you may not read is left out: one such ends the watch of all the others (BUG-57).
+
   The watch is one `Geex.Watch` (`inotifywait`) over every directory. When the set changes, a
   new watch starts before the old one stops, so nothing falls in between. If `inotify-tools` is
   missing, the tree is re-read only on `Alt+F`/`Alt+T`, as before, and the log says so once. A
@@ -81,7 +83,7 @@ defmodule Geex.Tree.Watcher do
 
   @impl true
   def handle_cast({:watch, root, rel_dirs, notify}, state) do
-    made = if state.root == root, do: Enum.filter(state.made, &Geex.Disk.dir?/1), else: []
+    made = if state.root == root, do: Enum.filter(state.made, &watchable?/1), else: []
     state = %{state | notify: notify, made: made}
 
     dirs =
@@ -164,7 +166,7 @@ defmodule Geex.Tree.Watcher do
   @doc false
   # `dirs` and every directory under them, level by level, but version control's own folders
   # (`.git`, `.hg`, `.svn`; a dot folder is watched like any other, BUG-25) and what git ignores
-  # under `root`; at most @max_dirs.
+  # under `root`, and what can't be watched (`watchable?/1`); at most @max_dirs.
   @spec new_dirs(String.t(), [String.t()]) :: [String.t()]
   def new_dirs(root, dirs), do: new_dirs(root, dirs, [])
 
@@ -174,7 +176,7 @@ defmodule Geex.Tree.Watcher do
     level =
       level
       |> Enum.reject(&(Path.basename(&1) in ~w(.git .hg .svn)))
-      |> Enum.filter(&Geex.Disk.dir?/1)
+      |> Enum.filter(&watchable?/1)
       |> not_ignored(root)
 
     acc = acc ++ level
@@ -237,9 +239,9 @@ defmodule Geex.Tree.Watcher do
     state
   end
 
-  # The directories to watch, absolute and existing: the root, each that holds a listed file,
-  # and each one's immediate subdirectories, a dot folder too, never a version control folder or
-  # a symlinked one (`subdirs/1`).
+  # The directories to watch, absolute, each one there and readable (`watchable?/1`): the root, each
+  # that holds a listed file, and each one's immediate subdirectories, a dot folder too, never a
+  # version control folder or a symlinked one (`subdirs/1`).
   defp watch_dirs(root, rel_dirs) do
     root = Path.expand(root)
     held = Enum.uniq([root | Enum.map(rel_dirs, &Path.expand(&1, root))])
@@ -248,11 +250,22 @@ defmodule Geex.Tree.Watcher do
     dirs =
       if length(held) > @max_dirs,
         do: held,
-        else: Enum.uniq(held ++ Enum.flat_map(held, &subdirs/1)) |> Enum.filter(&Geex.Disk.dir?/1)
+        else: Enum.uniq(held ++ Enum.flat_map(held, &subdirs/1)) |> Enum.filter(&watchable?/1)
 
     if length(dirs) > @max_dirs,
-      do: {:capped, length(dirs), Enum.sort([root | subdirs(root)])},
+      do:
+        {:capped, length(dirs), Enum.sort([root | subdirs(root)]) |> Enum.filter(&watchable?/1)},
       else: {:ok, Enum.sort(dirs)}
+  end
+
+  # `inotifywait` ends at the first directory it can't watch, whichever others it was given: one
+  # that isn't there, or one you may not read, as a database container's data often is, git
+  # ignoring it or not (BUG-57).
+  defp watchable?(dir) do
+    case Geex.Disk.stat(dir) do
+      {:ok, %{type: :directory, access: access}} -> access in [:read, :read_write]
+      _ -> false
+    end
   end
 
   defp subdirs(dir) do

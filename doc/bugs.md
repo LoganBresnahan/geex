@@ -22,19 +22,6 @@ what was ruled out.
 - **Cause (seen):** the VM's own loader refuses to start there, before any of geex's code runs.
 - **Recommended fix:** the launcher (`rel/launcher.sh.eex`) looks first, and says the folder is gone.
 
-## BUG-57 — One folder that can't be read stops the tree following the whole project
-
-- **Status:** open. Found 2026-12-12, the same way. A database container's data folder, owned by
-  another user, is enough, whether git ignores it or not.
-- **Symptom:** a file made outside geex doesn't show in the tree by itself: not within six seconds,
-  where it takes 0.16 in a project without such a folder. `Alt+F` and `Alt+T` read the tree again and
-  show it. Only the log says so: `geex tree: the file watch keeps stopping; new files show on Alt+F`.
-- **Cause (verified):** `Geex.Tree.Watcher` names each folder to `inotifywait`, the root's own
-  subfolders among them, and `inotifywait` exits at the first it can't watch (`Couldn't watch
-  …/pgdata: Permission denied`). It is started again with the same folders, and given up on the third
-  time.
-- **Recommended fix:** leave out of the list a folder that can't be read (`watch_dirs/2`, `new_dirs/2`).
-
 ## BUG-28 — Keys typed while the screen was stalled arrive together, and Esc then a letter reads as Alt+letter
 
 - **Status:** parked (2026-12-11, at the maintainer's word; to revisit if it shows outside a
