@@ -8977,3 +8977,18 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
   which is a bug of its own, next.
 - `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2034
   tests + 95 properties + 251 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+
+### 2026-12-12 — An edit on a line before the first (BUG-46)
+
+- **Found** by the same review, at the buffer. Here it was sent over the wire, to `mix geex.serve` on
+  loopback: three lines, `replace` from {-1, 0} to {-1, 2}. The answer was five lines with the whole
+  text in them again; now it is `error: :row_out_of_range`, the text as it was, and an edit on line 0
+  after it works.
+- **Tests:** each command on line -1, and a `replace` ending on line 0, refused alone, for a view, and
+  in a group, with the text, the history and the change clock unchanged; the same through
+  `tools/call`; and a ledger that recorded two such commands replays to the text they made. The
+  first two fail on the code before, the third passes on both. A negative column or count was
+  refused already.
+- **Mutations**, in a scratch copy: five, all caught.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2037
+  tests + 95 properties + 251 doctests, 0 failures, twice, the second with `--warnings-as-errors`.

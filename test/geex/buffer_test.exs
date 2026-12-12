@@ -12,7 +12,7 @@ defmodule Geex.BufferTest do
   alias Geex.Gen
   alias Geex.Command
   alias Geex.Command.Meta
-  alias Geex.Commands.{Delete, Insert}
+  alias Geex.Commands.{Delete, Edit, Insert, Replace}
 
   defp insert(line, col, text) do
     {:ok, cmd} = Insert.parse(%{line: line, col: col, text: text})
@@ -167,6 +167,38 @@ defmodule Geex.BufferTest do
       assert Buffer.blame(buf, 2, 10) == Enum.slice(blame, 2, 10)
       assert Buffer.blame(buf, 9, 3) == []
     end
+  end
+
+  # BUG-46: `Doc` counts a negative row from the end, and a replace across such rows put the text
+  # there twice.
+  test "a row before the first is refused as one past the last is, alone or in a group", %{
+    buf: buf
+  } do
+    {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "line 1\nline 2\nline 3"))
+    before = Buffer.snapshot(buf)
+    on = fn {:ok, command} -> Command.put_meta(command, Meta.human()) end
+
+    replace = fn from, to ->
+      on.(Replace.parse(%{start_line: from, start_col: 0, end_line: to, end_col: 2, text: "Z"}))
+    end
+
+    for command <- [
+          insert(-1, 0, "Z"),
+          on.(Delete.parse(%{line: -1, col: 0, count: 2})),
+          replace.(-1, -1),
+          replace.(-1, 0),
+          insert(3, 0, "Z")
+        ] do
+      assert Buffer.dispatch(buf, command) == {:error, :row_out_of_range}
+      assert Buffer.dispatch(buf, command, reply: :view) == {:error, :row_out_of_range}
+      group = [insert(0, 0, "x"), command]
+      assert Buffer.dispatch_group(buf, group, baseline: "") == {:error, :row_out_of_range}
+      assert Buffer.snapshot(buf) == before
+    end
+
+    # The search/replace edit has no rows of its own.
+    edit = on.(Edit.parse(%{edits: [%{search: "line 3", replace: "end"}]}))
+    assert {:ok, %{text: "line 1\nline 2\nend"}} = Buffer.dispatch(buf, edit)
   end
 
   # BUG-38: the text a buffer serves is joined once per change and kept with the editor it was

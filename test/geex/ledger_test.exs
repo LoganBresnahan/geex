@@ -513,6 +513,31 @@ defmodule Geex.LedgerTest do
   defp damage(list, [i], :gone), do: List.delete_at(list, i)
   defp damage(list, [i | at], value), do: List.update_at(list, i, &damage(&1, at, value))
 
+  # BUG-46: a buffer refuses such a row now, but a ledger from before may hold a command that
+  # counted one from the end, and it must make what it made (invariant 3).
+  test "a command recorded on a row before the first replays as it did", ctx do
+    File.write!(ctx.doc, "a\nb")
+    File.mkdir_p!(ctx.ledger)
+    {:ok, insert} = Insert.parse(%{line: -1, col: 0, text: "Z"})
+
+    {:ok, replace} =
+      Replace.parse(%{start_line: -1, start_col: 0, end_line: -1, end_col: 1, text: "Y"})
+
+    entries = [
+      {:open, %{path: ctx.doc, base: "a\nb", geex: "0.9.0"}},
+      {:cmd, Command.put_meta(insert, Meta.human())},
+      {:cmd, Command.put_meta(replace, Meta.human())}
+    ]
+
+    lines = Enum.map(entries, &Codec.encode(&1, DateTime.utc_now()))
+    File.write!(Ledger.file(ctx.ledger, ctx.doc), lines)
+
+    buf = open(ctx)
+    assert Buffer.snapshot(buf).text == "Zb\nYb\na\nZb"
+    assert {:ok, %{text: "a\nZb"}, _} = Buffer.undo(buf)
+    close(buf)
+  end
+
   describe "the file and its lock" do
     test "nothing is written for a buffer that never changes", ctx do
       File.write!(ctx.doc, "a\n")

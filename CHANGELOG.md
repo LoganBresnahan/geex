@@ -12,6 +12,9 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
   line of it damaged in a way that left it valid JSON kept the file from opening, with no word why,
   or took the editor down as it drew the file. The history is now kept up to that line and the
   damaged one set aside, as with any other damage (BUG-47, ADR-0033).
+- **An agent's edit on a line before the first is refused.** Through the MCP server (`mix
+  geex.serve`), a `replace` from line -1 left the text in the file twice, and an `insert` there
+  changed the last line. Both now answer `row_out_of_range`, as for a line past the end (BUG-46).
 - **Holding a key down in a big highlighted file keeps up.** Each frame waited for the highlighter,
   which went through every coloured word of the file again for each character once you had typed 32
   since it last caught up. In a 900 KB Elixir file a held key's frame took 36 ms and now takes 3,

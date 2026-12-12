@@ -28,6 +28,23 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-46 — An edit on a line before the first changes the last, or doubles the text  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 (verification in testing.md). Found by a review of the document core.
+  Pre-existing since the first edit tools; BUG-39's and ADR-0058's rewrites kept it on purpose, so
+  that old ledgers replay the same.
+- **Symptom (seen live, over loopback):** the MCP server's `replace` from line -1 to line -1 of three
+  lines answers with five: the last line edited, and the whole text again after it. `insert` and
+  `delete` on line -1 edit the last line. No key or typed command makes such an edit.
+- **Cause (verified):** a row before the first counts from the end, as `Enum.at/2` does. Lines are
+  numbered from 0 for an agent, so an off-by-one gives -1. A row past the end is refused, a column
+  before the first is too, and this was not.
+- **Fix:** the buffer refuses it, alone or in a group, with the same `:row_out_of_range`. The
+  commands themselves still take one, because a ledger may have recorded it and must replay to what
+  it made (invariant 3).
+
+---
+
 ## BUG-45 — A key held down in a big highlighted file falls behind  ✅ FIXED (2026-12-12)
 
 - **Status:** fixed 2026-12-12, the day it was found

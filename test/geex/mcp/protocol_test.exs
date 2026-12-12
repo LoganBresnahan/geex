@@ -270,6 +270,30 @@ defmodule Geex.MCP.ProtocolTest do
       assert [%{"text" => "error: :row_out_of_range"}] = result["content"]
     end
 
+    # BUG-46: -1 was the last line, and this answered with the text twice over.
+    test "a line before the first is refused like one past the last, the text left alone" do
+      request(1, "tools/call", %{
+        "name" => "insert",
+        "arguments" => %{"line" => 0, "col" => 0, "text" => "line 1\nline 2\nline 3"}
+      })
+
+      replace = %{
+        "name" => "replace",
+        "arguments" => %{
+          "start_line" => -1,
+          "start_col" => 0,
+          "end_line" => -1,
+          "end_col" => 2,
+          "text" => "Z"
+        }
+      }
+
+      %{"result" => result} = frame(request(2, "tools/call", replace))
+      assert result["isError"] == true
+      assert [%{"text" => "error: :row_out_of_range"}] = result["content"]
+      assert {:ok, %{text: "line 1\nline 2\nline 3"}} = Session.snapshot()
+    end
+
     test "an unknown tool → -32602 (protocol error, not a result)" do
       params = %{"name" => "frobnicate", "arguments" => %{}}
       assert %{"error" => %{"code" => -32602}} = frame(request(1, "tools/call", params))

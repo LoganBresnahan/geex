@@ -534,13 +534,12 @@ defmodule Geex.Buffer do
       do: {:reply, {:error, :stale}, state}
 
   def handle_call({:dispatch, command, _seq, reply}, _from, state) do
-    case History.dispatch(state.history, command) do
-      {:ok, history} ->
-        {answer, new_state} = state |> applied(history, command) |> answer_of(reply)
-        {:reply, {:ok, answer}, new_state}
-
-      {:error, _reason} = error ->
-        {:reply, error, state}
+    with :ok <- in_rows([command]),
+         {:ok, history} <- History.dispatch(state.history, command) do
+      {answer, new_state} = state |> applied(history, command) |> answer_of(reply)
+      {:reply, {:ok, answer}, new_state}
+    else
+      {:error, _reason} = error -> {:reply, error, state}
     end
   end
 
@@ -786,6 +785,17 @@ defmodule Geex.Buffer do
 
   def handle_call({:end_write, _result}, _from, state),
     do: {:reply, {:error, :not_writing}, state}
+
+  # A row before the first is no row, and is refused as one past the last is: `Doc` counts it from
+  # the end, and a replace across such rows left the text there twice (BUG-46). Refused here and
+  # not by the command, because a ledger recorded before this may hold one, and its replay must
+  # make what it made (invariant 3).
+  defp in_rows(commands),
+    do: if(Enum.any?(commands, &before_first?/1), do: {:error, :row_out_of_range}, else: :ok)
+
+  defp before_first?(%{start_line: from, end_line: to}), do: from < 0 or to < 0
+  defp before_first?(%{line: line}), do: line < 0
+  defp before_first?(_command), do: false
 
   # A dispatched command took effect (`history` is `state.history` with it applied): record it
   # and tell the subscribers. The edit's byte footprint against the *pre-edit* doc lets a
@@ -1040,23 +1050,22 @@ defmodule Geex.Buffer do
     baseline = Keyword.get(opts, :baseline)
     {commands, credited?} = credit_held(commands, baseline, state)
 
-    case History.group(state.history, commands, baseline) do
-      {:ok, history} ->
-        state = if credited?, do: drop_held(state), else: state
-        state = if baseline, do: caught_up(state, baseline), else: state
-        {before, state} = text_of(state)
-        entry = group_entry(:group, history, length(commands), Keyword.get(opts, :baseline))
-        {after_text, new_state} = text_of(record(%{state | history: history}, entry))
-        # One notification for the group: the byte footprint is the diff of the whole
-        # transition (the same exact splice undo/redo uses), not a per-command footprint.
-        notify_change(new_state, Footprint.between(before, after_text))
-        new_state = if baseline, do: notify_synced(new_state), else: new_state
-        if notice = opts[:notice], do: notify_notice(new_state, notice)
-        {snapshot, new_state} = snapshot_of(new_state)
-        {:reply, {:ok, snapshot}, new_state}
-
-      {:error, _reason} = error ->
-        {:reply, error, state}
+    with :ok <- in_rows(commands),
+         {:ok, history} <- History.group(state.history, commands, baseline) do
+      state = if credited?, do: drop_held(state), else: state
+      state = if baseline, do: caught_up(state, baseline), else: state
+      {before, state} = text_of(state)
+      entry = group_entry(:group, history, length(commands), Keyword.get(opts, :baseline))
+      {after_text, new_state} = text_of(record(%{state | history: history}, entry))
+      # One notification for the group: the byte footprint is the diff of the whole
+      # transition (the same exact splice undo/redo uses), not a per-command footprint.
+      notify_change(new_state, Footprint.between(before, after_text))
+      new_state = if baseline, do: notify_synced(new_state), else: new_state
+      if notice = opts[:notice], do: notify_notice(new_state, notice)
+      {snapshot, new_state} = snapshot_of(new_state)
+      {:reply, {:ok, snapshot}, new_state}
+    else
+      {:error, _reason} = error -> {:reply, error, state}
     end
   end
 
