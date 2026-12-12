@@ -8,6 +8,9 @@ decision record (`doc/adr/`) or the bug (`doc/bugs.md`) behind it. Install or up
 
 ### Fixed
 
+- **`Alt+R` on a change a compacted ledger no longer holds says so.** After `mix geex.ledger
+  compact`, taking back an older change answered that it already read as it did before, which it
+  didn't (BUG-44).
 - **A long line typed in `Alt+M` stays in view.** Past the right edge of the bottom row, what you
   typed didn't show and the cursor stayed in the last column. The row now scrolls with the cursor,
   in every prompt, and a question too long for the terminal ends on how to answer it (BUG-43).

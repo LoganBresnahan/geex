@@ -7,6 +7,21 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
+## BUG-44 — Taking back a change the ledger compacted away says it already reads as it did  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 (verification in testing.md). Found building undo from a kept state
+  (BUG-41). Pre-existing since compaction was built.
+- **Symptom:** after `mix geex.ledger compact`, `Alt+R` or `Alt+Shift+R` on a line an agent or an
+  outside program wrote before the cut answers "that change already reads as it did before",
+  with the line still as they left it.
+- **Cause (verified: a compacted ledger reopened, `Buffer.plan_revert/3` on its line):** the
+  checkpoint keeps who wrote each line, with the change's id, and not its commands.
+  `Geex.Revert.plan/3` looked for them, found none, and compared the text with itself.
+- **Fix:** with none of the change's commands in the history the answer is `:not_found`, which the
+  editor says as "couldn't find that change in the history".
+
+---
+
 ## BUG-43 — A line typed past the right edge of the minibuffer is out of sight  ✅ FIXED (2026-12-11)
 
 - **Status:** fixed 2026-12-11, the day it was found (verification in testing.md). Found by the

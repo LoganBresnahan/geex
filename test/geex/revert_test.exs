@@ -118,6 +118,17 @@ defmodule Geex.RevertTest do
     assert info.actor == :external
   end
 
+  # BUG-44: a compacted ledger's checkpoint keeps who wrote each line, not the commands that did.
+  # Such a change can't be taken back, which isn't the same as having been.
+  test "a change folded into a compacted ledger's checkpoint isn't found, whatever came since" do
+    h = History.new("a\nb\n") |> outside("a\nB\n")
+    h = History.from_checkpoint(History.text(h), Blame.entries(h.blame), h.synced, h.next_group)
+
+    for h <- [h, type(h, 0, 0, "x"), outside(h, "A\nB\n")], scope <- [:hunk, :call] do
+      assert Revert.plan(h, 1, scope) == {:error, :not_found}
+    end
+  end
+
   test "Alt+R reverts the hunk under the cursor; Alt+H is still line start" do
     assert Geex.Loop.Keymap.resolve(
              Geex.Loop.Bindings.translate({:alt, ?r}, Geex.Loop.Bindings.defaults()),

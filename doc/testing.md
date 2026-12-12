@@ -8822,3 +8822,13 @@ real run (the next push).
 change already reads as it did before (BUG-44, next).
 
 **Not checked:** the maintainer's own ledgers, which weren't read.
+
+### 2026-12-12 — A change the ledger compacted away isn't "already reverted" (BUG-44)
+
+- `revert_test.exs`: a line whose change is in a compacted ledger's checkpoint plans to
+  `:not_found`, for the hunk and for the whole call, with nothing typed since, with an edit of
+  yours and with a later outside change. It failed before the fix, with `:already_reverted`.
+- **Live**, a compacted ledger reopened in tmux: `Alt+R` and `Alt+Shift+R` on the line say
+  "couldn't find that change in the history".
+- `mix test`: 2018 tests + 88 properties + 248 doctests, 0 failures, twice, the second with
+  `--warnings-as-errors`.

@@ -38,7 +38,9 @@ defmodule Geex.Revert do
   `{:error, :not_a_change}` when no reconcile group last wrote that line (your own edits, or
   text as loaded); `{:error, {:overlap, actor, ranges}}` with the 1-based line ranges, in the
   current text, of the later changes in the way; `{:error, :already_reverted}` when the text
-  already reads as it did before.
+  already reads as it did before; `{:error, :not_found}` when a later change rewrote the line, or
+  the history no longer holds the change (a compacted ledger's checkpoint keeps only who wrote
+  each line).
   """
   @spec plan(History.t(), non_neg_integer(), scope()) ::
           {:ok, [struct()], info()} | {:error, reason()}
@@ -105,14 +107,16 @@ defmodule Geex.Revert do
     end
   end
 
-  # The text just before and just after the group's commands.
+  # The text just before and just after the group's commands, or `:not_found` with none of them
+  # in the history: they are in a compacted ledger's checkpoint (BUG-44).
   defp around(h, group) do
     {earlier, rest} =
       h |> History.commands_oldest_first() |> Enum.split_while(&(not in_group?(&1, group)))
 
-    {first, n} = {length(earlier), rest |> Enum.take_while(&in_group?(&1, group)) |> length()}
+    first = length(earlier)
 
-    with {:ok, before, _blame} <- History.state_after(h, first),
+    with n when n > 0 <- rest |> Enum.take_while(&in_group?(&1, group)) |> length(),
+         {:ok, before, _blame} <- History.state_after(h, first),
          {:ok, after_state, _blame} <- History.state_after(h, first + n) do
       {:ok, EditorState.text(before), EditorState.text(after_state)}
     else
