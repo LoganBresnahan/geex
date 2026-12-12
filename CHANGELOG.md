@@ -8,6 +8,13 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 
 ### Fixed
 
+- **One accent in a very long line doesn't slow every key.** In a 2 MB line of minified code with a
+  single © or accented letter, each key after it took 0.25 to 0.4 s, and now takes 0.02, as in a line
+  without one. `Alt+\` there no longer reads 800 KB back for a bracket beside it, and `Alt+O`, `Alt+U`
+  and `Alt+8` in a word of thousands of characters no longer read the whole line (BUG-53, ADR-0035).
+- **Replacing thousands of matches on one line takes a moment.** `replace` in a minified file worked
+  for a minute and a half before it asked, for 57,000 matches on a line of 2 MB, and now takes half a
+  second (BUG-54).
 - **A big rewrite from outside is taken in at once.** When a formatter, a script or an agent had
   changed thousands of lines of a file you have open, `Alt+D`, a save, or opening the file again held
   the editor for seconds: 6.3 for 2,000 lines changed of 4,000, and now 0.1. `revert-call` of such a

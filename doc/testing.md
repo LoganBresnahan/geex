@@ -9139,3 +9139,39 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
   edit, its marks and its revert, but for the time of day.
 - `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2059
   tests + 105 properties + 257 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+
+### 2026-12-12 — Very long lines: one accent doesn't slow every key, and a replace goes along once (BUG-53, BUG-54)
+
+- **BUG-53, live** in tmux, a key at the end of a 2 MB line until the screen shows it, the median of
+  seven, in milliseconds, before and after:
+
+  | | ASCII | one © near its start | in a word of 20,000 characters | two accents every 37 |
+  |---|---|---|---|---|
+  | a comma typed | 25, 20 | 388, 19 | 26, 23 | 427, 118 |
+  | Left | 17, 15 | 259, 16 | 19, 16 | 399, 90 |
+  | a quote typed | 38, 32 | 399, 32 | 37, 33 | 460, 156 |
+  | `Alt+\` on a brace | 21, 19 | 549, 17 | 24, 21 | 579, 101 |
+  | `Alt+U` | 462, 322 | 453, 497 | 419, 22 | 459, 521 |
+
+  `Alt+U` in the other three goes over 2 MB without a space. A line of 200 KB in Japanese takes
+  what it did: a comma 70, Left 45, a quote 90.
+
+- **In one process:** measuring a 2 MB line of JSON with an é at its start, 152 → 1.1 ms; all ASCII,
+  2.3 → 1.1; two accents every 37 characters, 147 → 22; French, 160 → 89; Japanese and Russian as
+  before (about 100 and 200). `Alt+\` beside its brace at the end of such a line, 203 → 2 ms. `Alt+O`
+  from inside a word of 7,000 characters on a 4 MB line, 360 → 7 ms.
+- **BUG-54:** replacing 57,000 matches on one line of 2 MB, 98 s → 0.6, and 1.0 with an accent in it
+  (35 s with each match cut out by `String.split_at/2`, which was tried first). 8,000 on 280 KB, 1,350 →
+  82 ms.
+- **Held to the old answers:** a property compares each place `Width.seek/3` finds, by column, by
+  display column and at the end, with a walk over the line's characters; another compares `Alt+\` on
+  long lines, from anywhere and from each bracket, with a plain read of the whole line. Both also pass
+  on the code before. 22 mutants planted in a scratch copy: 19 caught at first, two more once a test was
+  added for what they showed (DEL's width; a search that must end where it stopped reading), and one
+  changed no answer, counting fewer characters at a time than it may.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2067
+  tests + 106 properties + 256 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+  The 30 properties near these two fixes and BUG-52's: 10,000 runs each, green. The
+  scripted session's 56 screens are the same as before.
+- **Not tested:** a frame or a key on a long line of a script that joins letters (Hindi, Arabic),
+  beyond what the generators hold.

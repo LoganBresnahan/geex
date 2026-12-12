@@ -41,32 +41,34 @@ defmodule Geex.Loop.LongLineLoopTest do
     {mine + buffers, work(frame(after_key), buffer)}
   end
 
-  test "keys, typing and the repaint near the end of a 2 MB line", %{dir: dir} do
-    line = String.duplicate("ab, cd ", 300_000)
-    {state, buffer} = open(dir, line)
-    at = {1, String.length(line) - 10}
-    Session.set_cursor(at)
-    {:noreply, state} = Loop.handle_info(:repaint, state)
+  for {name, start} <- [{"a 2 MB line", ""}, {"a 2 MB line with an accent near its start", "é"}] do
+    test "keys, typing and the repaint near the end of #{name}", %{dir: dir} do
+      line = unquote(start) <> String.duplicate("ab, cd ", 300_000)
+      {state, buffer} = open(dir, line)
+      at = {1, String.length(line) - 10}
+      Session.set_cursor(at)
+      {:noreply, state} = Loop.handle_info(:repaint, state)
 
-    for event <- [
-          {:alt, ?o},
-          {:alt, ?u},
-          {:alt, ?8},
-          {:alt, ?\\},
-          {:alt, ?l},
-          {:char, "x"},
-          {:char, "("},
-          {:key, :enter},
-          {:key, :backspace}
-        ] do
-      {key, paint} = key_and_paint(state, buffer, at, event)
+      for event <- [
+            {:alt, ?o},
+            {:alt, ?u},
+            {:alt, ?8},
+            {:alt, ?\\},
+            {:alt, ?l},
+            {:char, "x"},
+            {:char, "("},
+            {:key, :enter},
+            {:key, :backspace}
+          ] do
+        {key, paint} = key_and_paint(state, buffer, at, event)
 
-      # Alt+\\ may read its whole 200,000-character budget (ADR-0052 §4): 3.5 million. Every other
-      # key reads a window: at most 800,000, and a repaint 350,000. The line split into its
-      # characters is 9 million.
-      bound = if event == {:alt, ?\\}, do: 10_000_000, else: 4_000_000
-      assert key < bound, "#{inspect(event)}: the key, #{key} reductions"
-      assert paint < 4_000_000, "#{inspect(event)}: the repaint, #{paint} reductions"
+        # Alt+\\ may read its whole 200,000-character budget (ADR-0052 §4): 3.7 million, 6 with
+        # the accent. Every other key reads a window: at most 1.4 million, and a repaint 1.1. A
+        # line read character by character is 34 million.
+        bound = if event == {:alt, ?\\}, do: 10_000_000, else: 4_000_000
+        assert key < bound, "#{inspect(event)}: the key, #{key} reductions"
+        assert paint < 4_000_000, "#{inspect(event)}: the repaint, #{paint} reductions"
+      end
     end
   end
 

@@ -956,11 +956,10 @@ defmodule Geex.Loop.Keymap do
     |> Stream.map(fn {g, c} -> {g, i, c} end)
   end
 
-  # Backward, an ASCII line (up to the cursor, on its line) is read byte by byte from its end;
-  # any other is read whole when it is short enough, else only its last @bracket_graphemes × 4
-  # bytes, and the search ends there: what comes before that tail isn't read. A tail's columns
-  # are counted from the end (`{:end, k}` off a line whose length isn't known yet, resolved once
-  # a pair is found, `resolve_col/2`).
+  # Backward, an ASCII line (up to the cursor, on its line) is read byte by byte from its end, any
+  # other a chunk at a time (`from_end/1`), and only its last @bracket_graphemes × 4 bytes: the
+  # search ends there. Columns are counted from the end (`{:end, k}` off a line whose length isn't
+  # known yet, resolved once a pair is found, `resolve_col/2`).
   defp graphemes_bwd(doc, {line, col}) do
     doc
     |> Doc.lines_back(line)
@@ -981,27 +980,54 @@ defmodule Geex.Loop.Keymap do
   defp backward_from(l, i, upto) do
     ascii_to = if upto == :end, do: byte_size(l), else: upto + 1
 
-    cond do
-      ascii_prefix?(l, ascii_to) ->
-        top = if upto == :end, do: byte_size(l), else: min(upto, byte_size(l))
-        {Stream.map((top - 1)..0//-1, &{binary_part(l, &1, 1), i, &1}), false}
+    if ascii_prefix?(l, ascii_to) do
+      top = if upto == :end, do: byte_size(l), else: min(upto, byte_size(l))
+      {Stream.map((top - 1)..0//-1, &{binary_part(l, &1, 1), i, &1}), false}
+    else
+      {before, rest} = if upto == :end, do: {l, ""}, else: Geex.Text.split_at(l, upto)
+      col = if rest == "", do: &{:end, &1}, else: &(upto - 1 - &1)
+      tail = utf8_tail(before, @tail_bytes)
+      {from_end(tail, &{&1, i, col.(&2)}), byte_size(tail) < byte_size(before)}
+    end
+  end
 
-      true ->
-        prefix = if upto == :end, do: l, else: l |> Geex.Text.split_at(upto) |> elem(0)
+  @chunk 4096
 
-        if byte_size(prefix) <= @tail_bytes do
-          gs = prefix |> Geex.Text.graphemes() |> Enum.with_index() |> Enum.reverse()
-          {for({g, c} <- gs, do: {g, i, c}), false}
-        else
-          tail = utf8_tail(prefix, @tail_bytes)
-          col = fn k -> if upto == :end, do: {:end, k}, else: upto - 1 - k end
-          gs = tail |> Geex.Text.graphemes() |> Enum.reverse() |> Enum.with_index()
-          {for({g, k} <- gs, do: {g, i, col.(k)}), true}
-        end
+  # The graphemes of `text` from its last one back, each given to `fun` with how many come after
+  # it, read a chunk at a time, so a search costs what it reads (BUG-53).
+  defp from_end(text, fun) when byte_size(text) <= @chunk, do: reversed(text, 0, fun)
+
+  defp from_end(text, fun) do
+    {byte_size(text), 0}
+    |> Stream.unfold(fn
+      {0, _after} ->
+        nil
+
+      {stop, k} ->
+        start = chunk_start(text, stop - @chunk)
+        chunk = text |> binary_part(start, stop - start) |> reversed(k, fun)
+        {chunk, {start, k + length(chunk)}}
+    end)
+    |> Stream.flat_map(& &1)
+  end
+
+  defp reversed(text, k, fun),
+    do: text |> Geex.Text.graphemes() |> Enum.reverse() |> Enum.with_index(&fun.(&1, k + &2))
+
+  # Byte `at` of `text`, or the nearest before it, where two printable ASCII characters meet, so
+  # that no character is cut; else the text's start.
+  defp chunk_start(_text, at) when at <= 0, do: 0
+
+  defp chunk_start(text, at) do
+    case binary_part(text, at - 1, 2) do
+      <<a, b>> when a in 0x20..0x7E and b in 0x20..0x7E -> at
+      _ -> chunk_start(text, at - 1)
     end
   end
 
   # The last `n` bytes of `b` or a few fewer, starting on a character's first byte.
+  defp utf8_tail(b, n) when byte_size(b) <= n, do: b
+
   defp utf8_tail(b, n) do
     start = byte_size(b) - n
 
@@ -1627,7 +1653,8 @@ defmodule Geex.Loop.Keymap do
   ## (minified code, a log line) as at its start. `fun` gets a window `{graphemes, lo, at_start?,
   ## at_end?}` (the graphemes from column `lo` on, and whether they reach the line's ends) and
   ## answers `{:ok, result}`, or `:edge` when it ran into a side of the window that isn't the
-  ## line's: then it runs again on the whole line, so the answer never depends on the window.
+  ## line's: then it runs again on a window 64 times as wide, up to the whole line, so the answer
+  ## never depends on the window (and a word of some thousand characters costs those, BUG-53).
 
   @window 1024
   @long_line 4096
@@ -1635,25 +1662,20 @@ defmodule Geex.Loop.Keymap do
   # move takes it (mod-verify's review of ADR-0052).
   defp with_window(doc, line, from, to, fun), do: on_window(line_body(doc, line), from, to, fun)
 
-  defp on_window(l, from, to, fun) do
-    case fun.(window(l, from, to)) do
-      {:ok, result} ->
-        result
-
-      :edge ->
-        {:ok, result} = fun.(whole(l))
-        result
+  defp on_window(l, from, to, fun, margin \\ @window) do
+    case fun.(window(l, from, to, margin)) do
+      {:ok, result} -> result
+      :edge when margin < byte_size(l) -> on_window(l, from, to, fun, margin * 64)
     end
   end
 
-  defp whole(l), do: {l |> Geex.Text.graphemes() |> List.to_tuple(), 0, true, true}
+  defp window(l, _from, _to, _margin) when byte_size(l) <= @long_line,
+    do: {l |> Geex.Text.graphemes() |> List.to_tuple(), 0, true, true}
 
-  defp window(l, _from, _to) when byte_size(l) <= @long_line, do: whole(l)
-
-  defp window(l, from, to) do
+  defp window(l, from, to, margin) do
     size = byte_size(l)
-    lo = max(from - @window, 0)
-    hi = to + @window
+    lo = max(from - margin, 0)
+    hi = to + margin
 
     if ascii_prefix?(l, hi + 1) do
       # ASCII up to past the window: a column is a byte, so the window is a slice. The byte after

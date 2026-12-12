@@ -55,6 +55,7 @@ defmodule Geex.WidthTest do
       assert Width.cells("\t") == 0
       assert Width.cells("\n") == 0
       assert Width.cells("\e") == 0
+      assert Width.cells("\d") == 0
     end
 
     test "the empty string is zero columns" do
@@ -121,6 +122,46 @@ defmodule Geex.WidthTest do
                  Enum.at(columns, display_x - 1, length(graphemes) + 1)
       end
     end
+  end
+
+  # BUG-53: printable ASCII is counted by its bytes, eight at a time, wherever it is on the line.
+  # Every place is the one a walk over the graphemes finds: a mark after a run joins its last
+  # character, and a character that joins the next one takes a run's first.
+  property "seek/3 finds the place a walk over the graphemes does" do
+    run = string(?\s..?~, max_length: 24)
+    control = member_of(["\0", "\e", "\d"])
+
+    check all(
+            parts <- list_of(one_of([run, Gen.fragment(max_length: 3), control]), max_length: 5),
+            tab <- integer(1..8)
+          ) do
+      line = Enum.join(parts)
+      places = places(line, tab)
+      {_, columns, width} = line_end = List.last(places)
+      assert Width.seek(line, :end, tab) == line_end
+
+      for c <- 0..(columns + 1),
+          do: assert(Width.seek(line, {:col, c}, tab) == Enum.at(places, c, line_end))
+
+      for t <- -1..(width + 1) do
+        past = places |> tl() |> Enum.find_index(fn {_, _, v} -> v > t end)
+
+        assert Width.seek(line, {:vcol, t}, tab) ==
+                 if(past, do: Enum.at(places, past), else: line_end)
+      end
+    end
+  end
+
+  # Where each grapheme of `line` starts, and where the line ends: `{byte, column, display column}`.
+  defp places(line, tab) do
+    places =
+      line
+      |> Geex.Text.graphemes()
+      |> Enum.scan({0, 0, 0}, fn g, {p, col, v} ->
+        {p + byte_size(g), col + 1, v + Width.advance(g, v, tab)}
+      end)
+
+    [{0, 0, 0} | places]
   end
 
   # The draw walk (`Viewport.cursor_xy/4`, where a grapheme's cursor is painted) and the address walk

@@ -37,6 +37,9 @@ defmodule Geex.Width do
   # The tab size when none is given: the tab-size setting's default.
   @tab 2
 
+  # An ASCII character that draws, in one column.
+  @printable 0x20..0x7E
+
   # Codepoints that take no column even when grapheme segmentation hands them to
   # us standing alone: ZWSP, ZWNJ, ZWJ, word-joiner, BOM/ZWNBSP, soft hyphen.
   @zero_width [0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, 0x00AD]
@@ -53,7 +56,7 @@ defmodule Geex.Width do
     case :unicode.characters_to_list(grapheme) do
       # ASCII printable — the overwhelming common case (source code is mostly
       # this). Skip the Unicode table lookups entirely.
-      [cp] when cp >= 0x20 and cp < 0x7F -> 1
+      [cp] when cp in @printable -> 1
       [] -> 0
       cps when is_list(cps) -> classify(cps)
       # A byte that isn't UTF-8 (a Latin-1 file, a binary): drawn as one `�` (BUG-15).
@@ -158,9 +161,9 @@ defmodule Geex.Width do
       none does), so the one covering column `t`;
     * `:end` — the line's end, so the display column is the line's width.
 
-  A long line costs what is read of it, not the whole line (BUG-13): its ASCII up to the first
-  other character is measured by its bytes (only its tabs and control characters looked at one
-  by one), and from there it is walked a grapheme at a time, as a line always was.
+  A long line costs what is read of it, not the whole line (BUG-13): the characters before the
+  place, and of those only the ones that aren't printable ASCII are looked at one by one. Between
+  them a byte is a grapheme one column wide, and they are counted eight at a time (BUG-53).
 
       iex> Geex.Width.seek("a\\tb字c", {:col, 3}, 4)
       {3, 3, 5}
@@ -171,105 +174,57 @@ defmodule Geex.Width do
   """
   @spec seek(String.t(), {:col, non_neg_integer()} | {:vcol, integer()} | :end, pos_integer()) ::
           {non_neg_integer(), non_neg_integer(), non_neg_integer()}
-  def seek(line, target, tab \\ @tab) when is_binary(line) do
-    size = byte_size(line)
+  def seek(line, target, tab \\ @tab) when is_binary(line), do: walk(line, 0, target, tab, 0, 0)
 
-    # The ASCII before the first other byte is measured by its bytes, all but its last (a
-    # combining mark after it would join it); from there the line is walked a grapheme at a
-    # time, as it always was, so a line that isn't ASCII costs no more than before.
-    run_end =
-      case Geex.Ascii.first_high(line) do
-        nil -> size
-        high -> max(high - 1, 0)
-      end
+  # From byte `p` of `line`, where the grapheme of column `col` starts, at display column `v`. The
+  # column target is checked before the grapheme there is measured: a place needs only what comes
+  # before it (mod-verify's review of BUG-12's fix).
+  defp walk(_line, p, {:col, c}, _tab, col, v) when col >= c, do: {p, col, v}
 
-    case ascii_run(line, 0, run_end, target, tab, 0, 0) do
-      {:found, b, c, v} -> {b, c, v}
-      {:at, c, v} when run_end >= size -> {size, c, v}
-      {:at, c, v} -> walk(line, run_end, target, tab, c, v)
+  defp walk(line, p, target, tab, col, v) do
+    case binary_part(line, p, byte_size(line) - p) do
+      <<a, b, _::binary>> = rest when a in @printable and b in @printable ->
+        room = room(target, rest, col, v)
+        n = rest |> plain(room, 0) |> min(room)
+        if n == 0, do: {p, col, v}, else: walk(line, p + n, target, tab, col + n, v + n)
+
+      rest ->
+        step(line, p, rest, target, tab, col, v)
     end
   end
 
-  # The column target is checked before the grapheme there is measured: a place needs only
-  # what comes before it (mod-verify's review of BUG-12's fix).
-  defp walk(l, p, target, tab, col, v) do
-    case Geex.Text.next_grapheme(binary_part(l, p, byte_size(l) - p)) do
-      nil ->
-        {p, col, v}
-
-      {g, _rest} ->
-        if at_col?(target, col) do
-          {p, col, v}
-        else
-          wd = advance(g, v, tab)
-
-          if draws_past?(target, v, wd),
-            do: {p, col, v},
-            else: walk(l, p + byte_size(g), target, tab, col + 1, v + wd)
-        end
-    end
-  end
-
-  defp at_col?({:col, c}, col), do: col >= c
-  defp at_col?(_target, _col), do: false
-
-  defp draws_past?({:vcol, t}, v, wd), do: v + wd > t
-  defp draws_past?(_target, _v, _wd), do: false
-
-  # Bytes `[p, e)` of `l`, every one an ASCII grapheme of its own, from grapheme column `col` at
-  # display column `v`: `{:found, byte, col, vcol}` where the target is among them, else
-  # `{:at, col, vcol}` at `e`.
-  defp ascii_run(l, p, e, {:col, c}, tab, col, v) do
-    k = c - col
-
-    if k < e - p,
-      do: {:found, p + k, c, ascii_advance(l, p, p + k, v, tab)},
-      else: {:at, col + e - p, ascii_advance(l, p, e, v, tab)}
-  end
-
-  defp ascii_run(l, p, e, :end, tab, col, v),
-    do: {:at, col + e - p, ascii_advance(l, p, e, v, tab)}
-
-  defp ascii_run(l, p, e, {:vcol, t}, tab, col, v) do
-    vcol_run(l, p, e, Geex.Ascii.controls(l, p, e - p), t, tab, col - p, v)
-  end
-
-  # `col0 + byte` is a byte's grapheme column in the run.
-  defp vcol_run(l, cur, e, [s | rest], t, tab, col0, v) do
-    i = max(t - v, 0)
-
-    if i < s - cur do
-      {:found, cur + i, col0 + cur + i, v + i}
+  defp step(line, p, rest, target, tab, col, v) do
+    with {grapheme, _rest} <- Geex.Text.next_grapheme(rest),
+         width = advance(grapheme, v, tab),
+         false <- draws_past?(target, v + width) do
+      walk(line, p + byte_size(grapheme), target, tab, col + 1, v + width)
     else
-      v = v + (s - cur)
-      wd = if :binary.at(l, s) == ?\t, do: tab - rem(v, tab), else: 0
-
-      if v + wd > t,
-        do: {:found, s, col0 + s, v},
-        else: vcol_run(l, s + 1, e, rest, t, tab, col0, v + wd)
+      _ -> {p, col, v}
     end
   end
 
-  defp vcol_run(_l, cur, e, [], t, _tab, col0, v) do
-    i = max(t - v, 0)
+  defp draws_past?({:vcol, t}, v), do: v > t
+  defp draws_past?(_target, _v), do: false
 
-    if i < e - cur,
-      do: {:found, cur + i, col0 + cur + i, v + i},
-      else: {:at, col0 + e, v + e - cur}
-  end
+  # How many graphemes one column wide come before the place, at most, when `rest` is left.
+  defp room({:col, c}, _rest, col, _v), do: c - col
+  defp room({:vcol, t}, _rest, _col, v), do: max(t - v, 0)
+  defp room(:end, rest, _col, _v), do: byte_size(rest)
 
-  # The display column after ASCII bytes `[p, e)` of `l` from display column `v`: a byte a
-  # column, a tab to its stop, a control character none.
-  defp ascii_advance(l, p, e, v, tab) do
-    {v, cur} =
-      for s <- Geex.Ascii.controls(l, p, e - p), reduce: {v, p} do
-        {v, cur} ->
-          v = v + (s - cur)
-          {if(:binary.at(l, s) == ?\t, do: v + tab - rem(v, tab), else: v), s + 1}
-      end
+  # How many bytes `text` starts with that are each a printable ASCII character and a grapheme of
+  # its own, as far as `room` or a little past it. Not the last one before another character, which
+  # a mark after it would join.
+  defp plain(<<a, b, c, d, e, f, g, h, rest::binary>>, room, n)
+       when n < room and a in @printable and b in @printable and c in @printable and
+              d in @printable and e in @printable and f in @printable and g in @printable and
+              h in @printable,
+       do: plain(rest, room, n + 8)
 
-    v + (e - cur)
-  end
+  defp plain(<<a, rest::binary>>, room, n) when n < room and a in @printable,
+    do: plain(rest, room, n + 1)
+
+  defp plain(<<a, _::binary>>, _room, n) when a > 0x7F, do: n - 1
+  defp plain(_text, _room, n), do: n
 
   # `is_wide/1` is a compiled clause table (cheap) and is checked first: a wide
   # glyph is never zero-width, so this avoids the heavier `lookup/1` for CJK. The

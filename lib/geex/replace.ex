@@ -72,17 +72,15 @@ defmodule Geex.Replace do
     end
   end
 
-  # `line` with each `{start, stop}` grapheme span (in order, not overlapping) replaced.
+  # `line` with each `{start, stop}` grapheme span (in order, not overlapping) replaced. Its
+  # graphemes are walked once, each span found from where the one before it ended (BUG-54).
   defp replace_spans(line, spans, replacement) do
-    graphemes = Text.graphemes(line)
-
-    {parts, rest_at} =
-      Enum.reduce(spans, {[], 0}, fn {s, e}, {acc, at} ->
-        {[replacement, Enum.slice(graphemes, at, s - at) | acc], e}
+    {parts, {_column, rest}} =
+      Enum.map_reduce(spans, {0, Text.graphemes(line)}, fn {start, stop}, {column, rest} ->
+        {kept, rest} = Enum.split(rest, start - column)
+        {[kept, replacement], {stop, Enum.drop(rest, stop - start)}}
       end)
 
-    [Enum.drop(graphemes, rest_at) | parts]
-    |> Enum.reverse()
-    |> IO.iodata_to_binary()
+    IO.iodata_to_binary([parts, rest])
   end
 end

@@ -1,8 +1,8 @@
 defmodule Geex.Loop.LongLinesTest do
-  # BUG-12: on a long line `Geex.Loop.Keymap` reads only a window around the cursor (an ASCII
+  # BUG-12, BUG-53: on a long line `Geex.Loop.Keymap` reads only around the cursor (an ASCII
   # line by bytes), so a key costs the same near the end of a 2 MB line as at its start. The
-  # properties hold the windowed answers to the whole-line ones (written out here, reading the
-  # line whole as the code did before); the timings hold the cost.
+  # properties hold its answers to the whole-line ones (written out here, reading the line whole
+  # as the code did before); the counts hold the cost.
   use ExUnit.Case, async: true
   use ExUnitProperties
 
@@ -127,20 +127,63 @@ defmodule Geex.Loop.LongLinesTest do
     end
   end
 
-  property "on a long line a bracket's pair's pair is the bracket" do
-    check all(l <- long_line(), seed <- integer(0..1_000_000)) do
-      gs = Geex.Text.graphemes(body(l))
-      text = "x\n" <> l <> "\ny"
+  @closes %{"(" => ")", "[" => "]", "{" => "}"}
+  @opens Map.new(@closes, fn {open, close} -> {close, open} end)
+
+  # The column Alt+\ goes to from `col`, reading the line's graphemes whole: the pair of the
+  # bracket at the cursor or just before it, else the bracket that opens the pair around it.
+  defp ref_bracket(gs, col) do
+    {before, rest} = Enum.split(gs, col)
+
+    case {rest, Enum.reverse(before)} do
+      {[g | rest], _} when is_map_key(@closes, g) -> ref_pair(rest, g, @closes[g], col + 1, 1)
+      {[g | _], before} when is_map_key(@opens, g) -> ref_pair(before, g, @opens[g], col - 1, -1)
+      {rest, [g | _]} when is_map_key(@closes, g) -> ref_pair(rest, g, @closes[g], col, 1)
+      {_, [g | before]} when is_map_key(@opens, g) -> ref_pair(before, g, @opens[g], col - 2, -1)
+      {_, before} -> ref_around(before, col - 1, 0)
+    end
+  end
+
+  defp ref_pair(gs, same, other, from, step) do
+    gs
+    |> Enum.with_index(&{&1, from + step * &2})
+    |> Enum.reduce_while(1, fn
+      {^same, _c}, depth -> {:cont, depth + 1}
+      {^other, c}, 1 -> {:halt, {:at, c}}
+      {^other, _c}, depth -> {:cont, depth - 1}
+      _, depth -> {:cont, depth}
+    end)
+    |> then(&with({:at, c} <- &1, do: c, else: (_ -> nil)))
+  end
+
+  defp ref_around([], _c, _open), do: nil
+
+  defp ref_around([g | before], c, open) when is_map_key(@opens, g),
+    do: ref_around(before, c - 1, open + 1)
+
+  defp ref_around([g | _], c, 0) when is_map_key(@closes, g), do: c
+
+  defp ref_around([g | before], c, open) when is_map_key(@closes, g),
+    do: ref_around(before, c - 1, open - 1)
+
+  defp ref_around([_ | before], c, open), do: ref_around(before, c - 1, open)
+
+  property "on a long line Alt+\\ answers as reading it whole would" do
+    check all(
+            l <- long_line(),
+            times <- integer(1..4),
+            seed <- integer(0..1_000_000),
+            at_bracket? <- boolean()
+          ) do
+      l = body(String.duplicate(l, times))
+      gs = Geex.Text.graphemes(l)
       brackets = for {g, c} <- Enum.with_index(gs), g in ~w|( ) [ ] { }|, do: c
+      columns = if at_bracket? and brackets != [], do: brackets, else: Enum.to_list(0..length(gs))
+      col = Enum.at(columns, rem(seed, length(columns)))
+      want = ref_bracket(gs, col)
 
-      if brackets != [] do
-        c = Enum.at(brackets, rem(seed, length(brackets)))
-
-        case Keymap.matching_bracket({1, c}, Doc.new(text)) do
-          nil -> :ok
-          pair -> assert Keymap.matching_bracket(pair, Doc.new(text)) == {1, c}
-        end
-      end
+      assert Keymap.matching_bracket({1, col}, Doc.new("x\n" <> l <> "\ny")) ==
+               (want && {1, want})
     end
   end
 
@@ -179,6 +222,69 @@ defmodule Geex.Loop.LongLinesTest do
       # line, about 33 million, and before BUG-12's fix it took 0.66–0.9 s.
       cheap(fn -> Keymap.matching_bracket({1, c}, doc) end, 10_000_000)
       cheap(fn -> Keymap.matching_bracket({2, 0}, doc) end, 10_000_000)
+    end
+
+    test "Alt+\\ near its end, with an accent at its start" do
+      # 830,000, most of it counting the 2 MB's characters up to the cursor. It was 10 million:
+      # the last 800 KB were read whole, however near the pair (BUG-53).
+      line = "é" <> String.duplicate(~s({"id":12345,"on":true},), 90_000)
+      doc = Doc.new(line)
+      last = String.length(line) - 2
+      cheap(fn -> Keymap.matching_bracket({0, last}, doc) end, 3_000_000)
+      cheap(fn -> Keymap.matching_bracket({0, last - 8}, doc) end, 3_000_000)
+    end
+
+    test "Alt+O, Alt+U and Alt+8 in a word of 20,000 characters" do
+      # 390,000, and 1.5 million with an accent before it. It was 10 million: a word longer than
+      # the window had the whole line read (BUG-53).
+      for start <- ["", "é"] do
+        words = String.duplicate("ab, cd ", 150_000)
+        doc = Doc.new(start <> words <> String.duplicate("QUJD", 5_000) <> " " <> words)
+        at = {0, String.length(words) + 10_000}
+        cheap(fn -> Keymap.resolve({:cmd, :word_forward}, at, doc) end, 4_000_000)
+        cheap(fn -> Keymap.resolve({:cmd, :word_back}, at, doc) end, 4_000_000)
+        cheap(fn -> Keymap.select_more(:word, doc, at, nil) end, 4_000_000)
+      end
+    end
+  end
+
+  test "backward through a long line that isn't ASCII, a pair many chunks away" do
+    inside = String.duplicate("ab é, ", 20_000)
+    doc = Doc.new("x(" <> inside <> ") y")
+    close = 2 + String.length(inside)
+    assert Keymap.matching_bracket({0, close}, doc) == {0, 1}
+    assert Keymap.matching_bracket({0, close - 50}, doc) == {0, 1}
+    assert Keymap.matching_bracket({0, 1}, doc) == {0, close}
+  end
+
+  test "backward, no character is cut where the line is" do
+    # U+0600 takes in the character after it, and U+0301 joins the one before: each pair is one
+    # character, and the line has no two plain ones to cut it between.
+    for pair <- ["\u{0600}a", "a\u{0301}"] do
+      doc = Doc.new("(" <> String.duplicate(pair, 5_000) <> ")")
+      assert Keymap.matching_bracket({0, 5_001}, doc) == {0, 0}
+      assert Keymap.matching_bracket({1, 0}, Doc.new(Doc.text(doc) <> "\n")) == nil
+
+      assert Keymap.matching_bracket(
+               {1, 0},
+               Doc.new("x" <> Doc.text(doc) <> "(" <> pair <> "\n)")
+             ) == {0, 5_003}
+    end
+  end
+
+  test "backward, a long line not read to its start ends the search" do
+    # 18 bytes a character, so the 800 KB read end before the 200,000 characters do. The bracket
+    # at the line's start isn't read, and the one above it isn't the nearest.
+    line = "(" <> String.duplicate("👨‍👩‍👧", 50_000)
+    assert Keymap.matching_bracket({1, 50_001}, Doc.new("(\n" <> line)) == nil
+    assert Keymap.matching_bracket({1, 30_000}, Doc.new("(\n" <> line)) == {1, 0}
+  end
+
+  test "from past a line's end, the bracket around its end" do
+    for line <- ["(ab", "é(ab", "é" <> String.duplicate("ab ", 3_000) <> "(ab"] do
+      at = String.length(line) - 3
+      assert Keymap.matching_bracket({0, String.length(line)}, Doc.new(line)) == {0, at}
+      assert Keymap.matching_bracket({0, String.length(line) + 50}, Doc.new(line)) == {0, at}
     end
   end
 

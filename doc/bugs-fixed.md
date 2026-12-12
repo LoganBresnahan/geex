@@ -8,6 +8,42 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-54 — Replacing many matches on one long line takes minutes  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 (verification in testing.md). Found looking for what else goes along a
+  long line, after BUG-53. In every release with `replace` (0.8.0 on).
+- **Symptom:** `replace` in a minified file, 57,000 matches on its one line of 2 MB, says nothing for
+  98 s and then asks. Typing goes on meanwhile. A line of 280 KB with 8,000 takes 1.4 s.
+- **Cause (verified):** what is kept before each match was counted off from the line's start, so the
+  time grew with the matches times the line.
+- **Fix:** the line's characters are walked once, each match found from where the one before it ended:
+  0.6 s for those 57,000.
+- **Ruled out:** cutting the line at each match with `String.split_at/2`. In Elixir 1.20 it reads on to
+  the end of the ASCII before it cuts, so that took 35 s.
+
+---
+
+## BUG-53 — One accent in a very long line makes each key there slow  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 (verification in testing.md). What BUG-12's and BUG-13's fixes left,
+  found timing BUG-50's. In every release.
+- **Symptom:** a line of 2 MB with one character that isn't ASCII, the © of a minified file's banner
+  for one: each key after it takes 0.25 to 0.4 s, where a line without it takes 0.02. `Alt+\` takes
+  0.3 s more, however near the bracket. And on any line as long, `Alt+O`, `Alt+U` and `Alt+8` take 0.4
+  s when the cursor is in a word of over 1,000 characters, an image written into the text for one.
+- **Cause (verified):** a line was measured by its bytes only as far as its first other character, and a
+  character at a time from there, three times a frame. `Alt+\` read the 800 KB before the cursor and
+  then looked for the bracket. A motion that ran out of the 1,024 characters it reads had the whole
+  line read.
+- **Fix:** the ASCII in a line is measured by its bytes wherever it is, `Alt+\` reads back 4 KB at a
+  time, and a motion reads 64 times as much before it reads it all
+  ([ADR-0035](adr/0035-the-loop-never-waits.md)'s amendment).
+- **What remains:** a line dense with other characters is still walked. At 2 MB a key takes about 0.1
+  s with two accents every 37 characters, and over a second in Japanese, where 200 KB take 0.07. A
+  word that is the whole line costs what it did.
+
+---
+
 ## BUG-52 — A change of thousands of hunks is slow in a file whose lines alternate between writers  ✅ FIXED (2026-12-12)
 
 - **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, timing BUG-51's fix. In

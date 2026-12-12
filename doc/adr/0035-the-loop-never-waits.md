@@ -9,8 +9,9 @@
   amended 2026-11-18 (the user's files without OTP's file server; a FIFO is never opened: BUG-22);
   amended five times 2026-12-11 (what a frame and a typed character wait for on a big file: BUG-32,
   BUG-35, BUG-38, BUG-39, BUG-40); amended 2026-12-12 (the highlighter keeps no file on its heap,
-  and the edits since its last pass as one move: BUG-45); and again (a diff's time follows the texts,
-  not how much they differ: BUG-51).
+  and the edits since its last pass as one move: BUG-45); again (a diff's time follows the texts,
+  not how much they differ: BUG-51); and again (the ASCII of a long line is read by its bytes
+  wherever it is: BUG-53).
   First instance built: the file tree's reader (`6a6e3df`,
   [ADR-0034](0034-panes-tree-edits-hold.md)'s 2026-10-16 amendment).
 - **Date:** 2026-10-16
@@ -737,3 +738,46 @@ above its line, and after one such change there are thousands of them (BUG-52,
 
 **See** `lib/geex/edit/line_match.ex`, `lib/geex/edit/merge.ex`, [bugs-fixed.md](../bugs-fixed.md)
 BUG-51.
+
+## Amendment (2026-12-12, last): the ASCII of a long line is read by its bytes wherever it is (BUG-53)
+
+**Context.** The 2026-11-12 amendment measured a line by its bytes as far as its first character that
+isn't ASCII, and walked it a character at a time from there. So one © at the start of a minified file
+made each key and each frame cost what they did before that amendment. Two reads had the same shape:
+`Alt+\` read the last 800 KB before the cursor of a line that isn't ASCII, and a motion that ran out
+of its 1,024 characters read the whole line.
+
+**Decision.**
+
+- **`Geex.Width.seek/3` measures each run of printable ASCII by its bytes,** eight at a time, and
+  looks up only the characters between the runs. The last character of a run is looked up with what
+  comes after it, which can join it (a combining mark). What it answers is what walking the line
+  answers.
+- **`Alt+\` reads such a line back from the cursor 4 KB at a time,** each piece starting between two
+  printable ASCII characters, where no character can be cut. It still reads 200,000 characters, or
+  800 KB of one line, at most.
+- **A window too small for a word is tried again 64 times as wide,** up to the whole line. A word of
+  some thousand characters costs a few milliseconds. One that is the whole line costs about what it
+  did.
+
+**Measured** live in tmux, a key at the end of a 2 MB line until the screen shows it, in
+milliseconds, before and after:
+
+| | ASCII | one © near its start | in a word of 20,000 characters | two accents every 37 |
+|---|---|---|---|---|
+| a comma typed | 25, 20 | 388, 19 | 26, 23 | 427, 118 |
+| Left | 17, 15 | 259, 16 | 19, 16 | 399, 90 |
+| a quote typed | 38, 32 | 399, 32 | 37, 33 | 460, 156 |
+| `Alt+\` on a brace | 21, 19 | 549, 17 | 24, 21 | 579, 101 |
+| `Alt+U` | 462, 322 | 453, 497 | 419, 22 | 459, 521 |
+
+`Alt+U` in the other three lines goes over 2 MB without a space.
+
+**The guard** is in reductions: `long_line_loop_test.exs` holds each key and repaint on a line with an
+accent near its start to the bounds of one without, and `long_lines_test.exs` `Alt+\` and the motions.
+
+**Left.** A line dense with other characters is still walked, three times a frame: in Japanese a key
+takes 70 ms on a line of 200 KB, and over a second on one of 2 MB. A motion over a word of megabytes
+reads all of it. Double-clicking a word splits its line whole, and so does a search, off the loop.
+
+**See** `lib/geex/width.ex`, `lib/geex/loop/keymap.ex`, [bugs-fixed.md](../bugs-fixed.md) BUG-53.

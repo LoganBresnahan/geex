@@ -70,6 +70,16 @@ defmodule Geex.ReplaceTest do
     assert Replace.plan("", "a", "x") == :none
   end
 
+  test "matches on one long line cost what the line does, however many" do
+    # 2 million reductions, and it was 1,150: each match was looked for from the line's start, so
+    # 57,000 on a 2 MB line took over a minute (BUG-54).
+    text = String.duplicate(~s({"id":12345,"on":true},), 10_000)
+    {reductions, plan} = Geex.Cost.reductions(fn -> Replace.plan(text, ~s("id"), ~s("key")) end)
+    assert {:ok, cmd, 10_000} = plan
+    assert cmd.text == String.duplicate(~s({"key":12345,"on":true},), 10_000)
+    assert reductions < 10_000_000, "#{reductions} reductions"
+  end
+
   test "the command is the human's" do
     {:ok, cmd, 1} = Replace.plan("a", "a", "b")
     assert cmd.meta.actor == :human
