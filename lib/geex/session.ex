@@ -3,14 +3,9 @@ defmodule Geex.Session do
   Geex-level state holder: the **cross-buffer / global** state and the active-buffer
   pointer (ADR-0014).
 
-  v0.1 state:
-    * `:view`       — active `Geex.View` (cursor, selection, scroll, `buffer_pid`).
-                      The `buffer_pid` is the active buffer; cursor/selection/scroll
-                      are view-local and ephemeral (ADR-0014 §2).
-    * `:clipboard`  — placeholder; the clipboard becomes a sibling `Geex.Clipboard`
-                      subsystem with its own ring history (ADR-0015).
-    * `:minibuffer` — `%{mode, input, cursor}` for command-line entry.
-    * `:layout`     — placeholder; meaningful in v0.3 when panes split.
+  Its state:
+    * `:view`       — the active buffer and the cursor in it (`Geex.View`), view-local and
+                      ephemeral (ADR-0014 §2).
     * `:recent`     — the buffers that have been active, most recent first, and those opened
                       in the background (`open_in_background/1`, after the one at the front)
                       (ADR-0034: the `buffers` picker, and where `close_active/0` goes next).
@@ -22,10 +17,14 @@ defmodule Geex.Session do
                       file's) and its git top level, or `dir` itself outside a repository
                       (ADR-0034 §5). The edits pane lists files under `root`; a relative `open`
                       from a pathless buffer resolves from `dir`. `nil` until `set_start/1`.
+    * `:subscribers` — who is told when the active buffer changes or someone else moves the
+                      cursor (`subscribe/1`).
 
   Dispatch lives in `Geex.Dispatch`. The per-buffer `Geex.Buffer` process owns the
-  `EditorState` and the one undo history and applies commands via `Geex.Dispatch.run/1`;
-  Session holds only this cross-buffer state. `snapshot/0` is the read-only headless
+  `EditorState` and the one undo history and applies the commands; Session holds only this
+  cross-buffer state. The clipboard is a process of its own (`Geex.Clipboard`), and the
+  minibuffer, the panes and the layout are the key loop's (`Geex.Loop.State`).
+  `snapshot/0` is the read-only headless
   query surface (§15b): it merges the view-local cursor with the active buffer's
   recorded snapshot. See `doc/adr/0014` and `doc/adr/0015`.
   """
@@ -268,9 +267,6 @@ defmodule Geex.Session do
   def init(_opts) do
     state = %{
       view: %View{},
-      clipboard: %{},
-      minibuffer: %{mode: :inactive, input: "", cursor: 0},
-      layout: nil,
       subscribers: %{},
       recent: [],
       cursors: %{},
@@ -758,7 +754,7 @@ defmodule Geex.Session do
   # crash or lie on:
   #   * the buffer already died (it is `:temporary`, and the active pid is unmonitored —
   #     see `open_file/1`): an unguarded `GenServer.call` into a dead pid exits `:noproc`
-  #     and would take the whole Session (and its view/clipboard/minibuffer state) down.
+  #     and would take the whole Session (its view, recent buffers and cursors) down.
   #     `safe_status/1` already does `catch :exit` for exactly this; do the same here. A dead
   #     buffer needs no unregister — its entry clears via the monitor's `:DOWN` — so swallowing
   #     the exit is correct.

@@ -9198,3 +9198,16 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
   tests + 106 properties + 256 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
 - **Not checked:** the ADRs' own text, which is as of each decision, and what `notes.md` and the
   research files say.
+
+### 2026-12-12 — The session and the view hold only what is read
+
+- `Geex.Session` held a clipboard, a minibuffer and a layout, placeholders from before each had a place of
+  its own, and `Geex.View` a selection, a scroll and a viewport. Nothing read them, in `lib` or in a test,
+  and they are gone; their descriptions say what is there now and where the rest lives.
+- A scan of the compiled code for a struct field that is never read, by its name, finds `View.viewport` in
+  the build before this one and nothing now, in 33 structs. One that shares its name with a field that is
+  read would pass it, as `View`'s other two did.
+- The scripted session in tmux (typing, undo, panes, searches, a preview, settings, a save, an outside
+  change, quitting): its 56 screens are the same as before.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2067
+  tests + 106 properties + 256 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
