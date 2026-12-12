@@ -61,13 +61,15 @@ defmodule Geex.Loop.Extent do
     {bound, _, _} = longest = Enum.max(lines)
     width = width(text, longest, tab)
 
-    # Nothing beats a line as wide as its bound: one line measured, in ASCII text. Else those that
-    # still could.
+    # Nothing beats a line as wide as its bound: one line measured, in ASCII text. Else the others
+    # that still could.
     if width == bound,
       do: width,
       else:
         Enum.reduce(lines, width, fn {bound, _, _} = line, widest ->
-          if bound > widest, do: max(widest, width(text, line, tab)), else: widest
+          if bound > widest and line != longest,
+            do: max(widest, width(text, line, tab)),
+            else: widest
         end)
   end
 

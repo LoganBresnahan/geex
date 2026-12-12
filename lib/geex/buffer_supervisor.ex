@@ -44,10 +44,18 @@ defmodule Geex.BufferSupervisor do
 
   @doc "The running buffer for `path`, or `:error` if none is open."
   @spec whereis(String.t()) :: {:ok, pid()} | :error
-  def whereis(path) when is_binary(path) do
-    case Registry.lookup(Geex.Registry, path) do
-      [{pid, _value}] -> {:ok, pid}
-      [] -> :error
+  def whereis(path) when is_binary(path), do: running(path)
+
+  @doc """
+  The process registered in `Geex.Registry` under `key`, or `:error`: none is, or it has ended. The
+  registry hears of an end a moment later, so `Registry.lookup/2` can still answer with the process
+  that ended (BUG-49).
+  """
+  @spec running(term()) :: {:ok, pid()} | :error
+  def running(key) do
+    case Registry.whereis_name({Geex.Registry, key}) do
+      pid when is_pid(pid) -> {:ok, pid}
+      :undefined -> :error
     end
   end
 

@@ -70,12 +70,7 @@ defmodule Geex.Markdown.Preview do
 
   @doc "The running preview for `buffer`, or `:error`."
   @spec lookup(pid()) :: {:ok, pid()} | :error
-  def lookup(buffer) do
-    case Registry.lookup(Geex.Registry, {:markdown_preview, buffer}) do
-      [{pid, _}] -> {:ok, pid}
-      [] -> :error
-    end
-  end
+  def lookup(buffer), do: Geex.BufferSupervisor.running({:markdown_preview, buffer})
 
   @doc """
   The preview for `buffer`, started under `Geex.Markdown.PreviewSupervisor` if none runs, with

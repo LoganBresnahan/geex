@@ -9042,3 +9042,26 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
   same as before.
 - `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2044
   tests + 99 properties + 255 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+
+### 2026-12-12 — What the review of the key loop found (BUG-49; a regression of ADR-0058's third part)
+
+- **Found** by the first agent's review of the loop, and each made to happen again here first.
+- **BUG-49, before:** with the registry's own processes held up, the file's buffer was looked up after
+  it had ended, and the answer was the ended process: the file didn't open. With a highlighter that
+  ends as the loop asks it for its passes, the loop went down, worse than the review had it. After:
+  a new buffer, listed once the registry goes on, and the file shown without colours. Both are tests,
+  and each fails on the code before.
+- **A long line that isn't ASCII was measured twice for the scroll bar** by each change to it: it is
+  the longest by its bytes, and then one of those that could be wider. ADR-0058's third part brought
+  that in, so no release has it. The review timed a key on a line of 2 MB at 401 ms, against 256
+  before it. A line of 200,000 bytes took 6.7 million reductions here and takes 3.4, what measuring
+  it once does, which a test holds.
+- **The log** said "git merge-file unavailable" for any error of git's, a binary file's too. It says
+  now that git didn't merge the file, and why.
+- **Left:** a combining mark typed first in a prompt isn't drawn, as one that starts a line of the
+  text isn't (read in the code, not run).
+- **Live** in tmux: the scripted session's 56 screens are the same as before.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`, twice, the
+  second with `--warnings-as-errors`, in a copy that held this commit alone: 2047 tests + 99
+  properties + 255 doctests. One failed there both times, the one that asks git for the checkout it
+  is in, and passed once the copy had a `.git`.

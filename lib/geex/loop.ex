@@ -409,18 +409,7 @@ defmodule Geex.Loop do
         if is_binary(path) and Highlight.language_for_path(path) == {:ok, name} do
           if is_pid(entry.reactor), do: Reactor.unsubscribe(entry.reactor, self())
           Reactor.rewatch(pid, path)
-
-          reactor =
-            case Reactor.for_buffer(pid) do
-              {:ok, r} ->
-                Reactor.subscribe(r)
-                r
-
-              :error ->
-                nil
-            end
-
-          put_in(acc.watched[pid].reactor, reactor)
+          put_in(acc.watched[pid].reactor, follow_reactor(pid))
         else
           acc
         end
@@ -1718,18 +1707,20 @@ defmodule Geex.Loop do
   defp watch(%State{} = state, pid) do
     ref = Process.monitor(pid)
     _ = safe_subscribe_buffer(pid)
+    put_in(state.watched[pid], %{ref: ref, reactor: follow_reactor(pid)})
+  end
 
-    reactor =
-      case Reactor.for_buffer(pid) do
-        {:ok, r} ->
-          Reactor.subscribe(r)
-          r
-
-        :error ->
-          nil
-      end
-
-    put_in(state.watched[pid], %{ref: ref, reactor: reactor})
+  # The highlighter of the buffer `pid`, which tells us of each pass from here on, or `nil`: the
+  # file has none, or it ended as we asked (BUG-49).
+  defp follow_reactor(pid) do
+    with {:ok, reactor} <- Reactor.for_buffer(pid) do
+      Reactor.subscribe(reactor)
+      reactor
+    else
+      :error -> nil
+    end
+  catch
+    :exit, _ -> nil
   end
 
   # Drop our subscriptions too, not just our monitor: otherwise the buffer and its reactor keep

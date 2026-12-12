@@ -3,7 +3,7 @@ defmodule Geex.BuffersTest do
   # `close_active/0`, and the verbs. Drives the application-global Geex.Session.
   use ExUnit.Case, async: false
 
-  alias Geex.{Buffer, Command, Session}
+  alias Geex.{Buffer, Command, Loop, Session}
   alias Geex.Command.{Catalog, Meta}
   alias Geex.Commands.Insert
   alias Geex.Loop.Verbs
@@ -103,6 +103,47 @@ defmodule Geex.BuffersTest do
     DynamicSupervisor.terminate_child(Geex.BufferSupervisor, a)
     :sys.get_state(Session)
     assert recent([a, b]) == [b]
+  end
+
+  # BUG-49. The registry hears of an ended process a moment after it ends, longer on a busy machine:
+  # here not until its own processes go on.
+  test "a file opened just after its buffer ended gets a new one", ctx do
+    path = file(ctx, "a.txt", "a\n")
+    ended = open!(path)
+    registry = for {_, pid, :worker, _} <- Supervisor.which_children(Geex.Registry), do: pid
+    Enum.each(registry, &:sys.suspend/1)
+
+    try do
+      DynamicSupervisor.terminate_child(Geex.BufferSupervisor, ended)
+      assert Geex.BufferSupervisor.whereis(path) == :error
+      buffer = open!(path)
+      assert buffer != ended
+      assert Buffer.view(buffer).text == "a\n"
+      assert Geex.BufferSupervisor.whereis(path) == {:ok, buffer}
+    after
+      Enum.each(registry, &:sys.resume/1)
+    end
+
+    # What it hears then is of the one before, and the new one stays listed.
+    Enum.each(registry, &:sys.get_state/1)
+    assert {:ok, _} = Geex.BufferSupervisor.whereis(path)
+  end
+
+  # BUG-49 too: the loop asks a file's highlighter for its colours as it takes the file up.
+  test "a highlighter that ends as the loop takes up its file leaves the file without colours",
+       ctx do
+    buffer = open!(file(ctx, "a.txt", "a\n"))
+    test = self()
+
+    spawn(fn ->
+      {:ok, _} = Registry.register(Geex.Registry, {:highlight_reactor, buffer}, nil)
+      send(test, :registered)
+      receive do: ({:"$gen_call", _from, _request} -> exit(:shutdown))
+    end)
+
+    assert_receive :registered
+    {:noreply, state} = Loop.handle_info({:geex_active_buffer, buffer}, Loop.new_state(80, 24))
+    assert state.watched[buffer].reactor == nil
   end
 
   test "set_start/1: the directory named, or a file's; its git top level as the root", ctx do

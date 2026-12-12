@@ -52,12 +52,8 @@ defmodule Geex.Highlight.Reactor do
 
   @doc "The running reactor for `buffer`, or `:error`."
   @spec for_buffer(pid()) :: {:ok, pid()} | :error
-  def for_buffer(buffer) when is_pid(buffer) do
-    case Registry.lookup(Geex.Registry, {:highlight_reactor, buffer}) do
-      [{pid, _}] -> {:ok, pid}
-      [] -> :error
-    end
-  end
+  def for_buffer(buffer) when is_pid(buffer),
+    do: Geex.BufferSupervisor.running({:highlight_reactor, buffer})
 
   @doc """
   The last pass that landed, exactly as it was (`t:Geex.Highlight.Optimistic.window/0`, its

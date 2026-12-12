@@ -346,7 +346,7 @@ defmodule Geex.Reconcile do
 
       {:error, reason} ->
         Logger.warning(
-          "geex reconcile: git merge-file unavailable (#{inspect(reason)}); " <>
+          "geex reconcile: git didn't merge the file (#{inspect(reason)}); " <>
             "using geex's own merge, where the disk wins overlaps"
         )
 

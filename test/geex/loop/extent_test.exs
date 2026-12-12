@@ -68,6 +68,15 @@ defmodule Geex.Loop.ExtentTest do
 
   defp rows, do: list_of(integer(0..40), length: 2)
 
+  # It has more bytes than columns, so its size doesn't say it is as wide as it could be.
+  test "a long line that isn't ASCII is measured once" do
+    line = String.duplicate("déjà vu ", 20_000)
+    {one, width} = Cost.reductions(fn -> Width.line(line, 4) end)
+    {file, extent} = Cost.reductions(fn -> Extent.measure(Doc.new(line), 4) end)
+    assert extent.widest == width
+    assert file < 1.5 * one, "#{file} reductions, #{one} for the line"
+  end
+
   # BUG-40's rest: a typed character measured every line of the file again. Here it is one piece
   # of about 300.
   test "a character typed in a big file measures the lines around it, not the file" do

@@ -8,6 +8,22 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-49 — A file opened just after its buffer ended doesn't open; a highlighter ending then takes the key loop down  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 (verification in testing.md). Found by a review of the key loop, which
+  read it and then made the moment happen. Pre-existing; never seen in use.
+- **Symptom:** a file whose buffer's process ended a moment before doesn't open: another tab stays,
+  with no word why, and the next try works. And a file's highlighter ending just as the loop takes
+  the file up takes the loop down with it.
+- **Cause (verified):** `Registry.lookup/2` answers with what its table holds, and the registry takes
+  an ended process out when it hears of the end, a moment later, longer on a busy machine. geex
+  took the ended process for the file's buffer, and the same for its highlighter and its preview.
+  The loop then asked that highlighter for its passes without expecting it gone.
+- **Fix:** all three ask `Registry.whereis_name/1`, which answers only with a process that runs
+  (`Geex.BufferSupervisor.running/1`), and the loop takes a highlighter that ends meanwhile as none.
+
+---
+
 ## BUG-48 — geex stays running behind an empty terminal when its editor keeps failing  ✅ FIXED (2026-12-12)
 
 - **Status:** fixed 2026-12-12 ([ADR-0036](adr/0036-installed-binary.md)'s amendment; verification in

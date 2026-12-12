@@ -8,6 +8,9 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 
 ### Fixed
 
+- **A file opens again in the moment after it was closed.** geex took the process that had just ended
+  for the file's own, so nothing opened until the next try; and a highlighter ending in such a
+  moment took the key loop down with it (BUG-49).
 - **A file opens whatever has happened to its history.** geex keeps each file's history on disk. A
   line of it damaged in a way that left it valid JSON kept the file from opening, with no word why,
   or took the editor down as it drew the file. The history is now kept up to that line and the
