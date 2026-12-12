@@ -10,8 +10,8 @@
   amended five times 2026-12-11 (what a frame and a typed character wait for on a big file: BUG-32,
   BUG-35, BUG-38, BUG-39, BUG-40); amended 2026-12-12 (the highlighter keeps no file on its heap,
   and the edits since its last pass as one move: BUG-45); again (a diff's time follows the texts,
-  not how much they differ: BUG-51); and again (the ASCII of a long line is read by its bytes
-  wherever it is: BUG-53).
+  not how much they differ: BUG-51); again (the ASCII of a long line is read by its bytes
+  wherever it is: BUG-53); and again (the start reads its files outside the session: BUG-55).
   First instance built: the file tree's reader (`6a6e3df`,
   [ADR-0034](0034-panes-tree-edits-hold.md)'s 2026-10-16 amendment).
 - **Date:** 2026-10-16
@@ -781,3 +781,32 @@ takes 70 ms on a line of 200 KB, and over a second on one of 2 MB. A motion over
 reads all of it. Double-clicking a word splits its line whole, and so does a search, off the loop.
 
 **See** `lib/geex/width.ex`, `lib/geex/loop/keymap.ex`, [bugs-fixed.md](../bugs-fixed.md) BUG-53.
+
+## Amendment (2026-12-12, after the long lines): the start reads its files outside the session (BUG-55)
+
+**Context.** `Geex.Session.open_file/1` has the session start the buffer, and a buffer reads its file and
+replays its history as it starts. `Geex.open_paths/1` asked for its files so, one after another. A key
+and a frame ask the session too, so they waited behind the file it was reading, and so did the next
+file, for five seconds at most: a slow one ended the start in the middle.
+
+**Decision.**
+
+- **The start has each buffer read its file before it asks the session for any**
+  (`Geex.BufferSupervisor.open/1`, with no time limit). The session then finds them all open, shows the
+  last first and so ends on the first, and the loop is handed the tabs or the panes.
+- **The empty pane names the file being read,** and every key that needs no text works, as it does from
+  the tree (BUG-56).
+- **No other file is opened until the start is through.** Buffers are started one at a time, so the
+  session would wait behind the slow one after all, and the loop behind the session. The loop answers
+  without asking: "can't open two.txt yet: still opening big.ex".
+- **A quit then waits two seconds at most,** where a normal one may take ten (BUG-21). Nothing has been
+  typed yet, and a history is only opened for writing at the first edit.
+
+**Measured** live, `geex one.txt big.ex two.txt` with 400,000 edits in `big.ex`'s history, 97 MB, which
+take 17 s to replay: before, nothing on screen until then, and after that two tabs of the three, the
+wrong one shown; now its name from the first frame, and all three, the first shown. A kept session of
+two panes holding it came back as one pane of two tabs, and now comes back whole.
+
+**Left.** A file opened from inside: the session reads that one, and the loop waits for it.
+
+**See** `lib/geex.ex` (`open_each/1`), [bugs-fixed.md](../bugs-fixed.md) BUG-55 and BUG-56.

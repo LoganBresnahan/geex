@@ -30,6 +30,34 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-55 — One file that takes over five seconds to open keeps the others from opening  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, checking the deploy of
+  `a298bd9`. Far off in practice: on a fast disk it takes a history of about 100,000 edits in one file
+  (each typed character is one, and nothing shortens a history by itself), or a file of well over a
+  gigabyte. A slow disk gets there sooner. Version 0.9.0 got there with 5,000 edits in a 900 KB file,
+  and ended with a VM crash.
+- **Symptom:** in a project whose last session holds such a file, `geex` brought back that file alone,
+  without the other tabs and panes, and `geex one.txt big.ex two.txt` showed two of the three, not the
+  first. Nothing was drawn until the file was read. The log said `couldn't open what it was started on:
+  {:timeout, …`. The kept session wasn't written over, so a start that was quick enough brought it back.
+- **Cause (verified):** the start asked `Geex.Session.open_file/1` for each file, a call with the default
+  limit of five seconds, and the session starts the buffer before it answers: `Geex.Buffer` reads the
+  file and replays its ledger first. The exit left `Geex.open_paths/1` in the middle of its files, before
+  the loop was handed the tabs or the panes. The session went on with the slow file, and made it the
+  active one when it was ready.
+- **Fix:** the start has each buffer read its own file before it asks the session for any, for as long as
+  that takes, so the session, which every key and frame asks, only finds them
+  ([ADR-0035](adr/0035-the-loop-never-waits.md)'s amendment). The empty pane says "opening big.ex…"
+  meanwhile and the keys that need no text work. Another file asked for then is refused at once, with
+  the reason, and a quit takes two seconds at most.
+- **What remains:** opened from inside (`Alt+F`), such a file still holds the editor until it is read
+  (roadmap item 9).
+- **Ruled out:** catching each file's failure on its own, which this entry recommended at first. The next
+  file waits behind the slow one, and with a file of 12 seconds it ran out of its own five.
+
+---
+
 ## BUG-54 — Replacing many matches on one long line takes minutes  ✅ FIXED (2026-12-12)
 
 - **Status:** fixed 2026-12-12 (verification in testing.md). Found looking for what else goes along a

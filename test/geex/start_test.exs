@@ -1,7 +1,7 @@
 defmodule Geex.StartTest do
   # What geex does with what it was started on (`Geex.open_paths/1`), and the key loop while it has
-  # no text to act on (BUG-56). The test stands in for the loop, to see what the start tells it, or
-  # for `Geex.CLI`, to see a quit. Uses the global Session, so not async.
+  # no text to act on (BUG-55, BUG-56). The test stands in for the loop, to see what the start tells
+  # it, or for `Geex.CLI`, to see a quit. Uses the global Session, so not async.
   use ExUnit.Case, async: false
 
   import ExUnit.CaptureLog
@@ -112,7 +112,31 @@ defmodule Geex.StartTest do
     end
   end
 
-  # A start still opening its files, or a session that doesn't answer.
+  describe "while a file is being read" do
+    test "the session answers, the loop hears which file, and then all are shown", %{dir: dir} do
+      stand_in_for(Loop)
+      [a, b] = for f <- ["a.txt", "b.txt"], do: Path.join(dir, f)
+
+      # What starts a buffer, and so reads its file, held still: a file that takes long.
+      on_exit(fn -> :sys.resume(Geex.BufferSupervisor) end)
+      :ok = :sys.suspend(Geex.BufferSupervisor)
+      start = Task.async(fn -> Geex.open_paths([a, b]) end)
+      assert_receive {:geex_opening, ^a}
+      # It isn't waiting for the file, so neither is a key or a frame, which ask it.
+      assert Session.active_buffer() == :error
+      refute_received {:geex_open_tabs, _}
+
+      :ok = :sys.resume(Geex.BufferSupervisor)
+      assert Task.await(start) == :ok
+      assert_received {:geex_opening, ^b}
+      assert_received {:geex_open_tabs, [pa, pb]}
+      assert_received {:geex_opening, nil}
+      assert Enum.map([pa, pb], &Geex.Buffer.status(&1).path) == [a, b]
+      assert Session.active_buffer() == {:ok, pa}
+    end
+  end
+
+  # A start still reading its files, or a session that doesn't answer.
   describe "with no text to act on" do
     setup do
       stand_in_for(Geex.CLI)
@@ -138,6 +162,36 @@ defmodule Geex.StartTest do
       state |> key({:alt, ?m}) |> type("open a.txt") |> key({:key, :enter})
       assert [%{path: path}] = Session.buffers()
       assert path == Path.join(dir, "a.txt")
+    end
+
+    test "another file waits until the start is through, and nothing waits for it", %{
+      state: state,
+      dir: dir
+    } do
+      ask = &(&1 |> key({:alt, ?m}) |> type("open a.txt") |> key({:key, :enter}))
+      {:noreply, state} = Loop.handle_info({:geex_opening, Path.join(dir, "slow.txt")}, state)
+
+      state = ask.(state)
+      assert state.notice == "can't open a.txt yet: still opening slow.txt"
+      assert Session.buffers() == []
+
+      {:noreply, state} = Loop.handle_info({:geex_opening, nil}, state)
+      assert ask.(state).notice == nil
+      assert [%{}] = Session.buffers()
+    end
+
+    test "a quit waits less for a file the start is still reading", %{state: state, dir: dir} do
+      limit = fn state ->
+        arm = [{Geex.StopWatchdog, :arm, 1}]
+        quit = fn -> key(state, {:ctrl, ?x}) end
+        {[[after: ms]], _} = Geex.Cost.calls([self()], arm, fn :arm, [opts] -> opts end, quit)
+        assert_received :geex_quit
+        ms
+      end
+
+      {:noreply, reading} = Loop.handle_info({:geex_opening, Path.join(dir, "slow.txt")}, state)
+      assert limit.(state) == Geex.StopWatchdog.limit_ms()
+      assert limit.(reading) == 2_000
     end
 
     test "Alt+F, Alt+B, Alt+T and Alt+E do what they do from the tree", %{state: state} do

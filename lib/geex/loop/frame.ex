@@ -157,9 +157,14 @@ defmodule Geex.Loop.Frame do
     Screen.fill_rect(screen, rect.x, rect.y, rect.w, rect.h, blank)
   end
 
-  # A pane with no tabs: its tab bar, and a hint.
+  # A pane with no tabs: its tab bar, and a hint, or which file the start is reading.
   defp draw_empty_pane(screen, rect, focused?, %State{theme: theme} = state, reads) do
     %Theme{palette: pal} = theme
+
+    hint =
+      if state.opening,
+        do: "opening #{TabBar.file_name(state.opening)}…",
+        else: "no file (Alt+F opens one)"
 
     screen
     |> fill(rect, theme)
@@ -167,7 +172,7 @@ defmodule Geex.Loop.Frame do
     |> Screen.draw_text(
       rect.x + 1,
       rect.y + 2,
-      Width.clip("no file (Alt+F opens one)", rect.w - 1),
+      Width.clip(hint, rect.w - 1),
       %Cell{
         fg: pal.line_number,
         bg: pal.bg

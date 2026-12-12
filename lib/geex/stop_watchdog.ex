@@ -81,8 +81,8 @@ defmodule Geex.StopWatchdog do
     {pid, ref} =
       spawn_monitor(fn ->
         Logger.warning(
-          "geex: the stop didn't finish in #{div(limit, 1000)} s (a file call that never " <>
-            "returns, BUG-21): the terminal restored, halting"
+          "geex: the stop didn't finish in #{div(limit, 1000)} s (a file call that hasn't " <>
+            "returned, BUG-21): the terminal restored, halting"
         )
 
         sync_log()

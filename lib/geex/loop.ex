@@ -238,6 +238,10 @@ defmodule Geex.Loop do
   def handle_info({:geex_active_buffer, pid}, %State{} = state),
     do: {:noreply, schedule_repaint(adopt_active(state, pid))}
 
+  # The file `Geex.open_paths/1` is reading, then nil once it is through (BUG-55).
+  def handle_info({:geex_opening, path}, %State{} = state),
+    do: {:noreply, schedule_repaint(%{state | opening: path})}
+
   # What `Geex.open_paths/1` found of the last session (roadmap item 18.9): the panes to show,
   # the sizes, and what this session keeps. Kept every couple of seconds from then on.
   def handle_info({:geex_restore, r}, %State{} = state) do
@@ -1041,7 +1045,7 @@ defmodule Geex.Loop do
   defp open_tab(path, %State{} = state) do
     state = leave(state)
 
-    case safe_open_file(path) do
+    case safe_open_file(path, state) do
       {:ok, pid} -> {:ok, pid, show_opened(state, pid)}
       {:error, reason} -> {:error, reason, state}
     end
@@ -1054,7 +1058,7 @@ defmodule Geex.Loop do
   defp open_where_held(path, %State{} = state) do
     state = leave(state)
 
-    case safe_open_file(path) do
+    case safe_open_file(path, state) do
       {:ok, pid} ->
         state =
           case Panes.holding(state.panes, pid) do
@@ -1249,9 +1253,14 @@ defmodule Geex.Loop do
 
   # Leave the editor: the last session kept first, then the VM stops (`Geex.stop/0`). The stop's
   # watchdog is armed first, so its 10 s run from the quit: a disk that hangs holds the keep too
-  # (BUG-21, mod-verify's review).
+  # (BUG-21, mod-verify's review). While the start is still reading its files the stop waits for
+  # the one it is at, and there is nothing to lose by not waiting: none is open yet, so nothing
+  # has been typed (BUG-55). Past any normal stop (0.1–1.5 s).
+  @starting_stop_ms 2_000
+
   defp exit_editor(%State{} = state) do
-    :ok = Geex.StopWatchdog.arm()
+    limit = if state.opening, do: @starting_stop_ms, else: Geex.StopWatchdog.limit_ms()
+    :ok = Geex.StopWatchdog.arm(after: limit)
     state = keep_session(state, :now)
     Geex.stop()
     state
@@ -1318,6 +1327,13 @@ defmodule Geex.Loop do
   @doc false
   def open_tabs(pids) do
     if loop = Process.whereis(__MODULE__), do: send(loop, {:geex_open_tabs, pids})
+    :ok
+  end
+
+  # The file the start is reading (`Geex.open_paths/1`), or nil: it is through.
+  @doc false
+  def opening(path) when is_binary(path) or is_nil(path) do
+    if loop = Process.whereis(__MODULE__), do: send(loop, {:geex_opening, path})
     :ok
   end
 
@@ -3673,8 +3689,10 @@ defmodule Geex.Loop do
   end
 
   # What the status line says of a file that didn't open. `:slow` is one the session is still
-  # opening when the loop stops waiting for it: it shows by itself once it is read.
+  # opening when the loop stops waiting for it: it shows by itself once it is read. `:starting`,
+  # one asked for while the start is still reading its files.
   defp not_opened(path, :slow), do: "still opening #{path}"
+  defp not_opened(path, {:starting, first}), do: "can't open #{path} yet: still opening #{first}"
   defp not_opened(path, reason), do: "couldn't open #{path}: #{FileOps.why(reason)}"
 
   # "a/b" → ["a", "a/b"]; "." → [].
@@ -6524,7 +6542,12 @@ defmodule Geex.Loop do
     :exit, _ -> :ok
   end
 
-  defp safe_open_file(path) do
+  # One file is read at a time, so behind the start's the session would wait, and behind the
+  # session each key and frame: not asked until the start is through (BUG-55).
+  defp safe_open_file(_path, %State{opening: first}) when first != nil,
+    do: {:error, {:starting, name_of(first)}}
+
+  defp safe_open_file(path, %State{}) do
     Session.open_file(path)
   catch
     :exit, {:timeout, _} -> {:error, :slow}

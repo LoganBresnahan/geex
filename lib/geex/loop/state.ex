@@ -60,6 +60,9 @@ defmodule Geex.Loop.State do
     hinted: [],
     # What settings.json keeps, read when the view opens and after each change it makes.
     settings_saved: %{},
+    # The file the start is reading (`Geex.open_paths/1`), or nil: the empty pane names it, and no
+    # other is opened until the start is over (BUG-55).
+    opening: nil,
     # A save adds a final newline the text lacks (roadmap item 18.4): settings.json's
     # `final_newline`, off unless it says true.
     final_newline: false,

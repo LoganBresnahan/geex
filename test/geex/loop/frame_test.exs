@@ -76,6 +76,15 @@ defmodule Geex.Loop.FrameTest do
     assert drawn.edits_view.entries == [edit]
   end
 
+  test "a pane with no file says how to open one, or which one the start is reading (BUG-55)" do
+    state = %{State.new(60, 12) | tree_shown: false, edits_shown: false}
+    reads = %{reads(open(60, 12, {0, 0}), "") | active: nil, views: %{}, files: %{}}
+
+    hint = fn state -> state |> Frame.draw(reads) |> elem(0) |> row(2) |> String.trim() end
+    assert hint.(state) == "no file (Alt+F opens one)"
+    assert hint.(%{state | opening: "/p/lib/slow.ex"}) == "opening slow.ex…"
+  end
+
   # A frame is drawn for many reasons: a scroll that held for one only would jump back at the next
   # notice or tick.
   test "where the wheel scrolled to stays, frame after frame, until the cursor moves" do

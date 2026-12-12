@@ -35,36 +35,6 @@ what was ruled out.
   time.
 - **Recommended fix:** leave out of the list a folder that can't be read (`watch_dirs/2`, `new_dirs/2`).
 
-## BUG-55 — One file that takes over five seconds to open keeps the others from opening
-
-- **Status:** open. Found 2026-12-12, checking the deploy of `a298bd9`. Far off in practice: on a
-  fast disk it takes a history of about 100,000 edits in one file (each typed character is one, and
-  nothing shortens a history by itself), or a file of well over a gigabyte. A slow disk gets there
-  sooner. Version 0.9.0 got there with 5,000 edits in a 900 KB file, and ended with a VM crash.
-- **Symptom:** in a project whose last session holds such a file, `geex` brings back that file alone,
-  without the other tabs and panes, and `geex one.txt big.ex two.txt` shows only `big.ex`. The log
-  says `couldn't open what it was started on: {:timeout, …`. The kept session isn't written over, so
-  a start that is quick enough brings it all back. Opened from inside (`Alt+F`), the file shows when
-  it is ready, and until then nothing is drawn and no key is taken.
-- **Cause (verified):** `Geex.Session.open_file/1` is a call with the default limit of five seconds,
-  and the session starts the buffer before it answers: `Geex.Buffer` reads the file and replays its
-  ledger first. At the start the exit leaves `Geex.open_paths/1` in the middle of its files, before
-  the loop is handed the tabs or the panes, and `Geex.CLI` logs it. The session goes on, and makes
-  the file the active one when it is ready, which is why that one shows. From inside, the key loop
-  waits for the call, and after it each frame's read of the active buffer waits behind the open.
-- **Recommended fix,** tried in a scratch copy: `Geex.open_paths/1` starts the buffers itself
-  (`Geex.BufferSupervisor.start_buffer/1`, which waits as long as it takes) before it asks the session
-  for any, so the session only has to find them. With a file made to take 12 seconds,
-  `geex one.txt slow.txt two.txt` and a kept session in two panes both came back whole. The screen says
-  "no file (Alt+F opens one)" meanwhile, and should name what it is opening. Opening from inside the
-  editor still waits: that takes a process for each open (ADR-0035), where a key typed right after
-  Enter must still go to the new file, and belongs to the roadmap's item 9.
-- **Ruled out:** catching each file's failure on its own, which this entry recommended at first. The
-  next file waits behind the slow one, and with 12 seconds it ran out of its own five.
-- **Until then:** from a checkout, `mix geex.ledger compact PATH` keeps a history's last 1,000 edits
-  (undo stops there) and who wrote each line. 200,000 edits went from 47 MB to 0.6, and all three
-  files opened. The installed program has no command for it.
-
 ## BUG-28 — Keys typed while the screen was stalled arrive together, and Esc then a letter reads as Alt+letter
 
 - **Status:** parked (2026-12-11, at the maintainer's word; to revisit if it shows outside a

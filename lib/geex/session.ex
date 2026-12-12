@@ -301,7 +301,7 @@ defmodule Geex.Session do
     # two harness calls open the same path at once.
     full = Path.expand(path)
 
-    case find_or_start_buffer(full) do
+    case BufferSupervisor.open(full) do
       {:ok, pid} ->
         # Start watching for out-of-band writes to this file (ADR-0017). A no-op when
         # the reconciler is gated off.
@@ -504,23 +504,6 @@ defmodule Geex.Session do
   end
 
   def handle_info(_msg, state), do: {:noreply, state}
-
-  # Reuse the buffer already open for this (normalized) path, else start one. The
-  # `:already_started` race (registry rejects a duplicate name) collapses back to
-  # the existing pid, so concurrent opens converge on one buffer per path.
-  defp find_or_start_buffer(path) do
-    case BufferSupervisor.whereis(path) do
-      {:ok, pid} ->
-        {:ok, pid}
-
-      :error ->
-        case BufferSupervisor.start_buffer(path) do
-          {:ok, pid} -> {:ok, pid}
-          {:error, {:already_started, pid}} -> {:ok, pid}
-          {:error, _reason} = error -> error
-        end
-    end
-  end
 
   # Resolve the buffer `close_file` should drop: the active one (nil), or the buffer
   # registered for an explicit path. `label` is carried for the result message — nil for

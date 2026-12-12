@@ -36,6 +36,18 @@ defmodule Geex.BufferSupervisor do
   end
 
   @doc """
+  The buffer open at `path`, or a new one, `{:ok, pid}`; or why there is none, `{:error, reason}`.
+  Waits while the buffer reads the file and its history, however long that takes.
+  """
+  @spec open(String.t()) :: {:ok, pid()} | {:error, term()}
+  def open(path) when is_binary(path) do
+    with :error <- whereis(path),
+         {:error, {:already_started, pid}} <- start_buffer(path) do
+      {:ok, pid}
+    end
+  end
+
+  @doc """
   Start a new empty, pathless **scratch** buffer (not registered: it has no path). What
   `Geex.run/1` opens with no file, and what `Geex.Session.close_active/0` falls back to.
   """

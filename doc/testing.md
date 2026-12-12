@@ -9261,3 +9261,25 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
 - `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2078 tests + 106
   properties + 257 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
 - **Not checked:** macOS, and a file that stops being readable while it is open.
+
+### 2026-12-12 — A start with a slow file opens them all, and says which it is at (BUG-55)
+
+- **Live, the installed build against the checkout,** in a private tmux with scratch files and state: `geex
+  one.txt big.ex two.txt`, `big.ex` with 400,000 edits in its history (97 MB), which take 17 s to replay.
+
+  | | `a298bd9`, installed | this checkout |
+  |---|---|---|
+  | while it is read | nothing drawn | the tree, and "opening big.ex…" |
+  | then | `two.txt` and `big.ex`, `big.ex` shown | all three, `one.txt` shown |
+  | a session of two panes holding it | one pane of two tabs | both panes, their tabs, the one you were in |
+
+- **Keys while it is read:** `Alt+T` hides the tree and shows it; `open two.txt` is answered "can't open
+  two.txt yet: still opening big.ex"; `Alt+Y` opens the settings and Esc closes them; `Ctrl-X` ends geex 2.0
+  s later, the shell back and usable, one warning in the log.
+- **The tests, checked by undoing the fix:** each of its eight parts was taken out of a scratch copy on its
+  own, and a test of that part failed. None waits for a time: what starts a buffer is held still, and the
+  session has to answer meanwhile.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2082 tests + 106
+  properties + 257 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+- **Not checked:** a disk that is itself slow, and a file that slow opened from inside, which still holds
+  the editor (roadmap item 9).

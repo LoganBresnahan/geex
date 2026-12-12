@@ -13,6 +13,11 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
   "couldn't open FILE: permission denied", with every key working. Named beside other files, it is
   said the same way and the others open. A file in a folder you may not enter is refused too, where it
   looked like a new, empty one (BUG-56).
+- **One slow file doesn't cost you the others.** When a file took over five seconds to open, for a
+  history of 100,000 edits or a slow disk, the rest of the last session, or of the files you named,
+  didn't open, and the screen stayed empty meanwhile. They now all open, in order, and until then geex
+  says which file it is opening and takes the keys that need no text, `Ctrl-X` among them (BUG-55,
+  ADR-0035).
 - **One accent in a very long line doesn't slow every key.** In a 2 MB line of minified code with a
   single © or accented letter, each key after it took 0.25 to 0.4 s, and now takes 0.02, as in a line
   without one. `Alt+\` there no longer reads 800 KB back for a bracket beside it, and `Alt+O`, `Alt+U`

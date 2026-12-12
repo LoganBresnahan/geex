@@ -12,7 +12,7 @@ undo, replay, collab, provenance, MCP export, and the dogfood loop all fall out 
 
 ## Where we are
 
-**Current (2026-12-12):** 2078 tests + 106 properties + 257 doctests green, `--warnings-as-errors`
+**Current (2026-12-12):** 2082 tests + 106 properties + 257 doctests green, `--warnings-as-errors`
 clean, under Elixir 1.20.5. The latest release is 0.9.0 (2026-12-08), naming the catalog's
 `catalog-v4`. What has landed since is under "Unreleased" in [CHANGELOG.md](../CHANGELOG.md).
 
@@ -31,7 +31,7 @@ theirs when they are done: commits and ADRs name them.
 
 | | Item | What is left |
 |---|---|---|
-| **Now** | bugs | BUG-55, BUG-57 and BUG-58, the start and the tree's watch ([bugs.md](bugs.md)) |
+| **Now** | bugs | BUG-57 and BUG-58, the tree's watch and a start in a deleted folder ([bugs.md](bugs.md)) |
 | **Next** | 26 | One helper for the loop's background work; then the search, the tree, the minibuffer and the mouse out of `loop.ex`, each when it is next worked on |
 | | 2 | The typed commands `Loop.Verbs` still spells out by hand, read from the catalog as the rest are |
 | **Wanted,** nothing started | 20.3 | Choosing your own keys in `Alt+Y` (the rules are in [adr/0047](adr/0047-every-key-runs-a-named-command.md) §7), and ready-made sets for either hand (20.4) |
@@ -478,7 +478,10 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
      showed about 230 ms after it was typed, and now 20, as in a small file.
    - **Opening a file** replays its ledger in `Buffer.init/1`: 9 ms at 1,000 entries, 137 ms at
      10,000. It grew with the file too (5,000 edits took 1.4 s on a 320 KB file) until ADR-0058's
-     pieces (2026-12-12: 0.1 s). `geex a b c` could also start its buffers in parallel.
+     pieces (2026-12-12: 0.1 s). A start has waited for its files outside the session since BUG-55;
+     a file opened from inside still holds the loop until it is read, and a process for each open
+     has to keep a key typed right after Enter for the new file. `geex a b c` could also start its
+     buffers in parallel.
    - **Reconcile, one file at a time.** It never blocks typing; parallel would only land a big
      rewrite's "behind" marks sooner.
    Cheap on the rule, not decided: **project search** (files in parallel, results streamed into a

@@ -83,19 +83,23 @@ defmodule Geex do
   # Open what geex was started on: `run/1` above, and the installed binary's `Geex.CLI`.
   @spec open_paths(String.t() | [String.t()] | nil) :: :ok
   def open_paths(path) do
-    case last_session(List.wrap(path)) do
+    paths = path |> List.wrap() |> Enum.map(&Path.expand/1)
+
+    case last_session(paths) do
       {:ok, dir, saved} ->
         Geex.Session.set_start(dir)
         restore(saved)
 
       :none ->
         # Where geex was started, for the edits pane's root and a relative `open` (ADR-0034 §5).
-        with [first | _] <- List.wrap(path), do: Geex.Session.set_start(first)
-        open(path)
-        remember(List.wrap(path))
+        with [first | _] <- paths, do: Geex.Session.set_start(first)
+        open(paths)
+        remember(paths)
     end
 
     :ok
+  after
+    Geex.Loop.opening(nil)
   end
 
   # The last session (roadmap item 18.9, `Geex.LastSession`): a bare `geex` or `geex DIR` brings
@@ -117,8 +121,8 @@ defmodule Geex do
     end
   end
 
-  # Open the session's files (the first shown last, so it is the recent list's first) and hand
-  # the loop the panes they rebuild. None opened: a scratch buffer, as with no file.
+  # Open the session's files and hand the loop the panes they rebuild. None opened: a scratch
+  # buffer, as with no file.
   defp restore(saved) do
     {opened, failed} =
       saved
@@ -128,7 +132,7 @@ defmodule Geex do
 
     case Geex.LastSession.panes(saved, Map.new(opened)) do
       nil ->
-        open(nil)
+        open([])
         Geex.Loop.restore(%{mode: :project, tree_w: saved.tree_w, edits_h: saved.edits_h})
 
       panes ->
@@ -172,42 +176,54 @@ defmodule Geex do
     {opened, failed} = open_each(paths)
 
     case opened do
-      [] -> open(nil)
+      [] -> open([])
       _ -> Geex.Loop.open_tabs(for {_path, pid} <- opened, do: pid)
     end
 
     say_not_opened(failed)
   end
 
-  defp open(path) when is_binary(path), do: open([path])
-
   # No file given: start a pathless scratch buffer and make it active, so the editor
   # is usable (typing needs an active buffer).
-  defp open(none) when none in [nil, []] do
+  defp open([]) do
     {:ok, buf} = Geex.BufferSupervisor.start_scratch()
     Geex.Session.set_active_buffer(buf)
     {:ok, buf}
   end
 
-  # Open `paths` (a directory is a scratch buffer), the last first, so the first is shown and the
-  # recent list reads in order: what opened, `[{path, pid}]`, and what didn't, `[{path, reason}]`,
-  # each in order.
+  # Open `paths`: what opened, `[{path, pid}]`, and what didn't, `[{path, reason}]`, each in order.
+  #
+  # Each is read before any is shown, by its own buffer. Reading a file and its history takes as
+  # long as it takes, and had the session waited for it, so would whatever asks the session
+  # anything: every key, every frame, and the next file, which gave up after five seconds (BUG-55).
+  # Then they are shown the last first, so the first is the one left showing and the recent list
+  # reads in order.
   defp open_each(paths) do
-    results = for(path <- Enum.reverse(paths), do: {path, open_one(path)}) |> Enum.reverse()
+    read = for path <- paths, do: {path, read(path)}
+    results = for({path, result} <- Enum.reverse(read), do: {path, show(path, result)})
+    results = Enum.reverse(results)
 
     {for({path, {:ok, pid}} <- results, do: {path, pid}),
      for({path, {:error, reason}} <- results, do: {path, reason})}
   end
 
-  defp open_one(path),
-    do: if(Geex.Disk.dir?(path), do: open(nil), else: Geex.Session.open_file(path))
+  defp read(path) do
+    if Geex.Disk.dir?(path) do
+      :directory
+    else
+      Geex.Loop.opening(path)
+      Geex.BufferSupervisor.open(path)
+    end
+  end
+
+  defp show(_path, :directory), do: open([])
+  defp show(path, {:ok, _pid}), do: Geex.Session.open_file(path)
+  defp show(_path, {:error, _reason} = error), do: error
 
   # A file that was named and didn't open is said on the status line, and kept in the log.
   defp say_not_opened([]), do: :ok
 
   defp say_not_opened(failed) do
-    failed = for {path, reason} <- failed, do: {Path.expand(path), reason}
-
     for {path, reason} <- failed,
         do: Logger.warning("geex: couldn't open #{path}: #{inspect(reason)}")
 
