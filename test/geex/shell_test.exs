@@ -43,7 +43,7 @@ defmodule Geex.ShellTest do
     # A sleep no other process runs, started by a child shell of the command's.
     secs = 3000 + rem(System.unique_integer([:positive]), 5000)
     {pid, _ref} = Shell.start("sh -c 'sleep #{secs}' & echo started; wait", cwd: dir)
-    assert_receive {:geex_shell, ^pid, {:lines, ["started"], ""}}, 5_000
+    assert_receive {:geex_shell, ^pid, {:lines, ["started"], ""}}
     {ps, _} = System.cmd("ps", ["-eo", "args"])
     assert ps =~ "sleep #{secs}"
 
@@ -58,7 +58,7 @@ defmodule Geex.ShellTest do
 
   test "a command that ignores TERM is KILLed, the grace after the TERM", %{dir: dir} do
     {pid, _ref} = Shell.start("trap '' TERM; echo ready; sleep 30", cwd: dir, grace_ms: 100)
-    assert_receive {:geex_shell, ^pid, {:lines, ["ready"], ""}}, 5_000
+    assert_receive {:geex_shell, ^pid, {:lines, ["ready"], ""}}
 
     Shell.stop(pid)
     {_out, status} = collect(pid)
@@ -86,7 +86,7 @@ defmodule Geex.ShellTest do
       args = ["-c", script, "sh", go]
       port = Port.open({:spawn_executable, "/bin/sh"}, [:binary, :exit_status, args: args])
       {:os_pid, parent} = Port.info(port, :os_pid)
-      assert_receive {^port, {:data, line}}, 5_000
+      assert_receive {^port, {:data, line}}
       shell = line |> String.trim() |> String.to_integer()
 
       on_exit(fn ->
@@ -109,13 +109,13 @@ defmodule Geex.ShellTest do
       refute_receive {^port, {:data, "ended" <> _}}, 300
 
       File.write!(ctx.go, "")
-      assert_receive {^port, {:data, "ended 143\n"}}, 5_000
+      assert_receive {^port, {:data, "ended 143\n"}}
     end
 
     test "a shell that never makes its group is KILLed once its TERM's tries are spent", ctx do
       %{port: port} = ctx
       spawn(fn -> Shell.stopper(ctx.shell, 50, ctx.runner, 3) end)
-      assert_receive {^port, {:data, "ended 137\n"}}, 5_000
+      assert_receive {^port, {:data, "ended 137\n"}}
     end
   end
 
@@ -206,13 +206,13 @@ defmodule Geex.ShellTest do
 
   test "an unfinished line is shown as it stands, and ends as a line", %{dir: dir} do
     {pid, _ref} = Shell.start("printf 'half'; sleep 0.3; printf ' done'", cwd: dir)
-    assert_receive {:geex_shell, ^pid, {:lines, [], "half"}}, 5_000
+    assert_receive {:geex_shell, ^pid, {:lines, [], "half"}}
     assert {"half done\n", 0} = collect(pid)
   end
 
   test "`|`: the input on stdin, stdout and stderr apart", %{dir: dir} do
     {pid, _ref} = Shell.start("sort; echo note >&2", cwd: dir, input: "b\na\n")
-    assert_receive {:geex_shell, ^pid, {:piped, 0, "a\nb\n", "note\n"}}, 10_000
+    assert_receive {:geex_shell, ^pid, {:piped, 0, "a\nb\n", "note\n"}}
   end
 
   # Measured 2026-10-19: under `yes`, 76–610 chunks wait on an idle machine, level over 10 s;
@@ -236,7 +236,7 @@ defmodule Geex.ShellTest do
       end
 
     Shell.stop(pid)
-    assert_receive {:DOWN, ^ref, :process, ^pid, :normal}, 10_000
+    assert_receive {:DOWN, ^ref, :process, ^pid, :normal}
     # The cap is 2,048, checked at every chunk; the headroom is for the chunks that arrive while
     # the runner handles one. Before the fix, loaded peaks were 1.2–3.4 times the cap.
     assert Enum.max(waiting) < 2_048 + 512, "chunks waiting, at most: #{Enum.max(waiting)}"
@@ -244,20 +244,20 @@ defmodule Geex.ShellTest do
 
   test "past the cap the command is stopped, and says why", %{dir: dir} do
     {pid, _ref} = Shell.start("yes geex", cwd: dir, overflow: 1)
-    assert_receive {:geex_shell, ^pid, :overflow}, 10_000
+    assert_receive {:geex_shell, ^pid, :overflow}
     assert {_out, 143} = collect(pid)
   end
 
   test "`|`: stdout past the cap stops the command", %{dir: dir} do
     {pid, _ref} = Shell.start("yes", cwd: dir, input: "", max_piped: 100_000)
-    assert_receive {:geex_shell, ^pid, {:piped, 143, :too_big, ""}}, 10_000
+    assert_receive {:geex_shell, ^pid, {:piped, 143, :too_big, ""}}
   end
 
   test "`|`: a failure keeps its status and stderr, and the temp files go", %{dir: dir} do
     before = File.ls!(System.tmp_dir!()) |> Enum.filter(&String.starts_with?(&1, "geex-pipe-"))
     {pid, ref} = Shell.start("echo nope >&2; exit 2", cwd: dir, input: "x")
-    assert_receive {:geex_shell, ^pid, {:piped, 2, "", "nope\n"}}, 10_000
-    assert_receive {:DOWN, ^ref, :process, ^pid, :normal}, 5_000
+    assert_receive {:geex_shell, ^pid, {:piped, 2, "", "nope\n"}}
+    assert_receive {:DOWN, ^ref, :process, ^pid, :normal}
     left = File.ls!(System.tmp_dir!()) |> Enum.filter(&String.starts_with?(&1, "geex-pipe-"))
     assert left -- before == []
   end

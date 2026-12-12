@@ -62,14 +62,14 @@ defmodule Geex.Loop.ClickableOutputTest do
   defp ran(%{shell: nil} = state), do: linked(state)
 
   defp ran(%{shell: %{pid: pid}} = state) do
-    assert_receive {:geex_shell, ^pid, _} = msg, 10_000
+    assert_receive {:geex_shell, ^pid, _} = msg
     {:noreply, state} = Loop.handle_info(msg, state)
     ran(state)
   end
 
   defp linked(%{resolver: %{pid: pid}, output: %Output{} = out} = state) do
     if Output.pending?(out) do
-      assert_receive {:geex_links, ^pid, _, _, _} = msg, 10_000
+      assert_receive {:geex_links, ^pid, _, _, _} = msg
       {:noreply, state} = Loop.handle_info(msg, state)
       linked(state)
     else
@@ -83,7 +83,7 @@ defmodule Geex.Loop.ClickableOutputTest do
   defp ran_only(%{shell: nil} = state), do: state
 
   defp ran_only(%{shell: %{pid: pid}} = state) do
-    assert_receive {:geex_shell, ^pid, _} = msg, 10_000
+    assert_receive {:geex_shell, ^pid, _} = msg
     {:noreply, state} = Loop.handle_info(msg, state)
     ran_only(state)
   end
@@ -232,7 +232,7 @@ defmodule Geex.Loop.ClickableOutputTest do
       ]
 
       Resolver.resolve(pid, 3, :show, root, 7, lines)
-      assert_receive {:geex_links, ^pid, 3, 7, answers}, 5_000
+      assert_receive {:geex_links, ^pid, 3, 7, answers}
 
       assert [
                %{path: "lib/a.ex", line: 2, col: nil},
@@ -253,14 +253,14 @@ defmodule Geex.Loop.ClickableOutputTest do
       {pid, _ref} = Resolver.start(owner: owner)
       ref = Process.monitor(pid)
       Process.exit(owner, :kill)
-      assert_receive {:DOWN, ^ref, :process, ^pid, _}, 5_000
+      assert_receive {:DOWN, ^ref, :process, ^pid, _}
 
       stalled = fn _ -> Process.sleep(:infinity) end
       {pid, ref} = Resolver.start(regular?: stalled)
       Resolver.resolve(pid, 0, :show, root, 0, ["lib/a.ex:1"])
       watch = Process.monitor(pid)
       Resolver.stop(pid, ref)
-      assert_receive {:DOWN, ^watch, :process, ^pid, :killed}, 5_000
+      assert_receive {:DOWN, ^watch, :process, ^pid, :killed}
     end
 
     # A newer pane drops what is queued for an older one, between chunks, and is answered with
@@ -280,7 +280,7 @@ defmodule Geex.Loop.ClickableOutputTest do
       Resolver.pane(pid, 1)
       # 400 lines: two chunks; the first is held at the gate before pane 2 is announced.
       Resolver.resolve(pid, 1, :show, root, 0, List.duplicate("lib/a.ex:1", 400))
-      assert_receive :at_gate, 5_000
+      assert_receive :at_gate
       Resolver.pane(pid, 2)
       Resolver.resolve(pid, 2, :show, root, 0, ["lib/b.ex:2"])
       Resolver.resolve(pid, 1, :show, root, 400, ["lib/a.ex:1"])
@@ -288,9 +288,9 @@ defmodule Geex.Loop.ClickableOutputTest do
 
       # The chunk already under way answers (the loop drops it by its id); the rest of pane 1's
       # work does not.
-      assert_receive {:geex_links, ^pid, 1, 0, first}, 5_000
+      assert_receive {:geex_links, ^pid, 1, 0, first}
       assert length(first) == 200
-      assert_receive {:geex_links, ^pid, 2, 0, [%{path: "lib/b.ex", line: 2}]}, 5_000
+      assert_receive {:geex_links, ^pid, 2, 0, [%{path: "lib/b.ex", line: 2}]}
       refute_receive {:geex_links, ^pid, 1, _, _}, 200
       Resolver.stop(pid, ref)
     end
@@ -590,7 +590,7 @@ defmodule Geex.Loop.ClickableOutputTest do
       state = editing(root, "notes.txt") |> typed("!echo lib/a.ex:2") |> ran()
       %{pid: pid, ref: ref} = state.resolver
       Process.exit(pid, :kill)
-      assert_receive {:DOWN, ^ref, :process, ^pid, :killed} = down, 5_000
+      assert_receive {:DOWN, ^ref, :process, ^pid, :killed} = down
       {:noreply, state} = Loop.handle_info(down, state)
       assert state.resolver == nil
 
@@ -659,12 +659,12 @@ defmodule Geex.Loop.ClickableOutputTest do
       lines = for n <- 1..400, do: "lib/f#{n}.ex:1"
       state = by_hand(state) |> said({:lines, lines, ""}) |> said({:exit, 0})
       %{pid: pid} = state.resolver
-      wait_until(fn -> Agent.get(calls, & &1) == 1 end)
+      Geex.Wait.until(fn -> Agent.get(calls, & &1) == 1 end)
 
       state = key(state, {:char, "q"})
       assert state.output == nil
       Agent.update(gate, fn _ -> :open end)
-      wait_until(fn -> idle?(pid) end)
+      Geex.Wait.until(fn -> idle?(pid) end)
       assert Agent.get(calls, & &1) == 200
     end
 
@@ -676,7 +676,7 @@ defmodule Geex.Loop.ClickableOutputTest do
       state = typed(state, "!sleep 30")
       %{pid: pid, ref: ref} = state.shell
       Geex.Shell.stop(pid)
-      assert_receive {:DOWN, ^ref, :process, ^pid, _}, 5_000
+      assert_receive {:DOWN, ^ref, :process, ^pid, _}
       %{state | shell: %{state.shell | pid: self()}}
     end
 
@@ -690,14 +690,6 @@ defmodule Geex.Loop.ClickableOutputTest do
         [status: :waiting, message_queue_len: 0],
         Process.info(pid, [:status, :message_queue_len])
       )
-    end
-
-    defp wait_until(f, n \\ 500) do
-      cond do
-        f.() -> :ok
-        n == 0 -> flunk("timed out")
-        true -> Process.sleep(10) && wait_until(f, n - 1)
-      end
     end
   end
 end

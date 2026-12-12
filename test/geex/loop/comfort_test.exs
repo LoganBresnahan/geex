@@ -436,7 +436,7 @@ defmodule Geex.Loop.ComfortTest do
       # A drag held past the right edge scrolls on its tick, as far as the long line goes.
       before = Geex.Loop.Panes.current(state.panes).hscroll
       state = state |> mouse.(:press, 50, 2, []) |> mouse.(:drag, 119, 2, [])
-      assert_receive {:geex_drag_scroll, _ref} = tick, 1_000
+      assert_receive {:geex_drag_scroll, _ref} = tick
       {:noreply, state} = Loop.handle_info(tick, state)
       assert Geex.Loop.Panes.current(state.panes).hscroll > before
       state = mouse.(state, :release, 119, 2, [])

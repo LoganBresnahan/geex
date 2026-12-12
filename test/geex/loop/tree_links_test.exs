@@ -35,13 +35,13 @@ defmodule Geex.Loop.TreeLinksTest do
   end
 
   defp tree_read(state) do
-    assert_receive {:geex_tree, _pid, _answer} = msg, 5_000
+    assert_receive {:geex_tree, _pid, _answer} = msg
     {:noreply, state} = Loop.handle_info(msg, state)
     state
   end
 
   defp link_listed(state, path \\ "linked") do
-    assert_receive {:geex_tree_link, _pid, ^path, _level} = msg, 5_000
+    assert_receive {:geex_tree_link, _pid, ^path, _level} = msg
     {:noreply, state} = Loop.handle_info(msg, state)
     state
   end
@@ -91,7 +91,7 @@ defmodule Geex.Loop.TreeLinksTest do
   test "a listing from a reader the loop no longer waits for changes nothing" do
     state = in_tree() |> select("linked") |> key({:key, :enter})
     assert %{"linked" => {reader, _ref}} = state.tree.links
-    assert_receive {:geex_tree_link, ^reader, "linked", level}, 5_000
+    assert_receive {:geex_tree_link, ^reader, "linked", level}
 
     # The listing as if from a reader since replaced, and one for a folder no reader lists.
     stale = spawn(fn -> :ok end)

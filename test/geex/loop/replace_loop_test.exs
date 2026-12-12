@@ -47,7 +47,7 @@ defmodule Geex.Loop.ReplaceLoopTest do
 
   # The replace process's answer, handled as the loop would.
   defp answer(state) do
-    assert_receive {:geex_replace, _pid, _answer} = msg, 2_000
+    assert_receive {:geex_replace, _pid, _answer} = msg
     {:noreply, state} = Loop.handle_info(msg, state)
     state
   end

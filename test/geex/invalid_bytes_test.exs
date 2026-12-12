@@ -205,9 +205,9 @@ defmodule Geex.InvalidBytesTest do
   end
 
   describe "what a fallback costs (mod-verify's review)" do
-    # The fastest of three; bounds generous for CI's slower runner. Before, each fallback
-    # re-segmented the rest of the text: 0.4–0.5 s here, 58 s for the line of pairs.
-    defp ms(fun), do: for(_ <- 1..3, do: elem(:timer.tc(fun), 0)) |> Enum.min() |> div(1000)
+    # In reductions (ADR-0057), against the same line without the pair where there is one. Before,
+    # each fallback re-segmented the rest of the text, 10 million each time for the 2 MB line.
+    defp work(fun), do: fun |> Geex.Cost.reductions() |> elem(0)
 
     setup do
       fr = String.duplicate("café crème brûlée ", 120_000)
@@ -219,39 +219,48 @@ defmodule Geex.InvalidBytesTest do
       fr: fr,
       long: long
     } do
-      assert ms(fn -> Paint.to_screen(Doc.new(long), [], Geex.Fixtures.birds(), 100, 5) end) < 300
-      # The cursor's column a million characters in walks the non-ASCII line, as on main (~80 ms
-      # here, ~300 ms on CI's runner), so the bound is against the same line without the pair:
-      # the fallback adds nothing to it (it cost the rest of the line per grapheme before).
-      clean = ms(fn -> Viewport.cursor_xy(Doc.new(fr), {0, 1_000_000}, 0, 4) end)
+      # Both about 20,000.
+      paint = fn line ->
+        work(fn -> Paint.to_screen(Doc.new(line), [], Geex.Fixtures.birds(), 100, 5) end)
+      end
 
-      assert ms(fn -> Viewport.cursor_xy(Doc.new(long), {0, 1_000_000}, 0, 4) end) <
-               2 * clean + 50
+      assert paint.(long) < 2 * paint.(fr)
 
-      # The insert in reductions, not wall-clock time (ADR-0057): BUG-31's twin, 20 ms on the
-      # clock before. About 800–3,100 reductions (OTP 28); a fallback that segments the whole
+      # The cursor's column a million characters in walks the line: both about 21 million.
+      cursor = fn line ->
+        work(fn -> Viewport.cursor_xy(Doc.new(line), {0, 1_000_000}, 0, 4) end)
+      end
+
+      assert cursor.(long) < 1.2 * cursor.(fr)
+
+      # The insert, BUG-31's twin: about 800–3,100 (OTP 28). A fallback that segments the whole
       # line costs about 22 million, and one walk of the line about 4.8 million.
       doc = Doc.new(long)
-      {reductions, {:ok, _}} = Geex.Cost.reductions(fn -> Doc.insert(doc, {0, 50}, "x") end)
-      assert reductions < 500_000, "#{reductions} reductions"
+      insert = work(fn -> {:ok, _} = Doc.insert(doc, {0, 50}, "x") end)
+      assert insert < 500_000, "#{insert} reductions"
     end
 
     test "a 256 KB Latin-1 line with one pair at its start costs what the clean line does" do
       # BUG-17: the fallback's segmenting was body-recursive, 3.8 s for this line, paid by every
       # key on it (Keymap.line_len and Session's clamp call Text.length on the cursor's line).
+      # Most of that was collecting garbage under a deep stack, which no count shows: it was 4.3
+      # times the clean line's reductions, where both are now 1.4 times theirs.
       clean = String.duplicate("caf" <> <<0xE9>> <> " ", 52_000)
       line = "©" <> <<0xE9>> <> clean
-      base = ms(fn -> Text.length(clean) end)
-      assert ms(fn -> Text.length(line) end) < 3 * base + 100
-      assert ms(fn -> Text.graphemes(line) end) < 3 * ms(fn -> Text.graphemes(clean) end) + 100
+
+      for count <- [&Text.length/1, &Text.graphemes/1],
+          do: assert(work(fn -> count.(line) end) < 2 * work(fn -> count.(clean) end))
+
       assert Text.length(line) == Text.length(clean) + 2
     end
 
     test "a 32 KB line of ™ and invalid bytes, each pair a fallback", %{pairs: pairs} do
-      assert ms(fn -> Paint.to_screen(Doc.new(pairs), [], Geex.Fixtures.birds(), 100, 5) end) <
-               300
-
-      assert ms(fn -> Width.line(pairs, 4) end) < 300
+      # About 16,000, for the 100 columns on screen; and 580,000, 36 for each of the 16,000
+      # characters. 58 s each before.
+      screen = work(fn -> Paint.to_screen(Doc.new(pairs), [], Geex.Fixtures.birds(), 100, 5) end)
+      assert screen < 200_000, "#{screen} reductions"
+      width = work(fn -> Width.line(pairs, 4) end)
+      assert width < 200 * 16_000, "#{width} reductions"
       assert Text.length(pairs) == 16_000
     end
   end

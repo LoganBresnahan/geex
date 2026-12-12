@@ -81,13 +81,13 @@ defmodule Geex.Highlight.ReactorTest do
   defp just_after(reactor, edit, asks) do
     :ok = :sys.suspend(reactor)
     edit.()
-    {:message_queue_len, heard} = Process.info(reactor, :message_queue_len)
+    heard = queued(reactor)
     assert heard > 0
 
     tasks =
       for {ask, n} <- Enum.with_index(asks, 1) do
         task = Task.async(fn -> ask.(reactor) end)
-        queued(reactor, heard + n, System.monotonic_time(:millisecond) + 5_000)
+        Geex.Wait.until(fn -> queued(reactor) == heard + n end, "its call never came")
         task
       end
 
@@ -95,15 +95,7 @@ defmodule Geex.Highlight.ReactorTest do
     Task.await_many(tasks)
   end
 
-  defp queued(reactor, count, deadline) do
-    {:message_queue_len, queued} = Process.info(reactor, :message_queue_len)
-
-    cond do
-      queued == count -> :ok
-      System.monotonic_time(:millisecond) > deadline -> flunk("#{queued} queued, not #{count}")
-      true -> Process.sleep(1) && queued(reactor, count, deadline)
-    end
-  end
+  defp queued(reactor), do: reactor |> Process.info(:message_queue_len) |> elem(1)
 
   # `overlay` after one edit, by the rule.
   defp moved(overlay, version, footprint) do
@@ -197,7 +189,7 @@ defmodule Geex.Highlight.ReactorTest do
     # The first starts a pass, which takes far longer than the second does to come.
     {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "# note\n"))
     {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "\n"))
-    assert_receive {:geex_highlights, ^buf, _}, 10_000
+    assert_receive {:geex_highlights, ^buf, _}
     %{version: 2, spans: spans} = Reactor.render(reactor, 0, 25)
     {:ok, exact} = Reactor.await(reactor, 2)
 
@@ -217,7 +209,7 @@ defmodule Geex.Highlight.ReactorTest do
 
     :sys.replace_state(reactor, &%{&1 | timeout_ms: 0})
     {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "ab\n"))
-    idle(reactor)
+    Geex.Wait.until(fn -> :sys.get_state(reactor).in_flight == nil end, "the pass never ended")
     assert Reactor.highlights(reactor) == exact
     assert Reactor.render(reactor) == moved(exact, 1, %{at: 0, removed: 0, added: 3})
 
@@ -226,15 +218,6 @@ defmodule Geex.Highlight.ReactorTest do
     assert {:ok, %{version: 2} = overlay} = Reactor.await(reactor, 2)
     assert "comment" in captures(overlay)
     assert Reactor.render(reactor) == overlay
-  end
-
-  # Until no pass runs.
-  defp idle(reactor, deadline \\ System.monotonic_time(:millisecond) + 10_000) do
-    cond do
-      :sys.get_state(reactor).in_flight == nil -> :ok
-      System.monotonic_time(:millisecond) > deadline -> flunk("the pass never ended")
-      true -> Process.sleep(1) && idle(reactor, deadline)
-    end
   end
 
   # Before BUG-45's fix what was typed while a file's first pass ran was forgotten, so its colours
@@ -246,7 +229,7 @@ defmodule Geex.Highlight.ReactorTest do
     Reactor.subscribe(reactor)
     {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "# note\n"))
 
-    assert_receive {:geex_highlights, ^buf, _}, 10_000
+    assert_receive {:geex_highlights, ^buf, _}
     %{version: 1, spans: spans} = Reactor.render(reactor, 7, 24)
     {:ok, exact} = Reactor.await(reactor, 1)
 
@@ -288,7 +271,7 @@ defmodule Geex.Highlight.ReactorTest do
     Reactor.subscribe(reactor)
 
     {:ok, snap} = Buffer.dispatch(buf, insert(1, 0, "  # note\n"))
-    assert_receive {:geex_highlights, ^buf, version}, 1_000
+    assert_receive {:geex_highlights, ^buf, version}
     assert version >= snap.version
   end
 
@@ -317,14 +300,14 @@ defmodule Geex.Highlight.ReactorTest do
         Process.sleep(:infinity)
       end)
 
-    assert_receive :subscribed, 1_000
+    assert_receive :subscribed
     Process.exit(sub, :kill)
 
     # The reactor survives the dead subscriber and keeps notifying the live one
     # (the test process subscribes itself via the default pid).
     Reactor.subscribe(reactor)
     {:ok, snap} = Buffer.dispatch(buf, insert(0, 0, "z = 0\n"))
-    assert_receive {:geex_highlights, ^buf, v}, 1_000
+    assert_receive {:geex_highlights, ^buf, v}
     assert v >= snap.version
     assert Process.alive?(reactor)
   end
@@ -361,7 +344,7 @@ defmodule Geex.Highlight.ReactorTest do
 
     ref = Process.monitor(r2)
     :ok = stop_supervised!(:death_buf)
-    assert_receive {:DOWN, ^ref, :process, ^r2, _reason}, 1_000
+    assert_receive {:DOWN, ^ref, :process, ^r2, _reason}
 
     # And the original reactor is unaffected.
     assert Process.alive?(reactor)

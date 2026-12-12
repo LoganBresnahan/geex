@@ -11,9 +11,10 @@ ExUnit.after_suite(fn _ ->
   File.rm(Application.fetch_env!(:geex, :settings_path))
 end)
 
-# A message a test waits for (`assert_receive`) gets 1 s, not ExUnit's 100 ms: under the full
-# suite's load a watcher's restart or a background read can take longer, and the default made
-# those tests flaky. A test that passes is no slower.
+# How long a test waits for a message (`assert_receive`) or for something to hold
+# (`Geex.Wait.until/2`) before it fails: 30 s, not ExUnit's 100 ms. A test that passes waits no
+# longer than it must, and on a machine with no time to spare even `git ls-files` can take more
+# than 5 s, so no test sets a shorter one of its own (ADR-0057 §3).
 #
 # The tests that watch a real directory need `inotifywait` (inotify-tools); without it they're
 # left out, and ExUnit says how many.
@@ -31,4 +32,4 @@ setsid = if System.find_executable("setsid"), do: [], else: [:setsid]
 timeout =
   if Application.get_env(:stream_data, :max_runs, 100) > 100, do: 20 * 60_000, else: 60_000
 
-ExUnit.start(assert_receive_timeout: 1_000, exclude: inotify ++ setsid, timeout: timeout)
+ExUnit.start(assert_receive_timeout: 30_000, exclude: inotify ++ setsid, timeout: timeout)

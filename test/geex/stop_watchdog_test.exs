@@ -63,9 +63,9 @@ defmodule Geex.StopWatchdogTest do
         assert arm(50, :a) == :ok
         refute_receive {:a, _}, 20
         # The terminal first (mod-verify's mutant: `assert_receive` alone doesn't see the order).
-        assert_receive {:a, first}, 500
+        assert_receive {:a, first}
         assert first == :restored
-        assert_receive {:a, :halted}, 500
+        assert_receive {:a, :halted}
         # The log is written before the halt.
         Process.sleep(20)
       end)
@@ -78,7 +78,7 @@ defmodule Geex.StopWatchdogTest do
     arm(100, :first)
     arm(10, :second)
     refute_receive {:second, _}, 60
-    assert_receive {:first, :halted}, 500
+    assert_receive {:first, :halted}
     refute_received {:second, _}
   end
 
@@ -109,7 +109,7 @@ defmodule Geex.StopWatchdogTest do
 
     capture_log(fn ->
       StopWatchdog.arm(enabled: true, after: 10, halt: fn -> send(me, :halted) end)
-      assert_receive :halted, 500
+      assert_receive :halted
     end)
   end
 

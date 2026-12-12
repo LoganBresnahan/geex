@@ -230,7 +230,7 @@ defmodule Geex.ReconcileTest do
                "keep\n<<<<<<< buffer\nMINE edit me\n=======\nDISK\n>>>>>>> disk\n"
 
       assert snap.dirty
-      assert_receive {:geex_buffer_notice, ^buf, notice}, 500
+      assert_receive {:geex_buffer_notice, ^buf, notice}
       assert notice =~ "1 conflict with the disk"
 
       # The merge's hunks are one step: one undo takes the whole merge back.
@@ -252,7 +252,7 @@ defmodule Geex.ReconcileTest do
       assert {:reconciled, snap} = Reconcile.reconcile(buf, "keep\nDISK\n")
       assert snap.text == "keep\nDISK\n"
       refute snap.dirty
-      assert_receive {:geex_buffer_notice, ^buf, notice}, 500
+      assert_receive {:geex_buffer_notice, ^buf, notice}
       assert notice =~ "1 of your unsaved hunks"
 
       assert {:ok, snap, _} = Buffer.undo(buf)
@@ -347,13 +347,7 @@ defmodule Geex.ReconcileTest do
       File.write!(path, "v2\n")
       send(recon, {:file_event, self(), {path, [:modified]}})
 
-      # However long the machine takes, not a deadline: wait for it, up to 5 s.
-      assert Enum.any?(1..250, fn _ ->
-               Process.sleep(20)
-               Buffer.snapshot(buf).behind != nil
-             end)
-
-      assert Buffer.snapshot(buf).behind.sha256 == hex("v2\n")
+      assert Geex.Wait.until(fn -> Buffer.snapshot(buf).behind end).sha256 == hex("v2\n")
     end
   end
 
@@ -384,14 +378,14 @@ defmodule Geex.ReconcileTest do
 
       assert Buffer.get_text(buf) == "v1\n"
       assert Buffer.history(buf) == []
-      assert_receive {:geex_buffer_behind, ^buf, %{sha256: sha}}, 500
+      assert_receive {:geex_buffer_behind, ^buf, %{sha256: sha}}
       assert sha == hex("v2 external\n")
 
       # the disk going back clears the mark
       File.write!(path, "v1\n")
       send(recon, {:file_event, self(), {path, [:modified]}})
       sync(recon)
-      assert_receive {:geex_buffer_behind, ^buf, nil}, 500
+      assert_receive {:geex_buffer_behind, ^buf, nil}
     end
 
     test "a file_event whose disk equals the buffer is ignored (geex's own save echo)",

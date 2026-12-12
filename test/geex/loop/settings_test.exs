@@ -426,7 +426,7 @@ defmodule Geex.Loop.SettingsTest do
 
       state = send_io(%{state | settings: %{state.settings | sel: birds}}, {:key, :enter})
       assert Map.has_key?(state.installing, "birds-of-paradise")
-      assert_receive {:geex_install_done, _pid, "birds-of-paradise", {:ok, _}} = done, 5_000
+      assert_receive {:geex_install_done, _pid, "birds-of-paradise", {:ok, _}} = done
       {:noreply, state} = Loop.handle_info(done, state)
 
       assert File.read!(installed) =~ entry["sha256"]
@@ -459,8 +459,7 @@ defmodule Geex.Loop.SettingsTest do
       assert Enum.at(Settings.rows(state.settings, %{installing: MapSet.new(["rust"])}), rust).status ==
                "installing…"
 
-      assert_receive {:geex_install_done, _pid, "rust", {:error, {:sha256_mismatch, _}}} = done,
-                     5_000
+      assert_receive {:geex_install_done, _pid, "rust", {:error, {:sha256_mismatch, _}}} = done
 
       {:noreply, state} = Loop.handle_info(done, state)
       assert state.installing == %{}

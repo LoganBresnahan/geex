@@ -160,7 +160,7 @@ defmodule Geex.LastSessionTest do
         Loop.handle_info({:geex_restore, %{mode: :project, panes: panes}}, state)
 
       {:noreply, state} = Loop.handle_info(:geex_session_tick, state)
-      assert_receive {:geex_session_written, _map, :ok} = written, 1_000
+      assert_receive {:geex_session_written, _map, :ok} = written
       file = LastSession.file(Session.start().root)
 
       assert {:ok, %{pane: 2, split: {:cols, _, _, 0.25}}} =
@@ -187,13 +187,13 @@ defmodule Geex.LastSessionTest do
         Loop.handle_info({:geex_restore, %{mode: :project, panes: panes}}, state)
 
       {:noreply, state} = Loop.handle_info(:geex_session_tick, state)
-      assert_receive {:geex_session_written, _map, {:error, _}} = failed, 1_000
+      assert_receive {:geex_session_written, _map, {:error, _}} = failed
       {:noreply, state} = Loop.handle_info(failed, state)
       assert {state.session_kept, state.session_pending} == {nil, nil}
 
       Application.put_env(:geex, :sessions_dir, Path.join(dir, "state/sessions"))
       {:noreply, _state} = Loop.handle_info(:geex_session_tick, state)
-      assert_receive {:geex_session_written, _map, :ok}, 1_000
+      assert_receive {:geex_session_written, _map, :ok}
       assert {:ok, _} = LastSession.read(Session.start().root)
     end
 
@@ -202,7 +202,7 @@ defmodule Geex.LastSessionTest do
       state = Loop.new_state(120, 30)
       {:noreply, state} = Loop.handle_info({:geex_restore, %{mode: :sizes, tree_w: 30}}, state)
       {:noreply, state} = Loop.handle_info(:geex_session_tick, state)
-      assert_receive {:geex_session_written, _, :ok} = written, 1_000
+      assert_receive {:geex_session_written, _, :ok} = written
       {:noreply, state} = Loop.handle_info(written, state)
 
       a = open(proj, "a.txt")
@@ -211,7 +211,7 @@ defmodule Geex.LastSessionTest do
       refute_receive {:geex_session_written, _, _}, 100
 
       {:noreply, _} = Loop.handle_info(:geex_session_tick, %{state | tree_w: 40})
-      assert_receive {:geex_session_written, _, :ok}, 1_000
+      assert_receive {:geex_session_written, _, :ok}
       assert {:ok, %{tree_w: 40}} = LastSession.read(proj)
     end
 

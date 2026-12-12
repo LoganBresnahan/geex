@@ -49,14 +49,17 @@ NIF on dirty CPU threads, outside programs. Of the nine CI runs that failed befo
 four were clock checks that read the waiting as cost. So:
 
 - **A cost check counts work.** For work in the test's own process, `Geex.Cost.reductions/1`,
-  with the bound far from both the measured cost and the regression's, each noted beside it.
+  with the bound far from both the measured cost and the regression's, each noted beside it. The
+  collecting of garbage isn't in the count, so where a regression's cost is mostly that, the bound
+  is nearer and says so.
 - **Work elsewhere:** another process's is counted there, `Geex.Cost.reductions/2` around the
-  call, the least of several runs (`frame_cost_test.exs`); a NIF's, a BIF's (`:binary.match`
-  compiling a pattern inside the call) or a program's is checked by what it did (rows painted,
-  calls made: `long_line_loop_test.exs` traces the patterns `:binary` is given), or on the clock
-  with room many times the work, in a sync module.
-- **Wait for the event:** `assert_receive` (1 s here) or a condition polled to a deadline;
-  `refute_receive` for "nothing came"; never a fixed `Process.sleep`.
+  call (`frame_cost_test.exs`); a NIF's, a BIF's (`:binary.match` compiling a pattern inside the
+  call) or a program's is checked by what it did: rows painted, connections made, or the calls
+  themselves, traced by `Geex.Cost.calls/4` (`long_line_loop_test.exs`, `size_cost_test.exs`).
+- **Wait for the event:** `assert_receive`, or `Geex.Wait.until/2` for what no message tells. Both
+  wait 30 s before they fail (`test_helper.exs`), and no test sets a time of its own.
+  `refute_receive` for "nothing came". Never a fixed `Process.sleep`, nor "nothing came for a
+  while" taken for the end of something: ask the state whether it is over.
 - **Drive geex's timers:** shrink a duration through config (reconcile's quiet period is 0 under
   test), set a deadline in state (a save's `cut_after`), or send the timer's message yourself.
 - **A timing failure is a bug** in the test or the code, never a flake to re-run.
@@ -9065,3 +9068,30 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
   second with `--warnings-as-errors`, in a copy that held this commit alone: 2047 tests + 99
   properties + 255 doctests. One failed there both times, the one that asks git for the checkout it
   is in, and passed once the copy had a `.git`.
+
+### 2026-12-12 — No test reads the clock for a cost, and one wait for them all (ADR-0057's amendment; BUG-50)
+
+- **Nine files moved** off the clock, each bound set from what the work costs and what its regression
+  does. Sixteen regressions were planted in a scratch copy, one at a time, and all are caught: a step
+  over a bad byte that segments the rest, BUG-17's old walk, a paste into the minibuffer a character
+  at a time, a row that reads all of its line's matches, a line map that is one plain diff, a painted
+  row or a key that walks the whole line, and the like.
+- **One of them passed at first,** and that was the test: it painted a line of a million matches after
+  waiting 200 ms for the search, which takes longer, so there were none to paint. It asks the loop's
+  state now whether a search still runs, as 20 other waits of that file do.
+- **BUG-50,** which the old check let through: a quote typed at the end of 2 MB of minified JSON, 202
+  ms before and 17 after, and 464 and 52 with accented letters, timed alone. A property holds that a
+  quote gets its closer exactly when a walk by characters finds no string open, on code and on
+  awkward text, at 10,000 runs; six mutants, all caught. Live in tmux, a quote typed after a comma at
+  the end of 2 MB of JSON with fewer strings in it shows in 39 ms, was 106, where a comma takes 27.
+  With accents, 622, was 1,199, where a comma takes 445: a key still walks such a line from its first
+  character that isn't ASCII up to the cursor, BUG-12's remainder.
+- **The suite on a starved machine:** beside 32 busy loops on 8 cores, stopped after 13 minutes with
+  about 1,700 of its tests done. No check of a cost and no wait for a message failed. Five tests ran
+  out of time another way: three as wholes (60 s, or 300 for the one that makes 11,000 files), one
+  waiting 30 s for two writers, and an undo of 1,000 commands, each its own write to the ledger, out
+  of a call's 5 s. Timing that last one alone led to BUG-51.
+- **Live** in tmux: the scripted session's 56 screens are the same as before.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2047
+  tests + 100 properties + 255 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+- **Not tested:** the starved run to its end.

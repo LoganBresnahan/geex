@@ -93,7 +93,7 @@ defmodule Geex.Loop.ThemeTest do
     # Into the tree (Alt+> from the editor goes to the edits pane first when shown; it's hidden).
     state = send_io(state, {:alt, ?>})
     assert state.focus == :tree
-    assert_receive {:geex_tree, _pid, _files} = read, 5_000
+    assert_receive {:geex_tree, _pid, _files} = read
     {:noreply, state} = Loop.handle_info(read, state)
     {state, screen} = frame(state)
     # The tree's first row is row 1; its highlighted row is reversed, the next one isn't.

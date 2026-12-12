@@ -48,7 +48,7 @@ defmodule Geex.BufferTest do
     assert Buffer.snapshot(buf).version == 1
     {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "a"))
     # version + the edit's byte footprint (ADR-0022 optimistic overlay)
-    assert_receive {:geex_buffer_change, ^buf, _, %{at: 0, removed: 0, added: 1}}, 500
+    assert_receive {:geex_buffer_change, ^buf, _, %{at: 0, removed: 0, added: 1}}
 
     :ok = Buffer.unsubscribe(buf, self())
     # A sync round-trip ensures the unsubscribe cast is processed before the next edit.
@@ -371,7 +371,7 @@ defmodule Geex.BufferTest do
       {:ok, _, _} = Buffer.undo(buf)
       # Undo of insert "a" is a delete of 1 byte at offset 0; the seq advanced 1 -> 2 even though
       # version (length history) dropped 1 -> 0 — so the reactor shifts its overlay (ADR-0031).
-      assert_receive {:geex_buffer_change, ^buf, 2, %{at: 0, removed: 1, added: 0}}, 500
+      assert_receive {:geex_buffer_change, ^buf, 2, %{at: 0, removed: 1, added: 0}}
     end
 
     test "seq advances monotonically across dispatch/undo/redo while version tracks history length",
@@ -402,7 +402,7 @@ defmodule Geex.BufferTest do
       assert snap.text == "A\nb\nC\n"
       assert length(snap.history) == 2
       assert snap.dirty
-      assert_receive {:geex_buffer_change, ^buf, _seq, %{}}, 500
+      assert_receive {:geex_buffer_change, ^buf, _seq, %{}}
       refute_receive {:geex_buffer_change, ^buf, _, _}, 100
     end
 
@@ -446,7 +446,7 @@ defmodule Geex.BufferTest do
 
       refute snap.dirty
       assert snap.synced == "A\nb\nc\n"
-      assert_receive {:geex_buffer_notice, ^buf, "hello"}, 500
+      assert_receive {:geex_buffer_notice, ^buf, "hello"}
     end
 
     test "undo takes the group back as one step, redo puts it all back (ADR-0031)", %{buf: buf} do

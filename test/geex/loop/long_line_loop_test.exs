@@ -1,8 +1,8 @@
 defmodule Geex.Loop.LongLineLoopTest do
   # BUG-12 and BUG-13 through the loop's own handle_info/2: on a file with one 2 MB line, with
-  # the cursor near its end, a key, a typed character and the repaint after each cost what a
-  # short line's do. Before, a repaint took about 2.3 s and a typed character about 1 s. Uses the
-  # global Session, so not async.
+  # the cursor near its end, a key, a typed character and the repaint after each read what is
+  # around the cursor and on screen. Before, a repaint took about 2.3 s and a typed character about
+  # 1 s. Counted in reductions (ADR-0057). Uses the global Session and a trace, so not async.
   use ExUnit.Case, async: false
 
   alias Geex.{Buffer, Loop, Session}
@@ -32,28 +32,18 @@ defmodule Geex.Loop.LongLineLoopTest do
     {state, pid}
   end
 
-  # The fastest of three runs of `event` from the cursor at `at`, then the repaint after it.
-  defp fast(state, at, event) do
-    runs =
-      for _ <- 1..3 do
-        Session.set_cursor(at)
-
-        {key_us, {:noreply, after_key}} =
-          :timer.tc(fn -> Loop.handle_info({:geex_io, event}, state) end)
-
-        {paint_us, _} = :timer.tc(fn -> Loop.handle_info(:repaint, after_key) end)
-        {key_us, paint_us}
-      end
-
-    {key, paint} =
-      {runs |> Enum.map(&elem(&1, 0)) |> Enum.min(), runs |> Enum.map(&elem(&1, 1)) |> Enum.min()}
-
-    {div(key, 1000), div(paint, 1000)}
+  # The work `event` costs from the cursor at `at`, and the repaint after it, in the loop and in
+  # the buffer it waits for. Most of it is finding that the 2 MB are ASCII, 260,000 a time.
+  defp key_and_paint(state, buffer, at, event) do
+    Session.set_cursor(at)
+    key = fn -> Loop.handle_info({:geex_io, event}, state) end
+    {mine, [buffers], {:noreply, after_key}} = Geex.Cost.reductions(key, [buffer])
+    {mine + buffers, work(frame(after_key), buffer)}
   end
 
   test "keys, typing and the repaint near the end of a 2 MB line", %{dir: dir} do
     line = String.duplicate("ab, cd ", 300_000)
-    {state, _buf} = open(dir, line)
+    {state, buffer} = open(dir, line)
     at = {1, String.length(line) - 10}
     Session.set_cursor(at)
     {:noreply, state} = Loop.handle_info(:repaint, state)
@@ -69,24 +59,28 @@ defmodule Geex.Loop.LongLineLoopTest do
           {:key, :enter},
           {:key, :backspace}
         ] do
-      {key, paint} = fast(state, at, event)
-      # Alt+\\ may read its whole 200,000-character budget (ADR-0052 §4): ~30 ms here, 60 ms on
-      # CI's runner, 0.9 s before BUG-12's fix. Every other key reads a window.
-      bound = if event == {:alt, ?\\}, do: 250, else: 50
-      assert key < bound, "#{inspect(event)}: key #{key} ms"
-      assert paint < 100, "#{inspect(event)}: repaint #{paint} ms"
+      {key, paint} = key_and_paint(state, buffer, at, event)
+
+      # Alt+\\ may read its whole 200,000-character budget (ADR-0052 §4): 3.5 million. Every other
+      # key reads a window: at most 800,000, and a repaint 350,000. The line split into its
+      # characters is 9 million.
+      bound = if event == {:alt, ?\\}, do: 10_000_000, else: 4_000_000
+      assert key < bound, "#{inspect(event)}: the key, #{key} reductions"
+      assert paint < 4_000_000, "#{inspect(event)}: the repaint, #{paint} reductions"
     end
   end
 
   test "a quote typed near the end of a 2 MB line full of strings", %{dir: dir} do
     # A minified line: strings everywhere, so deciding whether a quote opens one reads them all.
     line = String.duplicate(~s|{"k":"v\\"w",'x':1} |, 100_000)
-    {state, buf} = open(dir, line)
-    at = {1, String.length(line)}
-    {key, _paint} = fast(state, at, {:char, "\""})
-    assert key < 50, "#{key} ms"
+    {state, buffer} = open(dir, line)
+    {key, _paint} = key_and_paint(state, buffer, {1, String.length(line)}, {:char, "\""})
+    # 1.3 a byte, the line read once. It was 3, and 183 ms, most of that for the garbage a list of
+    # the line's quotes makes, which no count shows (BUG-50).
+    assert key < 2 * byte_size(line), "#{key} reductions for #{byte_size(line)} bytes"
     # Outside any string at the line's end: the quote got its closer.
-    assert Buffer.get_text(buf) |> String.split("\n") |> Enum.at(1) |> String.ends_with?(~s|""|)
+    [_, typed | _] = buffer |> Buffer.get_text() |> String.split("\n")
+    assert String.ends_with?(typed, ~s|""|)
   end
 
   @ascii_line "the quick brown fox jumps over the lazy dog again and again"
@@ -185,10 +179,13 @@ defmodule Geex.Loop.LongLineLoopTest do
     patterns
   end
 
-  test "a long non-ASCII line is measured in well under a second" do
-    for line <- [String.duplicate("aé", 500_000), String.duplicate("日", 600_000)] do
-      {us, _} = :timer.tc(fn -> Geex.Width.line(line, 2) end)
-      assert div(us, 1000) < 1000, "#{byte_size(line)} bytes: #{div(us, 1000)} ms"
+  test "a long non-ASCII line is measured in one walk" do
+    # About 26 and 30 reductions a character.
+    for {line, characters} <- [{"aé", 2}, {"日", 1}] do
+      line = String.duplicate(line, 500_000)
+      {reductions, _} = Geex.Cost.reductions(fn -> Geex.Width.line(line, 2) end)
+      each = div(reductions, characters * 500_000)
+      assert each < 100, "#{byte_size(line)} bytes: #{each} reductions a character"
     end
   end
 end

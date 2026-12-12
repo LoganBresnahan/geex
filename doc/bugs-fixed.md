@@ -8,6 +8,24 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-50 — A quote typed at the end of a long line full of strings stalls the editor  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 (verification in testing.md). Found moving the tests' last cost checks
+  off the clock ([ADR-0057](adr/0057-time-count-work-not-the-clock.md)'s amendment): this one kept
+  the quickest of three presses, and only the first does the work. Since 0.5.0, which closes a quote
+  as you type it.
+- **Symptom:** near the end of a line of 2 MB of minified JSON, each `"`, `'` or `` ` `` typed where
+  a string could start (after a comma, a colon or a space) waits 0.2 s for geex to read the line,
+  and 0.5 s where the line has accented letters.
+- **Cause (verified):** a quote gets its closer only outside a string, so geex reads the line before
+  the cursor for strings. That made a list of every quote and backslash in it, 800,000 here, or of
+  every character in a line that isn't ASCII, and then went through the list.
+- **Fix:** one pass over the line's bytes that keeps nothing: 17 ms, and 52 with the accents, 28 of
+  them finding where in the line the cursor is. A quote right before a combining mark, one character
+  on screen, now counts as the quote it is.
+
+---
+
 ## BUG-49 — A file opened just after its buffer ended doesn't open; a highlighter ending then takes the key loop down  ✅ FIXED (2026-12-12)
 
 - **Status:** fixed 2026-12-12 (verification in testing.md). Found by a review of the key loop, which

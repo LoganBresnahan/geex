@@ -161,3 +161,26 @@ be counted:
 - (2026-12-12: the trace is `Geex.Cost.calls/4` now, and `size_cost_test.exs` uses it for the same
   reason: one walk of a text by a BIF is a few thousand reductions, which no bound on a frame's work
   can see. [ADR-0058](0058-the-document-in-pieces-undo-from-a-kept-state.md)'s fourth amendment.)
+
+## Amendment — 2026-12-12: no test reads the clock for a cost; silence isn't an event; one deadline (BUG-50)
+
+- **The last cost checks count work (§7),** nine files of them. Each bound is in reductions, some
+  against the same work without the case, with what it costs and what the regression costs beside
+  it. The captAInHook payload's two, which timed an outside program, are checked by what it did: how
+  many connections a geex that never answers gets, and that the payload ends at all.
+- **What that found.** A check on the clock keeps the quickest of a few runs, so as not to count
+  waiting. Where only the first does the work, it checks the others: a quote typed at the end of a
+  2 MB line took 183 ms under a bound of 50 (BUG-50). A count needs one run.
+- **A count doesn't show garbage.** A long list costs few reductions to build and much time to
+  collect. The code before BUG-17's fix and before BUG-50's costs about three times the reductions
+  of the code after, and 145 and 12 times the time. A bound there sits between the two, and says
+  why it is so near.
+- **Silence isn't an event (§3).** Two helpers took a quiet 200 and 700 ms for the end of what they
+  waited for. A search for a million matches takes longer than that, so the test of its frame drew
+  none of them, and passed with every match of the line read. They wait now until the loop's state
+  says no search runs, and for the render of the text as saved.
+- **One deadline for every wait:** 30 s, set in `test_helper.exs`, for `assert_receive` and for
+  `Geex.Wait.until/2` (`test/support/wait.ex`), which asks again and again for what no message
+  tells. 95 waits had one of their own, most of 5 s or less, and on a machine with no time to spare
+  reading the tree's files took longer. A deadline is what a failure costs, never a measure, so no
+  test sets one.

@@ -156,7 +156,7 @@ defmodule Geex.Loop.MouseClickTest do
       {state, a} = open(state, dir, "a.txt")
       state = repaint(state)
       # The tree's reader answers the loop; here, the test process.
-      assert_receive {:geex_tree, _pid, _files} = msg, 2000
+      assert_receive {:geex_tree, _pid, _files} = msg
       {:noreply, state} = Loop.handle_info(msg, state)
       {state, a}
     end

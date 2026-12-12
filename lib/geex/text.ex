@@ -223,10 +223,10 @@ defmodule Geex.Text do
     ArgumentError -> text |> chunked() |> List.last()
   end
 
-  # The valid stretches segmented as `String` does; each byte that isn't UTF-8 a grapheme alone.
-  # The valid stretches segmented by String, each invalid byte alone. Tail-recursive, building the
-  # list once: a body-recursive version (one stack level and one list append per invalid byte)
-  # took 3.8 s on a 256 KB Latin-1 line, and every key on such a line paid it (BUG-17).
+  # The valid stretches segmented as `String` does, each byte that isn't UTF-8 a grapheme alone.
+  # Tail-recursive, building the list once: a body-recursive version (one stack level and one list
+  # append per invalid byte) took 3.8 s on a 256 KB Latin-1 line, and every key on such a line paid
+  # it (BUG-17).
   defp chunked(text), do: text |> chunked([]) |> Enum.reverse()
 
   defp chunked(<<>>, acc), do: acc

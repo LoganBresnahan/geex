@@ -184,36 +184,38 @@ defmodule Geex.SearchTest do
   end
 
   describe "what a search costs" do
-    # The fastest of three; relative bounds, as CI's runner is slower than this machine.
-    defp ms(fun), do: for(_ <- 1..3, do: elem(:timer.tc(fun), 0)) |> Enum.min() |> div(1000)
+    # In reductions (ADR-0057).
+    defp work(fun), do: fun |> Geex.Cost.reductions() |> elem(0)
 
-    test "an ASCII query in ASCII text goes by bytes, as fast as a grapheme walk or faster" do
+    test "an ASCII query in ASCII text goes by bytes, cheaper than a grapheme walk" do
       text = String.duplicate("the quick brown fox jumps over the lazy dog\n", 20_000)
-      ascii = ms(fn -> Search.matches(text, "lazy") end)
-      # The same text with one é per line takes the grapheme path.
+      ascii = work(fn -> Search.matches(text, "lazy") end)
+      # The same text with one é per line takes the grapheme path: 10.3 million, against 2.8.
       accented = String.replace(text, "brown", "brówn")
-      graphemes = ms(fn -> Search.matches(accented, "lazy") end)
+      graphemes = work(fn -> Search.matches(accented, "lazy") end)
       assert Search.count(Search.matches(text, "lazy")) == 20_000
-      assert ascii <= graphemes + 20
+      assert ascii < graphemes / 2, "#{ascii} reductions by bytes, #{graphemes} by graphemes"
     end
 
     test "a screen row reads its own window of a line with a million matches" do
       packed = Search.matches(String.duplicate("a", 2_000_000), "aa")
-      assert ms(fn -> Search.on_line(packed, 0, 1_000_001, 1_000_101) end) < 50
+      # About 1,200; every match of the line, 21 million.
+      assert work(fn -> Search.on_line(packed, 0, 1_000_001, 1_000_101) end) < 100_000
       assert length(Search.on_line(packed, 0, 1_000_001, 1_000_101)) == 51
     end
 
     test "a query holding a non-ASCII byte skips ASCII lines" do
       text = String.duplicate("the quick brown fox jumps over the lazy dog\n", 20_000)
-      ascii = ms(fn -> Search.matches(text, "lazy") end)
       assert Search.count(Search.matches(text, "é")) == 0
-      assert ms(fn -> Search.matches(text, "é") end) <= 3 * ascii + 50
+      # 450,000, 23 a line; read by graphemes, 10.9 million.
+      assert work(fn -> Search.matches(text, "é") end) < 100 * 20_000
     end
 
     test "a million matches pack into 12 MB, read by binary search" do
       packed = Search.matches(String.duplicate("a", 2_000_000), "aa")
       assert Search.count(packed) == 1_000_000 and byte_size(packed) == 12_000_000
-      assert ms(fn -> Search.next_at(packed, {0, 1_234_567}) end) < 50
+      # About 110, twenty steps.
+      assert work(fn -> Search.next_at(packed, {0, 1_234_567}) end) < 10_000
       assert Search.next_at(packed, {0, 1_234_567}) == {{0, 1_234_568, 1_234_570}, 617_284, false}
     end
   end

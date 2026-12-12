@@ -37,7 +37,7 @@ defmodule Geex.Loop.WideNamesTest do
   # The files read and shown in the tree.
   defp tree(state) do
     {state, _screen} = frame(state)
-    assert_receive {:geex_tree, _pid, _answer} = msg, 5_000
+    assert_receive {:geex_tree, _pid, _answer} = msg
     {:noreply, state} = Loop.handle_info(msg, state)
     state
   end
@@ -83,7 +83,7 @@ defmodule Geex.Loop.WideNamesTest do
 
   test "in the finder, the folder starts at one column whatever the name", %{state: state} do
     state = state |> tree() |> key({:alt, ?f}) |> key({:char, "l"}) |> key({:char, "i"})
-    assert_receive {:geex_matches, _pid, _answer} = msg, 5_000
+    assert_receive {:geex_matches, _pid, _answer} = msg
     {:noreply, state} = Loop.handle_info(msg, state)
     {_state, screen} = frame(state)
 

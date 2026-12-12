@@ -29,7 +29,7 @@ defmodule Geex.Markdown.PreviewTest do
 
   # The next render message for `buf`, with rows at `width`.
   defp render(buf, width) do
-    assert_receive {:geex_preview, ^buf, %{rows: %{^width => _}} = r}, 2_000
+    assert_receive {:geex_preview, ^buf, %{rows: %{^width => _}} = r}
     r
   end
 
@@ -278,7 +278,7 @@ defmodule Geex.Markdown.PreviewTest do
 
       {:ok, _} = Buffer.dispatch(ctx.buf, Geex.Command.put_meta(cmd, Geex.Command.Meta.human()))
       Buffer.mark_synced(ctx.buf)
-      assert_receive {:geex_preview, buf, %{status: :ok, rows: rows}}, 2_000
+      assert_receive {:geex_preview, buf, %{status: :ok, rows: rows}}
       assert buf == ctx.buf and rows == %{}
     end
 

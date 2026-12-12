@@ -96,16 +96,19 @@ defmodule Geex.TextTrimTest do
   # BUG-18: each trailing line was split into graphemes whole, 3,561 ms for a 10 MB save. A line's
   # trim now costs its trailing run: 10,000 lines of 1,000 bytes cost about what 10,000 short
   # lines with the same end do, whether the character before the space is ASCII or not (the old
-  # walk: about a hundred times more). The fastest of three, in microseconds (mod-verify's review).
+  # walk: about a hundred times more), counted in reductions (ADR-0057).
   test "a line's trim costs its trailing run, not its length" do
-    us = fn fun -> Enum.min(for _ <- 1..3, do: elem(:timer.tc(fun), 0)) end
-    trim_all = fn lines -> fn -> Enum.each(lines, &Text.trim_trailing_blanks/1) end end
+    trim_all = fn line ->
+      lines = List.duplicate(line, 10_000)
+      trim = fn -> Enum.each(lines, &Text.trim_trailing_blanks/1) end
+      trim |> Geex.Cost.reductions() |> elem(0)
+    end
+
     body = String.duplicate("x", 1_000)
 
     for edge <- [" ", "é "] do
-      short = us.(trim_all.(List.duplicate("x" <> edge, 10_000)))
-      long = us.(trim_all.(List.duplicate(body <> edge, 10_000)))
-      assert long < 3 * short + 20_000, "#{inspect(edge)}: #{long} µs against #{short} µs"
+      {short, long} = {trim_all.("x" <> edge), trim_all.(body <> edge)}
+      assert long < 2 * short, "#{inspect(edge)}: #{long} reductions, #{short} for a short line"
     end
 
     assert Text.trim_trailing_blanks(body <> "é ") == body <> "é"

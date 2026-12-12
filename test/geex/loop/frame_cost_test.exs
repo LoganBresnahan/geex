@@ -148,7 +148,7 @@ defmodule Geex.Loop.FrameCostTest do
   # highlighter tells it, where asking (`Reactor.await/3`) would add to what is counted.
   defp caught_up(buffer) do
     {seq, _text} = Geex.Buffer.seq_text(buffer)
-    assert_receive {:geex_highlights, ^buffer, ^seq}, 30_000
+    assert_receive {:geex_highlights, ^buffer, ^seq}
   end
 
   # The words the messages `pid` receives while `f` runs copy into it (`Geex.Cost`).

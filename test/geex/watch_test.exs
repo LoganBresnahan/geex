@@ -94,13 +94,13 @@ defmodule Geex.WatchTest do
       for pid <- pids, do: assert({:ok, ^log} = File.read_link("/proc/#{pid}/fd/2"))
 
       GenServer.stop(watch)
-      assert until(fn -> processes(watched) == [] end), "a watch process outlived its watch"
+      Geex.Wait.until(fn -> processes(watched) == [] end, "a watch process outlived its watch")
     end
 
     test "inotifywait's complaint about a folder goes to the log", %{dir: dir, log: log} do
       missing = Path.join(dir, "missing")
       {:ok, _watch} = Geex.Watch.start_link([missing], log: log)
-      assert until(fn -> logged?(log, "Couldn't watch #{missing}") end)
+      Geex.Wait.until(fn -> logged?(log, "Couldn't watch #{missing}") end)
     end
 
     # BUG-34: the library's shell waited on its stdin, so no `:stop` came, and the watch was dead.
@@ -112,7 +112,7 @@ defmodule Geex.WatchTest do
 
       assert_receive {:file_event, ^watch, :stop}
       assert_receive {:DOWN, ^ref, :process, ^watch, :normal}
-      assert until(fn -> processes(missing) == [] end), "a watch process outlived its watch"
+      Geex.Wait.until(fn -> processes(missing) == [] end, "a watch process outlived its watch")
     end
 
     # The VM's end of the port closes as it does when the VM dies: the reader ends the group.
@@ -127,26 +127,26 @@ defmodule Geex.WatchTest do
         end)
 
       assert_receive {:watch, watch}
-      assert until(fn -> length(processes(watched)) == 4 end)
+      Geex.Wait.until(fn -> length(processes(watched)) == 4 end)
       ref = Process.monitor(watch)
       Process.exit(owner, :kill)
 
       assert_receive {:DOWN, ^ref, :process, ^watch, :killed}
-      assert until(fn -> processes(watched) == [] end), "a watch process outlived its owner"
+      Geex.Wait.until(fn -> processes(watched) == [] end, "a watch process outlived its owner")
     end
 
     # ADR-0041 §6's hole, closed: the guards end the group, which outlasts the shell.
     test "a shell KILLed alone leaves the watch running, and its end still ends inotifywait",
          %{watched: watched, log: log} do
       {:ok, watch} = Geex.Watch.start_link([watched], log: log)
-      assert until(fn -> length(processes(watched)) == 4 end)
+      Geex.Wait.until(fn -> length(processes(watched)) == 4 end)
       {:os_pid, shell} = Port.info(:sys.get_state(watch).port, :os_pid)
       kill(shell)
-      assert until(fn -> length(processes(watched)) == 3 end)
+      Geex.Wait.until(fn -> length(processes(watched)) == 3 end)
 
       assert reports?(watch, watched)
       GenServer.stop(watch)
-      assert until(fn -> processes(watched) == [] end), "inotifywait outlived its watch"
+      Geex.Wait.until(fn -> processes(watched) == [] end, "inotifywait outlived its watch")
     end
 
     # With the shell's stdin read by one process, KILLing that one left the rest running for good.
@@ -154,14 +154,14 @@ defmodule Geex.WatchTest do
          %{watched: watched, log: log} do
       for i <- 0..3 do
         {:ok, watch} = Geex.Watch.start_link([watched], log: log)
-        assert until(fn -> length(processes(watched)) == 4 end)
+        Geex.Wait.until(fn -> length(processes(watched)) == 4 end)
         pid = watched |> processes() |> Enum.at(i)
         kill(pid)
-        assert until(fn -> pid not in processes(watched) end)
+        Geex.Wait.until(fn -> pid not in processes(watched) end)
 
         # The VM's end closes, if the watch didn't end by itself.
         if Process.alive?(watch), do: GenServer.stop(watch)
-        assert until(fn -> processes(watched) == [] end), "process #{i} KILLed left others"
+        Geex.Wait.until(fn -> processes(watched) == [] end, "process #{i} KILLed left others")
       end
     end
 
@@ -199,21 +199,6 @@ defmodule Geex.WatchTest do
     case File.read(log) do
       {:ok, logged} -> logged =~ text
       {:error, _} -> false
-    end
-  end
-
-  # Polls `fun` until it's true, for up to 5 s.
-  defp until(fun, deadline \\ System.monotonic_time(:millisecond) + 5_000) do
-    cond do
-      fun.() ->
-        true
-
-      System.monotonic_time(:millisecond) > deadline ->
-        false
-
-      true ->
-        Process.sleep(20)
-        until(fun, deadline)
     end
   end
 end

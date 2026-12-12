@@ -32,7 +32,7 @@ defmodule Geex.Loop.PanesTest do
 
   # The tree's files are read in a process of their own (ADR-0034 §5); deliver its answer.
   defp tree_read(state) do
-    assert_receive {:geex_tree, _pid, _index} = answer, 5_000
+    assert_receive {:geex_tree, _pid, _index} = answer
     {:noreply, state} = Loop.handle_info(answer, state)
     state
   end

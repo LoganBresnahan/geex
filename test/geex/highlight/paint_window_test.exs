@@ -171,7 +171,8 @@ defmodule Geex.Highlight.PaintWindowTest do
     end
   end
 
-  test "a highlighted 2 MB line paints its scrolled columns in their colours, fast" do
+  # In reductions (ADR-0057), as the next one is: the line split into its characters is 9 million.
+  test "a highlighted 2 MB line paints its scrolled columns in their colours, and reads those" do
     line = String.duplicate("def x(a, b) ", 175_000)
     # `def` at the start of each 12-byte unit is a keyword.
     spans =
@@ -179,8 +180,8 @@ defmodule Geex.Highlight.PaintWindowTest do
 
     hscroll = 2_000_004
 
-    {us, screen} =
-      :timer.tc(fn ->
+    {reductions, screen} =
+      Geex.Cost.reductions(fn ->
         Paint.to_screen(Doc.new(line), spans, theme(), 40, 1, 0, 0, hscroll, nil, 2)
       end)
 
@@ -196,29 +197,17 @@ defmodule Geex.Highlight.PaintWindowTest do
                1
              )
 
-    # The 2 MB line's spans are all handed over here (a reactor would hand over the window's);
-    # the painting itself is the window's.
-    assert div(us, 1000) < 500
+    # 1.6 million: the 2 MB line's spans are all handed over here, 9 each (a reactor would hand
+    # over the window's); the painting itself is the window's.
+    assert reductions < 5_000_000, "#{reductions} reductions"
   end
 
-  test "a plain 2 MB line paints fast, scrolled to its end" do
-    line = String.duplicate("ab, cd ", 300_000)
-
-    ms =
-      for(
-        _ <- 1..3,
-        do:
-          elem(
-            :timer.tc(fn ->
-              Paint.to_screen(Doc.new(line), [], theme(), 100, 30, 0, 6, 2_099_950, nil, 2)
-            end),
-            0
-          )
-      )
-      |> Enum.min()
-      |> div(1000)
-
-    assert ms < 100, "#{ms} ms"
+  test "a plain 2 MB line scrolled to its end paints its window" do
+    doc = Doc.new(String.duplicate("ab, cd ", 300_000))
+    paint = fn -> Paint.to_screen(doc, [], theme(), 100, 30, 0, 6, 2_099_950, nil, 2) end
+    {reductions, _} = Geex.Cost.reductions(paint)
+    # About 40,000.
+    assert reductions < 1_000_000, "#{reductions} reductions"
   end
 
   # mod-verify's review: the windows' answers can come in any order. Without the sort by start,

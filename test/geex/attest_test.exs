@@ -80,7 +80,7 @@ defmodule Geex.AttestTest do
         {:agent, %{harness: "claude-code", session: "s1", turn: "p1", tool_use: "toolu_1"}}
 
       assert actors(buf) == [expected, expected]
-      assert_receive {:geex_buffer_attested, ^buf, _group, ^expected}, 500
+      assert_receive {:geex_buffer_attested, ^buf, _group, ^expected}
 
       # once: a repeat is ignored, not re-attested and not parked
       assert Buffer.attest(buf, attestation("1\n2\n3\n", "ONE\n2\nTHREE\n")) == :ignored

@@ -421,6 +421,30 @@ defmodule Geex.Loop.KeymapTest do
     end
   end
 
+  # The keymap reads the line by its bytes (BUG-50); the reference by its code points, as a
+  # language does, so a mark that joins a quote on screen leaves it a quote.
+  property "a quote at a line's end gets its closer exactly when no string is open there" do
+    check all(
+            parts <-
+              list_of(one_of([Geex.Gen.code_fragment(), Geex.Gen.fragment()]), max_length: 4),
+            g <- member_of(["'", "\"", "`"])
+          ) do
+      line = Enum.join(parts) <> " "
+
+      closer? =
+        Keymap.autoclose({:char, g}, {0, Geex.Text.length(line)}, Doc.new(line), []) != nil
+
+      open = open_string(String.codepoints(line), nil)
+      assert closer? == is_nil(open), "#{inspect(line)} ends inside #{inspect(open)}"
+    end
+  end
+
+  defp open_string([], open), do: open
+  defp open_string(["\\", _ | rest], open) when open != nil, do: open_string(rest, open)
+  defp open_string([g | rest], nil) when g in ["'", "\"", "`"], do: open_string(rest, g)
+  defp open_string([open | rest], open), do: open_string(rest, nil)
+  defp open_string([_ | rest], open), do: open_string(rest, open)
+
   # Roadmap item 19 (the review's ask): whatever is typed, Backspaced or moved over, every pair
   # still tracked has its opener and its closer where it says, and the cursor between them; so a
   # step-over or a Backspace on a tracked pair never acts on text geex didn't put there.
@@ -597,6 +621,12 @@ defmodule Geex.Loop.KeymapTest do
     assert Keymap.autoclose({:char, "\""}, {0, 6}, Doc.new(~S|'say |), []) == nil
     assert {:edit, _, _} = Keymap.autoclose({:char, "`"}, {0, 0}, Doc.new(""), [])
     assert Keymap.autoclose({:char, "`"}, {0, 0}, Doc.new(""), [], backtick: false) == nil
+
+    # A quote right before a combining mark is one character on screen, and still a quote.
+    accent = "x = \"\u0301\" + "
+
+    assert {:edit, _, _} =
+             Keymap.autoclose({:char, "\""}, {0, Geex.Text.length(accent)}, Doc.new(accent), [])
   end
 
   test "quotes that would close a string, or follow a closer or an accented letter, don't pair" do

@@ -53,10 +53,10 @@ defmodule Geex.SessionTest do
 
     other = start_supervised!({Buffer, text: "x"}, id: :other_active_buf)
     Session.set_active_buffer(other)
-    assert_receive {:geex_active_buffer, ^other}, 1_000
+    assert_receive {:geex_active_buffer, ^other}
 
     Session.set_active_buffer(nil)
-    assert_receive {:geex_active_buffer, nil}, 1_000
+    assert_receive {:geex_active_buffer, nil}
   end
 
   test "subscribe/1 does not notify when the active buffer is unchanged", %{buf: buf} do
@@ -76,8 +76,8 @@ defmodule Geex.SessionTest do
       send(test, :moved)
     end)
 
-    assert_receive :moved, 1_000
-    assert_receive {:geex_cursor, {1, 0}}, 1_000
+    assert_receive :moved
+    assert_receive {:geex_cursor, {1, 0}}
   end
 
   test "a subscriber's OWN set_cursor is not echoed back (no double-repaint)" do

@@ -151,7 +151,7 @@ defmodule Geex.DiskTest do
           Fifo.release(other_fifo)
         end
 
-      assert_receive {:DOWN, ^ref, :process, ^holder, _}, 2_000
+      assert_receive {:DOWN, ^ref, :process, ^holder, _}
       assert held?, "the file server wasn't held"
 
       for {{name, _, expected}, {_, got}} <- Enum.zip(checks, answers),

@@ -8,6 +8,9 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 
 ### Fixed
 
+- **A quote typed on a very long line doesn't stall.** To know whether to close a quote for you, geex
+  reads the line before it. Near the end of a 2 MB line of minified JSON that took 0.2 s for each
+  quote typed, or 0.5 s with accented letters in the line, and now takes 17 ms, or 52 (BUG-50).
 - **A file opens again in the moment after it was closed.** geex took the process that had just ended
   for the file's own, so nothing opened until the next try; and a highlighter ending in such a
   moment took the key loop down with it (BUG-49).

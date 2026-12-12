@@ -68,7 +68,7 @@ defmodule Geex.Loop.ProjectSearchTest do
   defp ran(%{shell: nil} = state), do: linked(state)
 
   defp ran(%{shell: %{pid: pid}} = state) do
-    assert_receive {:geex_shell, ^pid, _} = msg, 10_000
+    assert_receive {:geex_shell, ^pid, _} = msg
     {:noreply, state} = Loop.handle_info(msg, state)
     ran(state)
   end
@@ -77,7 +77,7 @@ defmodule Geex.Loop.ProjectSearchTest do
   # amendment: the output's links are found off the loop).
   defp linked(%{resolver: %{pid: pid}, output: %Output{} = out} = state) do
     if Output.pending?(out) do
-      assert_receive {:geex_links, ^pid, _, _, _} = msg, 10_000
+      assert_receive {:geex_links, ^pid, _, _, _} = msg
       {:noreply, state} = Loop.handle_info(msg, state)
       linked(state)
     else

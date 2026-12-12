@@ -38,7 +38,7 @@ defmodule Geex.Loop.FinderTest do
 
   # Deliver the next answer of `kind` (`:geex_tree` or `:geex_matches`) to the loop.
   defp deliver(state, kind) do
-    assert_receive {^kind, _pid, _answer} = answer, 5_000
+    assert_receive {^kind, _pid, _answer} = answer
     {:noreply, state} = Loop.handle_info(answer, state)
     state
   end

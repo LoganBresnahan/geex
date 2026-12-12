@@ -162,10 +162,11 @@ inject a stub via `Geex.Reconcile`'s `:start_watcher` option.
 - **A test measures work, not time, and waits for events, not a fixed time** (ADR-0057): a
   cost check on work in the test's own process counts reductions (`Geex.Cost.reductions/1`,
   `test/support/cost.ex`), never the clock, which also counts waiting for a scheduler (BUG-31).
-  Work in another process is counted there (`Geex.Cost.reductions/2`, the least of several
-  runs); a NIF's, a BIF's or a program's is checked by what it did (a call trace, as BUG-36's
-  test does), or on the clock with room many times the work, in a sync module. Wait with `assert_receive` or a polled deadline,
-  never a fixed `Process.sleep`. A timing failure is a bug, never a flake.
+  Work in another process is counted there (`Geex.Cost.reductions/2`); a NIF's, a BIF's or a
+  program's is checked by what it did (a call trace, as BUG-36's test does). Wait with
+  `assert_receive`, or `Geex.Wait.until/2` for what no message tells, both as long as
+  `test_helper.exs` says: never a fixed `Process.sleep`, nor for nothing to come for a while, nor a
+  deadline of the test's own. A timing failure is a bug, never a flake.
 - **Named-consumer rule:** don't build a subsystem until its first real
   consumer lands (the clipboard waited for copy/paste; per-participant Views
   wait for multi-participant).

@@ -160,7 +160,7 @@ defmodule Geex.Tree.WatcherTest do
     assert_receive {:started, worker, _}
     send(w, {:file_event, worker, {Path.join(root, "new"), [:created, :isdir]}})
     # The restart runs `git check-ignore`: slow on a loaded machine, so a long wait.
-    assert_receive {:started, _new_worker, dirs}, 10_000
+    assert_receive {:started, _new_worker, dirs}
     assert Path.join(root, "new/a/b") in dirs
     refute Path.join(root, "new/out") in dirs
     assert_receive {:geex_tree_changed, ^root}
@@ -231,26 +231,26 @@ defmodule Geex.Tree.WatcherTest do
       watching(root, Path.join(root, "lib/geex"))
 
       File.write!(Path.join(root, "lib/geex/b.ex"), "")
-      assert_receive {:geex_tree_changed, ^root}, 5_000
+      assert_receive {:geex_tree_changed, ^root}
 
       File.mkdir_p!(Path.join(root, "notes"))
-      assert_receive {:geex_tree_changed, ^root}, 5_000
+      assert_receive {:geex_tree_changed, ^root}
       # The loop's next read hands over the new directory.
       Watcher.watch(w, root, Watcher.dirs_of(["README.md", "lib/geex/a.ex"]), self())
       watching(root, Path.join(root, "notes"))
       File.write!(Path.join(root, "notes/today.md"), "")
-      assert_receive {:geex_tree_changed, ^root}, 5_000
+      assert_receive {:geex_tree_changed, ^root}
 
       File.rm!(Path.join(root, "README.md"))
-      assert_receive {:geex_tree_changed, ^root}, 5_000
+      assert_receive {:geex_tree_changed, ^root}
 
       # The coordinator's case: empty nested directories, a file in the deepest one later. The
       # watch on e1/e2 comes from the creation event alone: no read hands it over.
       File.mkdir_p!(Path.join(root, "e1/e2"))
-      assert_receive {:geex_tree_changed, ^root}, 5_000
+      assert_receive {:geex_tree_changed, ^root}
       watching(root, Path.join(root, "e1/e2"))
       File.write!(Path.join(root, "e1/e2/late.txt"), "hi\n")
-      assert_receive {:geex_tree_changed, ^root}, 5_000
+      assert_receive {:geex_tree_changed, ^root}
 
       # Nothing under `_build/dev` is watched: it isn't in the set (the deterministic half),
       # and, with the steps above drained (a late event once landed here), a file there says

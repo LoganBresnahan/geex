@@ -304,9 +304,11 @@ defmodule Geex.Loop.AssistTest do
     } do
       {state, _buf} = open(state, dir, "m.txt", "", {0, 0})
       state = key(state, {:alt, ?m})
-      {us, state} = :timer.tc(fn -> key(state, {:paste, String.duplicate("a", 20_000)}) end)
+      paste = {:paste, String.duplicate("a", 20_000)}
+      {reductions, state} = Geex.Cost.reductions(fn -> key(state, paste) end)
       assert String.length(Geex.Minibuffer.value(state.minibuffer)) == 4096
-      assert us < 500_000
+      # About 9,500; one insert for each character goes through what is typed so far each time.
+      assert reductions < 500_000, "#{reductions} reductions"
     end
 
     test "#10f, #10g: control bytes are dropped; a pasted combining mark doesn't move the cursor",

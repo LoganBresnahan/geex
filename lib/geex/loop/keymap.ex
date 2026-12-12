@@ -1265,34 +1265,17 @@ defmodule Geex.Loop.Keymap do
   end
 
   # The string `before` ends inside, read left to right: nil outside any, else its quote. Inside
-  # a string a backslash escapes the next grapheme, and the other quotes are text (the review of
-  # item 19: `x = "it's" + '` is outside a string, so its `'` opens one). ASCII is read by its
-  # quotes and backslashes alone, each a byte and a grapheme (BUG-12).
-  defp string_at(before) do
-    if ascii_prefix?(before, byte_size(before)) do
-      before
-      |> :binary.matches(["\"", "'", "`", "\\"])
-      |> Enum.map(fn {at, 1} -> {at, binary_part(before, at, 1)} end)
-      |> scan_bytes(nil)
-    else
-      before |> Geex.Text.graphemes() |> scan_strings(nil)
-    end
-  end
+  # a string a backslash escapes what follows it, and the other quotes are text (the review of
+  # item 19: `x = "it's" + '` is outside a string, so its `'` opens one). Read by its bytes, as no
+  # other character has a quote's or a backslash's among its own: a minified line can hold a
+  # million of them (BUG-50).
+  defp string_at(before), do: string_at(before, nil)
 
-  defp scan_bytes([], open), do: open
-
-  defp scan_bytes([{at, "\\"} | rest], open) when open != nil,
-    do: scan_bytes(Enum.drop_while(rest, fn {next, _} -> next == at + 1 end), open)
-
-  defp scan_bytes([{_at, g} | rest], nil) when g in @quotes, do: scan_bytes(rest, g)
-  defp scan_bytes([{_at, open} | rest], open), do: scan_bytes(rest, nil)
-  defp scan_bytes([_ | rest], open), do: scan_bytes(rest, open)
-
-  defp scan_strings([], open), do: open
-  defp scan_strings(["\\", _ | rest], open) when open != nil, do: scan_strings(rest, open)
-  defp scan_strings([g | rest], nil) when g in @quotes, do: scan_strings(rest, g)
-  defp scan_strings([open | rest], open), do: scan_strings(rest, nil)
-  defp scan_strings([_ | rest], open), do: scan_strings(rest, open)
+  defp string_at(<<g, rest::binary>>, nil) when g in [?", ?', ?`], do: string_at(rest, g)
+  defp string_at(<<?\\, _, rest::binary>>, open) when open != nil, do: string_at(rest, open)
+  defp string_at(<<open, rest::binary>>, open), do: string_at(rest, nil)
+  defp string_at(<<_, rest::binary>>, open), do: string_at(rest, open)
+  defp string_at(<<>>, open), do: open
 
   defp tracked?(pairs, line, col), do: Enum.any?(pairs, &match?({^line, _, ^col}, &1))
 

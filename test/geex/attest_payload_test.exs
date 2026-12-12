@@ -100,7 +100,7 @@ defmodule Geex.AttestPayloadTest do
         path = target(ctx, "file", "on disk after the call\n")
 
         assert %{status: 0, stdout: "", stderr: ""} = run(ctx, retarget(line, path))
-        assert_receive {:tapped, "/tap", [auth], body}, 2_000
+        assert_receive {:tapped, "/tap", [auth], body}
         assert auth == "Bearer " <> token
 
         assert JSON.decode!(body) == %{
@@ -130,7 +130,7 @@ defmodule Geex.AttestPayloadTest do
         |> JSON.encode!()
 
       assert %{status: 0, stdout: "", stderr: ""} = run(ctx, line)
-      assert_receive {:tapped, "/tap", _, body}, 2_000
+      assert_receive {:tapped, "/tap", _, body}
       assert %{"user_modified" => true, "tool_use" => _} = JSON.decode!(body)
     end
 
@@ -144,7 +144,7 @@ defmodule Geex.AttestPayloadTest do
       path = target(ctx, "new", "alpha\nbeta\n")
 
       assert %{status: 0, stdout: "", stderr: ""} = run(ctx, retarget(line, path))
-      assert_receive {:tapped, "/tap", _, body}, 2_000
+      assert_receive {:tapped, "/tap", _, body}
 
       assert JSON.decode!(body) == %{
                "v" => 1,
@@ -245,8 +245,8 @@ defmodule Geex.AttestPayloadTest do
       assert %{status: 0, stdout: "", stderr: err} = run(ctx, line)
 
       # only the two live loopback instances were sent to
-      assert_receive {:tapped, "/tap", _, _}, 2_000
-      assert_receive {:tapped, "/second", _, _}, 2_000
+      assert_receive {:tapped, "/tap", _, _}
+      assert_receive {:tapped, "/second", _, _}
       refute_receive {:tapped, _, _, _}, 200
       assert err =~ "127.0.0.1:1/attest answered 000"
     end
@@ -299,7 +299,7 @@ defmodule Geex.AttestPayloadTest do
 
       line = envelope("edit.jsonl") |> retarget(target(ctx, "f", "mac\n"))
       assert %{status: 0, stdout: "", stderr: ""} = run(ctx, line, [{"PATH", bin}])
-      assert_receive {:tapped, "/tap", _, body}, 2_000
+      assert_receive {:tapped, "/tap", _, body}
       assert JSON.decode!(body)["sha256"] == hex("mac\n")
     end
   end
@@ -350,7 +350,7 @@ defmodule Geex.AttestPayloadTest do
       line = envelope("edit.jsonl") |> retarget(path)
 
       assert %{status: 0} = run(ctx, line, state_env(ctx))
-      assert_receive {:tapped, "/tap", _, _}, 2_000
+      assert_receive {:tapped, "/tap", _, _}
       assert spooled(ctx, path) == []
 
       stop_supervised!(Discovery)
@@ -660,7 +660,7 @@ defmodule Geex.AttestPayloadTest do
       assert File.ls!(snaps(ctx)) == []
     end
 
-    # verifier's review of ba6883f: each case it found, as a test.
+    # verifier's review of ba6883f: each case it found, as a test. This one never ended.
     test "a ~ that isn't a home (lodash@~4.17.21, git show @~2, ~nosuchuser): no hang", ctx do
       listen(ctx, "/tap")
       repo = repo(ctx, "repo", [{"a.txt", "0\n"}])
@@ -672,9 +672,7 @@ defmodule Geex.AttestPayloadTest do
             "cd ~- && make",
             "cat ~+"
           ] do
-        {micros, result} = :timer.tc(fn -> run(ctx, bash(:pre, repo, command)) end)
-        assert %{status: 0, stdout: ""} = result
-        assert micros < 1_000_000, "#{command}: #{div(micros, 1000)} ms"
+        assert %{status: 0, stdout: ""} = run(ctx, bash(:pre, repo, command))
       end
     end
 
@@ -1063,13 +1061,19 @@ defmodule Geex.AttestPayloadTest do
       assert %{status: 0} = run(ctx, bash(:pre, repo, "sed -i s/^/x/ f*.txt"))
       for {f, body} <- files, do: File.write!(Path.join(repo, f), "x" <> body)
 
-      {micros, %{status: 0}} =
-        :timer.tc(fn -> run(ctx, bash(:post, repo, "sed -i s/^/x/ f*.txt")) end)
-
+      assert %{status: 0} = run(ctx, bash(:post, repo, "sed -i s/^/x/ f*.txt"))
+      # Four batches of eight: the first waits on it, and no other asks it again.
+      assert connections(hung) == 8
       :gen_tcp.close(hung)
-      # Four batches of eight: four seconds before; one timeout now.
-      assert micros < 2_500_000, "#{div(micros, 1000)} ms"
       assert map_size(received(ctx.dir)) == 32
+    end
+
+    # How many connections wait at `socket`.
+    defp connections(socket) do
+      case :gen_tcp.accept(socket, 0) do
+        {:ok, _} -> 1 + connections(socket)
+        {:error, :timeout} -> 0
+      end
     end
 
     # The first live run read "while pwd" for `pwd; sed …` (the maintainer: skip parts that only read).

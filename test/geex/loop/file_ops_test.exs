@@ -142,13 +142,13 @@ defmodule Geex.Loop.FileOpsTest do
 
     # A step runs in a process of its own; deliver its answer.
     defp answered(state) do
-      assert_receive {:geex_file_op, _pid, _answer} = msg, 5_000
+      assert_receive {:geex_file_op, _pid, _answer} = msg
       {:noreply, state} = Loop.handle_info(msg, state)
       state
     end
 
     defp tree_read(state) do
-      assert_receive {:geex_tree, _pid, _index} = answer, 5_000
+      assert_receive {:geex_tree, _pid, _index} = answer
       {:noreply, state} = Loop.handle_info(answer, state)
       state
     end
@@ -220,7 +220,7 @@ defmodule Geex.Loop.FileOpsTest do
 
       state =
         if state.finder.matching do
-          assert_receive {:geex_matches, _pid, _} = answer, 5_000
+          assert_receive {:geex_matches, _pid, _} = answer
           elem(Loop.handle_info(answer, state), 1)
         else
           state

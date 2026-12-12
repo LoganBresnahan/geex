@@ -308,11 +308,13 @@ defmodule Geex.Markdown.LayoutTest do
         |> Enum.with_index()
         |> Enum.map_join("\n", fn {l, i} -> if rem(i, 2) == 0, do: l <> " x", else: l end)
 
+      count = length(String.split(old, "\n"))
+
+      # Up to 120 reductions a line (ADR-0057). Each line's against each other line's is thousands.
       for new <- [every, alternate] do
-        task = Task.async(fn -> :timer.tc(fn -> Place.line_map(old, new) end) end)
-        {us, map} = Task.await(task, 5_000)
-        assert us < 1_000_000, "#{div(us, 1000)} ms"
-        assert tuple_size(map) == length(String.split(old, "\n"))
+        {reductions, map} = Geex.Cost.reductions(fn -> Place.line_map(old, new) end)
+        assert tuple_size(map) == count
+        assert reductions < 1_000 * count, "#{reductions} reductions for #{count} lines"
       end
     end
 

@@ -49,14 +49,17 @@ defmodule Geex.Loop.SearchLoopTest do
   defp sel(%{selection: %Selection{anchor: a, active: b}}), do: {a, b}
   defp sel(_state), do: nil
 
-  # The answers of the search processes that report to this process, in the order they came.
+  # The answers of the searches that report to this process, in the order they came (a stopped
+  # one's too), until none is running.
   defp answers(state) do
     receive do
       {:geex_search, _pid, _msg} = m ->
         {:noreply, state} = Loop.handle_info(m, state)
         answers(state)
     after
-      200 -> state
+      if(state.search.task, do: 20_000, else: 0) ->
+        assert state.search.task == nil, "the search never answered"
+        state
     end
   end
 
@@ -561,8 +564,10 @@ defmodule Geex.Loop.SearchLoopTest do
       line = String.duplicate("ab", 1_000_000)
       {state, _buf} = open(dir, "l.txt", line <> "\n", {0, 1_999_990}, inline: 0)
       state = state |> key({:alt, ?q}) |> type("ab") |> answers() |> key({:key, :enter})
-      {us, _} = :timer.tc(fn -> repaint(state) end)
-      assert div(us, 1000) < 500
+      {:ok, buffer} = Session.active_buffer()
+      {loop, [buffer], _} = Geex.Cost.reductions(fn -> repaint(state) end, [buffer])
+      # 80,000 and 250,000; every match of the line read, 21 million.
+      assert loop + buffer < 3_000_000, "#{loop} and #{buffer} reductions"
     end
   end
 end

@@ -348,7 +348,7 @@ defmodule Geex.Loop.NamedKeysTest do
       Session.set_cursor({0, 5})
       asked = pick(state, "delete")
       # The file operation runs off the loop; its answer is the question.
-      assert_receive {:geex_file_op, _, _} = msg, 5_000
+      assert_receive {:geex_file_op, _, _} = msg
       {:noreply, asked} = Loop.handle_info(msg, asked)
       assert asked.minibuffer.mode == :confirm
       assert text(buf) == "hello world\nline 2\n"

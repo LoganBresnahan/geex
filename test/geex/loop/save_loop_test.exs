@@ -327,7 +327,7 @@ defmodule Geex.Loop.SaveLoopTest do
       # The second is over and the write isn't: it leaves, the write going till the VM stops. The
       # real timer's word, not one made here (mod-verify's mutant: a timer carrying another token
       # would never leave).
-      assert_receive {:geex_leave_anyway, ^token} = word, 1_500
+      assert_receive {:geex_leave_anyway, ^token} = word
       _ = handle(state, word)
       assert_received :geex_quit
       assert Process.alive?(pid)

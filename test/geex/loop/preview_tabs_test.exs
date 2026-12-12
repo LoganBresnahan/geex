@@ -56,9 +56,16 @@ defmodule Geex.Loop.PreviewTabsTest do
 
   # Hand the loop the preview's next render for `buf`.
   defp rendered(state, buf) do
-    assert_receive {:geex_preview, ^buf, %{rows: rows}} = msg when rows != %{}, 3_000
+    assert_receive {:geex_preview, ^buf, %{rows: rows}} = msg when rows != %{}
     {:noreply, state} = Loop.handle_info(msg, state)
     state
+  end
+
+  # The same, up to the render of the text whose sha256 is `hash`.
+  defp rendered(state, buf, hash) do
+    state = rendered(state, buf)
+    drawn = state.previews[buf].rows |> Map.values() |> hd() |> Map.fetch!(:hash)
+    if drawn == hash, do: state, else: rendered(state, buf, hash)
   end
 
   defp text(buf), do: Buffer.get_text(buf)
@@ -371,10 +378,8 @@ defmodule Geex.Loop.PreviewTabsTest do
       state = key(state, {:alt, ?d})
       Session.set_cursor({22, 0})
       state = key(state, {:char, "X"}) |> key({:ctrl, ?o})
-      assert_receive {:geex_preview, ^buf, %{rows: rows} = msg} when rows != %{}, 3_000
-      {:noreply, state} = Loop.handle_info({:geex_preview, buf, msg}, state)
-      # Every render the save brings, not just the first.
-      state = drain_renders(state, buf)
+      # Every render up to the one of the file as saved, not just the first.
+      state = rendered(state, buf, Geex.Ledger.Restore.sha256(text(buf)))
       assert "X" <> _ = Buffer.get_text(buf) |> String.split("\n") |> Enum.at(22)
       lines = state.previews[buf].rows |> Map.values() |> hd() |> Map.fetch!(:lines)
       assert elem(lines, Panes.shown(state.panes, 2).scroll) == 62
@@ -670,7 +675,7 @@ defmodule Geex.Loop.PreviewTabsTest do
     test "4: a first render that can't parse says what to update, and Alt+Y opens on it", ctx do
       {state, buf} = start(ctx.dir)
       state = Loop.toggle_preview(state)
-      assert_receive {:geex_preview, ^buf, _}, 3_000
+      assert_receive {:geex_preview, ^buf, _}
 
       msg = %{
         render: 1,
@@ -744,16 +749,6 @@ defmodule Geex.Loop.PreviewTabsTest do
     end
   end
 
-  defp drain_renders(state, buf) do
-    receive do
-      {:geex_preview, ^buf, msg} ->
-        {:noreply, state} = Loop.handle_info({:geex_preview, buf, msg}, state)
-        drain_renders(state, buf)
-    after
-      700 -> state
-    end
-  end
-
   defp flush_repaints do
     receive do
       :repaint -> flush_repaints()
@@ -765,7 +760,7 @@ defmodule Geex.Loop.PreviewTabsTest do
   defp ran(%{shell: nil} = state), do: state
 
   defp ran(%{shell: %{pid: pid}} = state) do
-    assert_receive {:geex_shell, ^pid, _} = msg, 10_000
+    assert_receive {:geex_shell, ^pid, _} = msg
     {:noreply, state} = Loop.handle_info(msg, state)
     ran(state)
   end
