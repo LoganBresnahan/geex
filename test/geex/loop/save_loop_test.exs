@@ -348,7 +348,7 @@ defmodule Geex.Loop.SaveLoopTest do
 
       _ =
         state
-        |> put_in([:saving, :cut_after], System.monotonic_time(:millisecond))
+        |> then(&put_in(&1.saving.cut_after, System.monotonic_time(:millisecond)))
         |> key({:ctrl, ?c})
 
       assert_received :geex_quit
@@ -567,7 +567,7 @@ defmodule Geex.Loop.SaveLoopTest do
 
       _ =
         waiting
-        |> put_in([:saving, :cut_after], System.monotonic_time(:millisecond))
+        |> then(&put_in(&1.saving.cut_after, System.monotonic_time(:millisecond)))
         |> key({:ctrl, ?x})
 
       assert_received :geex_quit
@@ -589,7 +589,7 @@ defmodule Geex.Loop.SaveLoopTest do
           case cut do
             :quit ->
               waiting
-              |> put_in([:saving, :cut_after], System.monotonic_time(:millisecond))
+              |> then(&put_in(&1.saving.cut_after, System.monotonic_time(:millisecond)))
               |> key({:ctrl, ?x})
 
             :deadline ->

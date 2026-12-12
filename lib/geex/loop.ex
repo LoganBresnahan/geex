@@ -81,6 +81,7 @@ defmodule Geex.Loop do
     SaveFlag,
     ScrollBar,
     Settings,
+    State,
     TabBar,
     Verbs
   }
@@ -113,12 +114,8 @@ defmodule Geex.Loop do
   @palette_rows 8
   # The most files the finder (Alt+F) keeps for a query: far more than the popup shows at once.
   @finder_limit 100
-  # A text up to this many bytes is searched within the key that asked (ADR-0053, R10): measured
-  # at 16 KB with a short query, 0.13 ms for ASCII and at most 1.4 ms for the slowest text
-  # (combining marks, emoji before invalid bytes, folded); a longer one in a process of its own
-  # (ADR-0035).
-  @search_inline 16_384
-  # And a query of at most this many graphemes: the scan compares each, so a long query on a
+  # A small text (`state.search.inline` bytes) is searched within the key that asked only for a
+  # query of at most this many graphemes: the scan compares each, so a long query on a
   # small text costs as much as a short one on a big text (a 4,000-grapheme query took 217 ms
   # on 16 KB inline, mod-verify's review).
   @search_query_inline 64
@@ -329,7 +326,7 @@ defmodule Geex.Loop do
   # What the settings view kept (`Geex.Settings`, ADR-0040 §7), over the defaults: the theme,
   # the mouse, whether the tree and the edits pane start shown, whether a save adds a final
   # newline, and the tab size. Anything malformed is ignored.
-  def apply_settings(state, settings) do
+  def apply_settings(%State{} = state, settings) do
     state =
       case settings["theme"] do
         name when is_binary(name) ->
@@ -352,7 +349,7 @@ defmodule Geex.Loop do
     |> Enum.reduce(state, fn
       {key, field}, acc ->
         case settings[key] do
-          on? when is_boolean(on?) -> Map.put(acc, field, on?)
+          on? when is_boolean(on?) -> Map.replace!(acc, field, on?)
           _ -> acc
         end
     end)
@@ -385,7 +382,7 @@ defmodule Geex.Loop do
 
   # The minibuffer's history from its file (ADR-0042), unless the `minibuffer_history` gate is
   # off. The file is bounded (500 entries a mode), so reading it here costs little.
-  defp load_history(state) do
+  defp load_history(%State{} = state) do
     if Application.get_env(:geex, :minibuffer_history, true) do
       file = Application.get_env(:geex, :history_file) || Recall.default_file()
       lists = Recall.load(file)
@@ -402,213 +399,17 @@ defmodule Geex.Loop do
   @doc false
   # The loop's state for a `w` × `h` terminal, attached to no buffer. Public so a test can
   # drive `handle_info/2` without a terminal.
-  def new_state(w, h) do
-    %{
-      w: w,
-      h: h,
-      goal: 0,
-      selection: nil,
-      # Which command each bound key runs (ADR-0047), the defaults until remapping lands.
-      keys: Bindings.defaults(),
-      theme: Theme.default(),
-      # The theme's name, as `theme NAME` takes it, and the terminal's background once it has
-      # answered OSC 11 (`{:rgb, r, g, b}`), which the built-in terminal theme tints from
-      # (ADR-0040 §1).
-      theme_id: "terminal",
-      terminal_bg: nil,
-      # The settings view (`Alt+Y`, ADR-0040 §7): `Geex.Loop.Settings` while it is open, else
-      # nil; the theme to put back if it closes without one being chosen; the installs it
-      # started, `%{name => %{pid, ref, then}}`; and the languages a file's opening has already
-      # hinted at (once each), the last of them first in the view.
-      settings: nil,
-      settings_theme: nil,
-      # What settings.json keeps, read when the view opens and after each change it makes.
-      settings_saved: %{},
-      # A save adds a final newline the text lacks (roadmap item 18.4): settings.json's
-      # `final_newline`, off unless it says true.
-      final_newline: false,
-      # A save trims trailing whitespace (ADR-0054): settings.json's `trim_trailing_whitespace`,
-      # on unless it says false; Markdown, diffs and patches keep theirs.
-      trim_whitespace: true,
-      # The tab size (roadmap item 18.7): how many spaces Tab inserts and how wide a tab
-      # character draws. settings.json's `tab_size`, 2 unless it says otherwise.
-      tab_size: 2,
-      # Typing assists (roadmap item 19, ADR-0045), settings.json's `auto_close` and
-      # `auto_indent`, on unless they say false: pairs closed as you type them, the indent kept on
-      # Enter.
-      auto_close: true,
-      auto_indent: true,
-      # A background under TypeScript-only syntax (ADR-0056 §6): settings.json's
-      # `typescript_background`, on unless it says false. Off, nothing is drawn; the highlight
-      # pass still finds the ranges.
-      typescript_background: true,
-      # What an indent level is (roadmap item 19): settings.json's `indent_with`, "follow" (the
-      # file's kind, else its indented lines), "spaces" or "tabs" (`Keymap.indent_with/3`).
-      indent_with: :follow,
-      # The pairs geex closed as they were typed and still tracks (roadmap item 19, VS Code's
-      # "auto" rule: only these are stepped over or deleted whole), `%{buffer, seq, pairs}` with
-      # `pairs` as `Keymap.track/4` keeps them, or nil. Dropped when the buffer changes under
-      # them (another `seq`), or another tab is entered.
-      closers: nil,
-      # The versions (`{buffer, seq}`) the loop's own last edits made, newest first, so their
-      # notifications don't undo what the loop kept (a wrap's selection, the review of item 19).
-      own_edits: [],
-      # The last session (roadmap item 18.9, `Geex.LastSession`): `:project` keeps the panes and
-      # the sizes, `:sizes` (`geex FILE`) only the sizes, `nil` nothing; and what was kept last.
-      # `session_kept` is what the writer last confirmed (for a `:sizes` session, the sizes
-      # alone), `session_pending` what it was sent and hasn't answered, `session_writer` its pid.
-      session: nil,
-      session_kept: nil,
-      session_pending: nil,
-      session_writer: nil,
-      installing: %{},
-      hinted: [],
-      # The file panes and their tabs (ADR-0038); `watched` every buffer in a tab: its monitor
-      # and its highlight reactor, `%{pid => %{ref, reactor}}`.
-      panes: Panes.new(),
-      watched: %{},
-      # The markdown previews (ADR-0043 §3), by buffer: its preview process (monitored), the rows
-      # it last sent per width, its status, the grammars its code blocks name, the widths it was
-      # last told, and the last rows of any width (drawn, clipped, until a tab's own arrive).
-      previews: %{},
-      repaint?: false,
-      minibuffer: Minibuffer.new(),
-      # A one-line message from the buffer (`{:geex_buffer_notice, …}`, e.g. a reconcile
-      # conflict, ADR-0032), shown on the status line until the next key.
-      notice: nil,
-      # Ctrl-O was just refused over a leftover conflict block: the next key, if it is
-      # Ctrl-O again, saves anyway (ADR-0034 §3).
-      save_armed: false,
-      # The save under way in a process of its own (Ctrl-O or `save-all`, ADR-0035's 2026-11-15
-      # amendment), or nil: `%{pid, ref, flag, kind: :one | :all, paths, results, slow, quit,
-      # cancel}`.
-      # `flag` is the atomics cell the save and a cancel agree through (`@save_idle`…);
-      # `results` each file's `{path, result}` as it is done, newest first; `slow` once it has
-      # run past `@save_slow_ms`; `quit` nil, `:waiting` (quit once it is done), `:now` (a second
-      # quit: leave once its write is done, or at `leave_by`) or `:shutdown` (the terminal
-      # closing or a signal: leave once the save is done, or at `leave_by`); Esc calls off only
-      # `:waiting`; `cut_after` the monotonic ms from which a quit may cut the save short
-      # (`@cut_after_ms` after the warning went up); `leave_by` the deadline (`%{token, timer}`)
-      # by which the save is cut short; `cancel` once a cancel came while a write was under way.
-      saving: nil,
-      # A quit was just stopped by unsaved edits: the next quit leaves (2026-11-15).
-      quit_armed: false,
-      # The file operations under way (`new`, `delete`, `rename`, the tree's a/d/r; ADR-0019's
-      # 2026-10-19 amendment), each in a process of its own: `%{pid => monitor}`. `asking` is the
-      # step to run when the minibuffer's `:confirm` gets a yes, or `{:rename, from}` while its
-      # `:ask` waits for the new path.
-      file_ops: %{},
-      asking: nil,
-      # `replace` / `replace-all` (2026-11-13): the process working one out or applying it,
-      # `%{pid, ref, step: :plan | :apply, scope: :file | :all}`, or nil.
-      replace: nil,
-      # Shell commands (ADR-0042): the one running, `%{pid, ref, kind: :show | :pipe, …}` from
-      # `Geex.Shell.start/2`; the output pane's `Geex.Loop.Output`, shown in the edits pane's
-      # band while it is open; the last `!` command, for `!!`.
-      shell: nil,
-      output: nil,
-      last_shell: nil,
-      # Where the output pane's lines point (ADR-0042's 2026-11-23 amendment): the
-      # `Geex.Loop.Resolver`, `%{pid, ref}`, one for the loop's life (started with the first pane);
-      # `pane_seq` the id the last pane shown was given (each pane's answers carry it);
-      # `resolver_opts` passed to it (tests: a disk that stalls).
-      resolver: nil,
-      pane_seq: 0,
-      resolver_opts: [],
-      # The selection a search made (a match, ADR-0053): while it is still the selection, a
-      # plain move drops it instead of extending it.
-      found: nil,
-      # The minibuffer's history, per mode (`Geex.Minibuffer.Recall`), and the file it's kept in
-      # (nil: in memory only, as under test).
-      recall: %{command: Recall.new(), grid: Recall.new(), search: Recall.new()},
-      history_file: nil,
-      # The edits pane (ADR-0034 §6): shown at start when the terminal has 20 rows; `edits`
-      # toggles it (Alt+E). `focus` is where keys go (`Alt+<`, `Alt+>`); `edits_sel` its highlighted entry.
-      edits_shown: h >= 20,
-      focus: :editor,
-      edits_sel: 0,
-      edits_view: %{top: 0, hold: nil, entries: []},
-      # The file tree (ADR-0034 §5): shown at start from 100 columns (once geex knows its
-      # root); `tree` toggles it. The files are read when it is first drawn, shown, or focused,
-      # in a process of their own: `reading` is that process's `{pid, monitor}` until its
-      # `index` arrives.
-      tree_shown: w >= 100,
-      # `files` is the same read's file list, packed for the finder (`Geex.Finder.pack/1`).
-      # `top` is the first row shown and `hold` the `sel` the wheel last scrolled at
-      # (`settle_lists/3`, ADR-0039).
-      # `again` when the files changed on disk while a read ran (`Geex.Tree.Watcher`), so it
-      # reads once more when that one answers.
-      # `made` the directories made here (`mkdir`, the tree's `a`), shown while they exist even
-      # empty, which a list of files can't show; `want` the path to highlight once a read
-      # lists it (what `new`, `mkdir` or `rename` just made).
-      tree: %{
-        index: nil,
-        files: nil,
-        reading: nil,
-        again: false,
-        open: MapSet.new(),
-        rows: [],
-        sel: 0,
-        top: 0,
-        hold: nil,
-        made: MapSet.new(),
-        want: nil,
-        # Symlinked folders being listed now they're open (BUG-24): `%{path => {pid, monitor}}`.
-        links: %{}
-      },
-      # The file finder (Alt+F, `:files` minibuffer mode): the best paths for the typed query;
-      # `matching` the search's `{pid, monitor}` until they arrive; `submit` when Enter came
-      # first, so the top match opens on arrival.
-      finder: %{matches: [], matching: nil, submit: false},
-      # Search (ADR-0053): `query` the last one entered (one for every file, Q6); `active` while
-      # its matches show and count (until Esc or a new search, Q1); `found` the matches of
-      # `key` (`{buffer, seq, query}`, `Geex.Search`'s packed set); `task` the search running
-      # for a key, `{pid, ref, key}`; `goal` what its answer selects, `{from, n, shown?}`: the
-      # n-th match at or after `from`, `shown?` once its first answer was drawn; `prompt` while
-      # the `search:` prompt is open, where it starts and what Esc puts back; `note` a word for
-      # the prompt's end ("wrapped"); `inline` how big a text is searched in the key itself.
-      search: %{
-        # `last` what Alt+N steps: the file's matches, or a project search's results (`project`,
-        # `%{query, mode, at}`: the result line Alt+N last opened).
-        last: :file,
-        project: nil,
-        query: nil,
-        active: false,
-        found: nil,
-        task: nil,
-        goal: nil,
-        prompt: nil,
-        note: nil,
-        inline: @search_inline
-      },
-      # The mouse (ADR-0039): whether the terminal reports it (the `mouse` verb); a drag under
-      # way (`%{pane, anchor, at, timer}`: the pane it started in, the selection's fixed end,
-      # the pointer, the auto-scroll's pending tick); the last press (`{ms, x, y}`), for a
-      # double-click.
-      mouse: true,
-      drag: nil,
-      click: nil,
-      # Resizing by a handle (ADR-0039 step 3): what is being dragged, until the release. The
-      # tree's width and the edits pane's height once dragged (`nil`: the default, by the
-      # terminal's size); the splits keep their ratios in `panes`.
-      resizing: nil,
-      # A scroll bar's thumb held (ADR-0039 §7): `%{pane, buffer, axis, grab}`, the cell within
-      # the thumb under the pointer. Until the release.
-      scrolling: nil,
-      tree_w: nil,
-      edits_h: nil
-    }
-  end
+  def new_state(w, h), do: State.new(w, h)
 
   # --- events that dirty the frame ---
 
   @impl true
-  def handle_info({:geex_active_buffer, pid}, state),
+  def handle_info({:geex_active_buffer, pid}, %State{} = state),
     do: {:noreply, schedule_repaint(adopt_active(state, pid))}
 
   # What `Geex.open_paths/1` found of the last session (roadmap item 18.9): the panes to show,
   # the sizes, and what this session keeps. Kept every couple of seconds from then on.
-  def handle_info({:geex_restore, r}, state) do
+  def handle_info({:geex_restore, r}, %State{} = state) do
     state = %{
       state
       | session: r.mode,
@@ -626,21 +427,21 @@ defmodule Geex.Loop do
     {:noreply, schedule_repaint(state)}
   end
 
-  def handle_info(:geex_session_tick, state) do
+  def handle_info(:geex_session_tick, %State{} = state) do
     Process.send_after(self(), :geex_session_tick, @session_ms)
     {:noreply, keep_session(state, :tick)}
   end
 
   # The writer's answer: a session counts as kept only once it is written, so a failed write is
   # tried again on the next tick (the review of roadmap item 18.9).
-  def handle_info({:geex_session_written, map, result}, state) do
+  def handle_info({:geex_session_written, map, result}, %State{} = state) do
     key = session_key(state.session, map)
     state = if result == :ok, do: %{state | session_kept: key}, else: state
     state = if key == state.session_pending, do: %{state | session_pending: nil}, else: state
     {:noreply, state}
   end
 
-  def handle_info({:geex_open_tabs, [_ | _] = pids}, state) do
+  def handle_info({:geex_open_tabs, [_ | _] = pids}, %State{} = state) do
     state = leave(state)
 
     panes =
@@ -660,7 +461,7 @@ defmodule Geex.Loop do
   # out-of-band edit (agent/reconcile) would otherwise leave a stale selection whose carets
   # no longer match the text — a later copy/cut would grab the wrong region.
   # Any pane showing the buffer repaints; only the current tab's selection is affected.
-  def handle_info({:geex_buffer_change, buffer, v, _footprint}, %{watched: w} = state)
+  def handle_info({:geex_buffer_change, buffer, v, _footprint}, %State{watched: w} = state)
       when is_map_key(w, buffer) do
     # A drag's anchor was in the text before the change: the drag ends with the selection.
     # The loop's own edit is already reflected (a wrap keeps its selection); any other change
@@ -676,7 +477,7 @@ defmodule Geex.Loop do
 
   # A notice from a buffer you aren't looking at (another tab or pane) names its file, so it
   # doesn't read as being about the current one.
-  def handle_info({:geex_buffer_notice, buffer, text}, %{watched: w} = state)
+  def handle_info({:geex_buffer_notice, buffer, text}, %State{watched: w} = state)
       when is_map_key(w, buffer) do
     text =
       if buffer == current_buffer(state),
@@ -688,20 +489,20 @@ defmodule Geex.Loop do
 
   # A late attestation relabelled an agent's lines (ADR-0032): repaint so the gutter mark and
   # the status-line author show now, not on the next keystroke.
-  def handle_info({:geex_buffer_attested, buffer, _group, _actor}, %{watched: w} = state)
+  def handle_info({:geex_buffer_attested, buffer, _group, _actor}, %State{watched: w} = state)
       when is_map_key(w, buffer),
       do: {:noreply, schedule_repaint(state)}
 
   # The file changed on disk, or caught up (ADR-0034): the status line says "behind disk".
-  def handle_info({:geex_buffer_behind, buffer, _behind}, %{watched: w} = state)
+  def handle_info({:geex_buffer_behind, buffer, _behind}, %State{watched: w} = state)
       when is_map_key(w, buffer),
       do: {:noreply, schedule_repaint(state)}
 
   # The edits list changed: an agent wrote, a file changed on disk, you saved (ADR-0034 §6).
-  def handle_info({:geex_edits, :changed}, %{edits_shown: true} = state),
+  def handle_info({:geex_edits, :changed}, %State{edits_shown: true} = state),
     do: {:noreply, schedule_repaint(state)}
 
-  def handle_info({:geex_highlights, buffer, _v}, %{watched: w} = state)
+  def handle_info({:geex_highlights, buffer, _v}, %State{watched: w} = state)
       when is_map_key(w, buffer),
       do: {:noreply, schedule_repaint(state)}
 
@@ -710,7 +511,7 @@ defmodule Geex.Loop do
   # is no longer the cursor — the same staleness rule as the buffer-change handler above)
   # and refresh the goal from the landing, then repaint so the move is visible. Our own
   # set_cursor calls are not echoed back, so this fires only for out-of-band moves.
-  def handle_info({:geex_cursor, cursor}, state) do
+  def handle_info({:geex_cursor, cursor}, %State{} = state) do
     goal =
       case safe_session_view() do
         {:ok, %{text: text}} -> Keymap.goal_column(cursor, text)
@@ -720,7 +521,7 @@ defmodule Geex.Loop do
     {:noreply, schedule_repaint(%{state | selection: nil, goal: goal})}
   end
 
-  def handle_info({:geex_io, {:resize, rows, cols}}, state) do
+  def handle_info({:geex_io, {:resize, rows, cols}}, %State{} = state) do
     Renderer.resize(cols, rows)
     {:noreply, schedule_repaint(%{state | w: cols, h: rows})}
   end
@@ -729,18 +530,21 @@ defmodule Geex.Loop do
   # alone would just restart it (a permanent child), so stop the VM — the app's
   # shutdown restores the terminal. There is no screen left to ask on: no unsaved-edits warning
   # (the ledger keeps them, ADR-0033), and a save under way finishes first (`shutdown/1`).
-  def handle_info({:geex_io, :eof}, state), do: {:noreply, shutdown(state)}
+  def handle_info({:geex_io, :eof}, %State{} = state), do: {:noreply, shutdown(state)}
 
   # SIGTERM or SIGHUP (`shutdown/0`, from `Geex.CLI.Signals`): the same.
-  def handle_info(:geex_shutdown, state), do: {:noreply, shutdown(state)}
+  def handle_info(:geex_shutdown, %State{} = state), do: {:noreply, shutdown(state)}
 
   # The wait for a save (a second quit's, a shutdown's) is over and it hasn't finished: leave
   # anyway. A word from an earlier one (its token not this save's) is nothing.
-  def handle_info({:geex_leave_anyway, token}, %{saving: %{leave_by: %{token: token}}} = state),
-    do: {:noreply, cut_short(state)}
+  def handle_info(
+        {:geex_leave_anyway, token},
+        %State{saving: %{leave_by: %{token: token}}} = state
+      ),
+      do: {:noreply, cut_short(state)}
 
   # The settings view (`Alt+Y`) takes the mouse while it is open (ADR-0040 §7, ADR-0039).
-  def handle_info({:geex_io, {:mouse, m}}, %{settings: %Settings{} = view} = state) do
+  def handle_info({:geex_io, {:mouse, m}}, %State{settings: %Settings{} = view} = state) do
     {new, action} = Settings.mouse(view, m, settings_rows(view, state), {state.w, state.h})
     state = %{state | settings: same_tab_or_reselect(view, new, state)}
     {:noreply, schedule_repaint(settings_action(action, state))}
@@ -748,22 +552,23 @@ defmodule Geex.Loop do
 
   # The mouse (ADR-0039). A release ends a drag wherever it is; while the minibuffer is open, only
   # its pickers take the mouse.
-  def handle_info({:geex_io, {:mouse, %{action: :release}}}, state),
+  def handle_info({:geex_io, {:mouse, %{action: :release}}}, %State{} = state),
     do: {:noreply, stop_drag(state)}
 
-  def handle_info({:geex_io, {:mouse, m}}, %{minibuffer: %Minibuffer{mode: mode}} = state)
+  def handle_info({:geex_io, {:mouse, m}}, %State{minibuffer: %Minibuffer{mode: mode}} = state)
       when mode != :inactive,
       do: {:noreply, picker_mouse(m, state)}
 
-  def handle_info({:geex_io, {:mouse, m}}, state), do: {:noreply, apply_mouse(m, state)}
+  def handle_info({:geex_io, {:mouse, m}}, %State{} = state),
+    do: {:noreply, apply_mouse(m, state)}
 
   # A drag held past the edge of the text scrolls a line (or a column) at a time.
-  def handle_info({:geex_drag_scroll, ref}, %{drag: %{timer: ref}} = state),
+  def handle_info({:geex_drag_scroll, ref}, %State{drag: %{timer: ref}} = state),
     do: {:noreply, drag_to(put_in(state.drag.timer, nil), :scroll)}
 
   # A grammar was installed (`Geex.Install`, ADR-0040 §4): every open file it covers starts
   # highlighting (or starts again with the new build), and the loop follows its new reactor.
-  def handle_info({:geex_installed, :grammar, name}, state) do
+  def handle_info({:geex_installed, :grammar, name}, %State{} = state) do
     paths = Map.new(safe_buffers(), &{&1.pid, &1.path})
 
     state =
@@ -818,7 +623,7 @@ defmodule Geex.Loop do
 
   # An install the settings view started has finished: say how it went there, and do what was
   # waiting on it (choosing the theme just installed).
-  def handle_info({:geex_install_done, pid, name, result}, %{installing: installing} = state)
+  def handle_info({:geex_install_done, pid, name, result}, %State{installing: installing} = state)
       when is_map_key(installing, name) do
     %{pid: ^pid, ref: ref, then: then} = installing[name]
     Process.demonitor(ref, [:flush])
@@ -869,16 +674,16 @@ defmodule Geex.Loop do
   end
 
   # A theme: the one in use is loaded again (an update); another is announced.
-  def handle_info({:geex_installed, :theme, name}, %{theme_id: name} = state),
+  def handle_info({:geex_installed, :theme, name}, %State{theme_id: name} = state),
     do: {:noreply, schedule_repaint(%{retheme(state) | notice: "theme #{name} updated"})}
 
-  def handle_info({:geex_installed, :theme, name}, state),
+  def handle_info({:geex_installed, :theme, name}, %State{} = state),
     do:
       {:noreply, schedule_repaint(%{state | notice: "theme #{name} installed (`theme #{name}`)"})}
 
   # The terminal's background (its answer to OSC 11, ADR-0040 §1). The terminal theme tints
   # its active line and selection from it. Not a key: nothing else about the state changes.
-  def handle_info({:geex_io, {:osc, "11", spec}}, state) do
+  def handle_info({:geex_io, {:osc, "11", spec}}, %State{} = state) do
     case Theme.Terminal.parse_rgb(spec) do
       {:ok, bg} when state.theme_id == "terminal" ->
         {:noreply, retheme(%{state | terminal_bg: bg})}
@@ -891,7 +696,7 @@ defmodule Geex.Loop do
     end
   end
 
-  def handle_info({:geex_io, {:osc, _ps, _pt}}, state), do: {:noreply, state}
+  def handle_info({:geex_io, {:osc, _ps, _pt}}, %State{} = state), do: {:noreply, state}
 
   # A key. A bound key becomes the command it runs here, before anything reads it (ADR-0047);
   # the focused view's own keys come as they are. When the minibuffer is open it captures
@@ -899,7 +704,7 @@ defmodule Geex.Loop do
   # Session) and apply via the one shared path (edits) or a view-local cursor move.
   # Page Up/Down are a preview's: anywhere else they do nothing at all, not even what any key
   # does (dismiss a notice, end a mouse hold, disarm a refused save).
-  def handle_info({:geex_io, event}, state) do
+  def handle_info({:geex_io, event}, %State{} = state) do
     case Bindings.translate(event, state.keys) do
       {:cmd, page} when page in [:page_up, :page_down] ->
         if pages_preview?(state), do: io_event({:cmd, page}, state), else: {:noreply, state}
@@ -913,7 +718,7 @@ defmodule Geex.Loop do
   # (a read that was superseded) falls through to the catch-all.
   def handle_info(
         {:geex_tree, pid, {files, index}},
-        %{tree: %{reading: {pid, ref}} = tree} = state
+        %State{tree: %{reading: {pid, ref}} = tree} = state
       ) do
     Process.demonitor(ref, [:flush])
     # What was listed inside symlinked folders stays (their rows, the highlight) until listed
@@ -962,7 +767,7 @@ defmodule Geex.Loop do
   # A level listed inside a symlinked folder (BUG-24), put in (`Tree.put_listed/3`: one level,
   # built in the lister). A listing the loop isn't waiting for (from a reader since replaced, or
   # for a folder no reader lists) changes nothing.
-  def handle_info({:geex_tree_link, pid, path, level}, %{tree: %{links: links}} = state) do
+  def handle_info({:geex_tree_link, pid, path, level}, %State{tree: %{links: links}} = state) do
     case links do
       %{^path => {^pid, ref}} -> {:noreply, put_link_level(state, path, level, ref)}
       _ -> {:noreply, state}
@@ -971,7 +776,7 @@ defmodule Geex.Loop do
 
   # The finder's search answered (`refresh_matches/1`); an answer for an older query falls
   # through to the catch-all. Enter pressed while it ran opens the top match now.
-  def handle_info({:geex_matches, pid, matches}, %{finder: %{matching: {pid, ref}}} = state) do
+  def handle_info({:geex_matches, pid, matches}, %State{finder: %{matching: {pid, ref}}} = state) do
     Process.demonitor(ref, [:flush])
     finder = %{state.finder | matches: matches, matching: nil}
     state = %{state | finder: finder}
@@ -983,7 +788,7 @@ defmodule Geex.Loop do
 
   # A buffer in a tab ended (closed elsewhere, or crashed): its tabs go, in every pane, and a
   # pane left with none closes. If it was the current tab, the tab now shown becomes current.
-  def handle_info({:DOWN, _ref, :process, pid, _reason}, %{watched: w} = state)
+  def handle_info({:DOWN, _ref, :process, pid, _reason}, %State{watched: w} = state)
       when is_map_key(w, pid) do
     was_current? = current_buffer(state) == pid
     state = put_panes(state, Panes.drop_buffer(state.panes, pid))
@@ -1000,18 +805,22 @@ defmodule Geex.Loop do
 
   # Files under the root came or went (`Geex.Tree.Watcher`): read them again, once the tree has
   # been read at all. A read under way reads once more when it answers.
-  def handle_info({:geex_tree_changed, _root}, %{tree: %{index: nil}} = state),
+  def handle_info({:geex_tree_changed, _root}, %State{tree: %{index: nil}} = state),
     do: {:noreply, state}
 
-  def handle_info({:geex_tree_changed, _root}, %{tree: %{reading: {_, _}}} = state),
+  def handle_info({:geex_tree_changed, _root}, %State{tree: %{reading: {_, _}}} = state),
     do: {:noreply, put_in(state.tree.again, true)}
 
-  def handle_info({:geex_tree_changed, _root}, state), do: {:noreply, reload_tree(state)}
+  def handle_info({:geex_tree_changed, _root}, %State{} = state),
+    do: {:noreply, reload_tree(state)}
 
   # The tree's reader died before answering. Say so, and keep what is shown: an empty index
   # rather than none, so the next frame doesn't start another read that dies the same way.
   # Showing or focusing the tree tries again.
-  def handle_info({:DOWN, ref, :process, _pid, reason}, %{tree: %{reading: {_, ref}}} = state) do
+  def handle_info(
+        {:DOWN, ref, :process, _pid, reason},
+        %State{tree: %{reading: {_, ref}}} = state
+      ) do
     Logger.warning("geex tree: reading the files failed: #{inspect(reason)}")
     tree = %{state.tree | reading: nil, again: false, index: state.tree.index || %{}}
     notice = "the file tree couldn't be read (see #{Geex.log_file()})"
@@ -1020,39 +829,45 @@ defmodule Geex.Loop do
 
   # A search's answer (ADR-0053): the first match from where it started, then every match. An
   # answer from a search since stopped (a newer query, an edit) falls to the catch-all.
-  def handle_info({:geex_search, pid, msg}, %{search: %{task: %{pid: pid}}} = state),
+  def handle_info({:geex_search, pid, msg}, %State{search: %{task: %{pid: pid}}} = state),
     do: {:noreply, schedule_repaint(search_answered(msg, state))}
 
   # The save under way (ADR-0035's 2026-11-15 amendment): a file done, all of them done, past
   # the time a save starts showing, or its process died. One from a save since cancelled falls
   # to the catch-all.
-  def handle_info({:geex_saved_file, pid, path, result}, %{saving: %{pid: pid}} = state),
+  def handle_info({:geex_saved_file, pid, path, result}, %State{saving: %{pid: pid}} = state),
     do: {:noreply, saved_file(path, result, state)}
 
-  def handle_info({:geex_saved, pid}, %{saving: %{pid: pid, ref: ref} = saving} = state) do
+  def handle_info({:geex_saved, pid}, %State{saving: %{pid: pid, ref: ref} = saving} = state) do
     Process.demonitor(ref, [:flush])
     {:noreply, after_save(saving.quit, finish_save(:done, state))}
   end
 
-  def handle_info({:geex_save_slow, pid}, %{saving: %{pid: pid}} = state),
+  def handle_info({:geex_save_slow, pid}, %State{saving: %{pid: pid}} = state),
     do: {:noreply, schedule_repaint(put_in(state.saving.slow, true))}
 
-  def handle_info({:DOWN, ref, :process, _pid, reason}, %{saving: %{ref: ref} = saving} = state) do
+  def handle_info(
+        {:DOWN, ref, :process, _pid, reason},
+        %State{saving: %{ref: ref} = saving} = state
+      ) do
     Logger.warning("geex save: the save failed: #{inspect(reason)}")
     {:noreply, after_save(saving.quit, finish_save(:failed, state))}
   end
 
   # A replace's plan or its result (2026-11-13), from the process `start_replace/3` started.
-  def handle_info({:geex_replace, pid, answer}, %{replace: %{pid: pid, ref: ref}} = state) do
+  def handle_info({:geex_replace, pid, answer}, %State{replace: %{pid: pid, ref: ref}} = state) do
     Process.demonitor(ref, [:flush])
     {:noreply, schedule_repaint(replace_answer(answer, %{state | replace: nil}))}
   end
 
-  def handle_info({:DOWN, ref, :process, _pid, _reason}, %{replace: %{ref: ref}} = state),
+  def handle_info({:DOWN, ref, :process, _pid, _reason}, %State{replace: %{ref: ref}} = state),
     do: {:noreply, schedule_repaint(%{state | replace: nil, notice: "the replace failed"})}
 
   # The search died before answering: say so, and stop waiting on it.
-  def handle_info({:DOWN, ref, :process, _pid, reason}, %{search: %{task: %{ref: ref}}} = state) do
+  def handle_info(
+        {:DOWN, ref, :process, _pid, reason},
+        %State{search: %{task: %{ref: ref}}} = state
+      ) do
     Logger.warning("geex search: the search failed: #{inspect(reason)}")
     search = %{state.search | task: nil, goal: nil}
     notice = "the search failed (see #{Geex.log_file()})"
@@ -1060,7 +875,10 @@ defmodule Geex.Loop do
   end
 
   # The finder's search died before answering: say so, and stop waiting on it.
-  def handle_info({:DOWN, ref, :process, _pid, reason}, %{finder: %{matching: {_, ref}}} = state) do
+  def handle_info(
+        {:DOWN, ref, :process, _pid, reason},
+        %State{finder: %{matching: {_, ref}}} = state
+      ) do
     Logger.warning("geex finder: the search failed: #{inspect(reason)}")
     finder = %{state.finder | matching: nil, submit: false}
     notice = "the file search failed (see #{Geex.log_file()})"
@@ -1068,11 +886,11 @@ defmodule Geex.Loop do
   end
 
   # The shell command running answered (`Geex.Shell`, ADR-0042).
-  def handle_info({:geex_shell, pid, msg}, %{shell: %{pid: pid}} = state),
+  def handle_info({:geex_shell, pid, msg}, %State{shell: %{pid: pid}} = state),
     do: {:noreply, schedule_repaint(shell_said(msg, state))}
 
   # Its runner died without saying how the command ended.
-  def handle_info({:DOWN, ref, :process, _pid, reason}, %{shell: %{ref: ref}} = state) do
+  def handle_info({:DOWN, ref, :process, _pid, reason}, %State{shell: %{ref: ref}} = state) do
     Logger.warning("geex shell: the command's runner failed: #{inspect(reason)}")
     output = state.output && Output.finish(state.output, {:exit, -1}, now_ms())
     notice = "the command's runner failed (see #{Geex.log_file()})"
@@ -1085,7 +903,7 @@ defmodule Geex.Loop do
   # catch-all below.
   def handle_info(
         {:geex_links, pid, id, first, answers},
-        %{resolver: %{pid: pid}, output: %Output{id: id} = out} = state
+        %State{resolver: %{pid: pid}, output: %Output{id: id} = out} = state
       ) do
     output = Output.put_links(out, first, answers)
     {:noreply, schedule_repaint(feed_resolver(%{state | output: output}))}
@@ -1093,19 +911,19 @@ defmodule Geex.Loop do
 
   # The resolver died: the pane's lines stay as they are, without links; the next pane starts a
   # new one.
-  def handle_info({:DOWN, ref, :process, _pid, reason}, %{resolver: %{ref: ref}} = state) do
+  def handle_info({:DOWN, ref, :process, _pid, reason}, %State{resolver: %{ref: ref}} = state) do
     Logger.warning("geex shell: the output's link resolver failed: #{inspect(reason)}")
     {:noreply, %{state | resolver: nil}}
   end
 
   # While a `!` runs, its title counts the seconds.
-  def handle_info(:geex_shell_tick, %{shell: %{kind: :show}} = state) do
+  def handle_info(:geex_shell_tick, %State{shell: %{kind: :show}} = state) do
     Process.send_after(self(), :geex_shell_tick, 1_000)
     {:noreply, schedule_repaint(state)}
   end
 
   # A file operation's step answered (`start_file_op/2`).
-  def handle_info({:geex_file_op, pid, answer}, %{file_ops: ops} = state)
+  def handle_info({:geex_file_op, pid, answer}, %State{file_ops: ops} = state)
       when is_map_key(ops, pid) do
     Process.demonitor(Map.fetch!(ops, pid), [:flush])
     state = %{state | file_ops: Map.delete(ops, pid)}
@@ -1115,7 +933,7 @@ defmodule Geex.Loop do
   end
 
   # A file operation's step died before answering: say so.
-  def handle_info({:DOWN, _ref, :process, pid, reason}, %{file_ops: ops} = state)
+  def handle_info({:DOWN, _ref, :process, pid, reason}, %State{file_ops: ops} = state)
       when is_map_key(ops, pid) do
     Logger.warning("geex files: a file operation failed: #{inspect(reason)}")
     state = %{state | file_ops: Map.delete(ops, pid)}
@@ -1125,7 +943,7 @@ defmodule Geex.Loop do
 
   # A symlinked folder's listing died without answering (BUG-24): it stays a folder not listed,
   # and says so; opening it again tries again.
-  def handle_info({:DOWN, ref, :process, _pid, reason}, %{tree: %{links: links}} = state)
+  def handle_info({:DOWN, ref, :process, _pid, reason}, %State{tree: %{links: links}} = state)
       when map_size(links) > 0 and reason != :normal do
     case Enum.find(links, fn {_path, {_pid, r}} -> r == ref end) do
       {path, _} ->
@@ -1137,23 +955,25 @@ defmodule Geex.Loop do
     end
   end
 
-  def handle_info({:DOWN, ref, :process, _pid, reason}, state), do: down(ref, reason, state)
+  def handle_info({:DOWN, ref, :process, _pid, reason}, %State{} = state),
+    do: down(ref, reason, state)
 
   # Coalesced repaint — one per burst.
-  def handle_info(:repaint, state), do: {:noreply, repaint(%{state | repaint?: false})}
+  def handle_info(:repaint, %State{} = state), do: {:noreply, repaint(%{state | repaint?: false})}
 
   # A markdown preview's render (ADR-0043 §2, §3).
-  def handle_info({:geex_preview, buf, msg}, state) when is_map_key(state.previews, buf),
-    do: {:noreply, preview_rendered(state, buf, msg)}
+  def handle_info({:geex_preview, buf, msg}, %State{} = state)
+      when is_map_key(state.previews, buf),
+      do: {:noreply, preview_rendered(state, buf, msg)}
 
-  def handle_info(_msg, state), do: {:noreply, state}
+  def handle_info(_msg, %State{} = state), do: {:noreply, state}
 
   ## Internals
 
   # An install the settings view started died without answering, or a markdown preview's
   # process ended under its tabs (they keep their rows, and say it stopped, ADR-0043 §3); any
   # other `:DOWN` is nothing.
-  defp down(ref, reason, state) do
+  defp down(ref, reason, %State{} = state) do
     case Enum.find(state.installing, fn {_name, i} -> i.ref == ref end) do
       {name, _} ->
         state = %{state | installing: Map.delete(state.installing, name)}
@@ -1174,7 +994,7 @@ defmodule Geex.Loop do
   end
 
   # A key the editor takes.
-  defp io_event(event, state) do
+  defp io_event(event, %State{} = state) do
     # Any key dismisses a notice (it has been seen), and any key but save's disarms a refused save.
     # A key ends a drag (ADR-0039): what it does may take the drag's pane or text away.
     state = if state.notice, do: schedule_repaint(%{state | notice: nil}), else: state
@@ -1209,7 +1029,7 @@ defmodule Geex.Loop do
 
   # Where a key goes: the settings view while it's open,
   # then the keys that work from anywhere, then the minibuffer, then whatever has focus.
-  defp dispatch_key(event, state) do
+  defp dispatch_key(event, %State{} = state) do
     # Outside the editor's text a move is its motion (ADR-0052 §8): Caps Lock still moves there.
     nav = Bindings.as_motion(event)
 
@@ -1255,7 +1075,7 @@ defmodule Geex.Loop do
   # Session).
   # A preview's keys go to a handler of their own: it is read-only (ADR-0043 §1).
   # A command named for one of the editor's own keys (`line-break` …, ADR-0047 §2) is that key.
-  defp apply_editor_key(event, state) do
+  defp apply_editor_key(event, %State{} = state) do
     event =
       with {:cmd, command} <- event,
            key when key != nil <- Bindings.own_key(command),
@@ -1267,7 +1087,7 @@ defmodule Geex.Loop do
       else: source_key(event, state)
   end
 
-  defp source_key(event, state) do
+  defp source_key(event, %State{} = state) do
     # The scroll the mouse set holds until a key acts on the text (ADR-0039): even one that
     # doesn't move the cursor (Delete, Alt+S) should show where it acts.
     state = %{state | panes: Panes.update_current(state.panes, &%{&1 | hold: nil})}
@@ -1284,21 +1104,21 @@ defmodule Geex.Loop do
   # The closers the loop tracks hold while the text is as the loop's own last edit left it: the
   # buffer's version when this key arrives says (the review of item 19: checked here, not on the
   # change notifications, which a burst of keys arrives ahead of).
-  defp fresh_closers(%{closers: %{seq: seq}} = state, %{seq: seq}), do: state
-  defp fresh_closers(%{closers: nil} = state, _snap), do: state
-  defp fresh_closers(state, _snap), do: %{state | closers: nil}
+  defp fresh_closers(%State{closers: %{seq: seq}} = state, %{seq: seq}), do: state
+  defp fresh_closers(%State{closers: nil} = state, _snap), do: state
+  defp fresh_closers(%State{} = state, _snap), do: %{state | closers: nil}
 
   # Note an edit the loop made, by the version it made.
-  defp own_edit(state, %{seq: seq}) do
+  defp own_edit(%State{} = state, %{seq: seq}) do
     edit = {current_buffer(state), seq}
     %{state | own_edits: Enum.take([edit | state.own_edits], 16)}
   end
 
-  defp own_edit(state, _snap), do: state
+  defp own_edit(%State{} = state, _snap), do: state
 
   # The newest version the loop's own edits made to `buffer` (-1 for none): a notification up to
   # it is already reflected in what the loop did, the loop's own or one queued behind a key.
-  defp newest_own_edit(state, buffer) do
+  defp newest_own_edit(%State{} = state, buffer) do
     state.own_edits
     |> Enum.filter(&match?({^buffer, _}, &1))
     |> Enum.map(&elem(&1, 1))
@@ -1306,9 +1126,9 @@ defmodule Geex.Loop do
   end
 
   # Post exactly one :repaint for a burst of dirtying events.
-  defp schedule_repaint(%{repaint?: true} = state), do: state
+  defp schedule_repaint(%State{repaint?: true} = state), do: state
 
-  defp schedule_repaint(state) do
+  defp schedule_repaint(%State{} = state) do
     send(self(), :repaint)
     %{state | repaint?: true}
   end
@@ -1317,7 +1137,7 @@ defmodule Geex.Loop do
   ## keymap, the verbs and the MCP surface act on what you are looking at. The loop owns the
   ## other tabs' cursors and every tab's scroll (`Geex.Loop.Panes`).
 
-  defp current_buffer(state) do
+  defp current_buffer(%State{} = state) do
     case Panes.current(state.panes) do
       %{buffer: pid} -> pid
       nil -> nil
@@ -1328,9 +1148,9 @@ defmodule Geex.Loop do
   # the current pane, in its tab there or a new one. The loop's own switches arrive here too,
   # already shown. An event that Session has since moved past is ignored, so two quick switches
   # can't bring back the first.
-  defp adopt_active(state, nil), do: state
+  defp adopt_active(%State{} = state, nil), do: state
 
-  defp adopt_active(state, pid) do
+  defp adopt_active(%State{} = state, pid) do
     cond do
       current_buffer(state) == pid ->
         state
@@ -1347,7 +1167,7 @@ defmodule Geex.Loop do
   # where it has the file's preview), at Session's cursor for a new tab, at the tab's own for one
   # the pane had. The loop's own opens come here directly, not through `adopt_active/2`, whose
   # early return fires exactly when the file's preview is current (ADR-0043 §1).
-  defp show_source(state, pid) do
+  defp show_source(%State{} = state, pid) do
     cursor =
       case safe_session_view() do
         {:ok, %{cursor: cursor}} -> cursor
@@ -1362,7 +1182,7 @@ defmodule Geex.Loop do
   end
 
   # An open the loop made: show the file's source tab unless it is the current tab already.
-  defp show_opened(state, pid) do
+  defp show_opened(%State{} = state, pid) do
     case Panes.current(state.panes) do
       %{buffer: ^pid, view: :source} -> state
       _ -> if safe_active_buffer() == {:ok, pid}, do: show_source(state, pid), else: state
@@ -1373,9 +1193,9 @@ defmodule Geex.Loop do
   # is in the catalog but not installed, or the one here is built for a tree-sitter ABI this
   # geex doesn't load (ADR-0040 §4, §5). `Alt+Y` then opens on that language.
   # Not while the settings view covers the screen: the hint would be used up unseen.
-  defp grammar_notice(%{settings: %Settings{}} = state, _pid), do: state
+  defp grammar_notice(%State{settings: %Settings{}} = state, _pid), do: state
 
-  defp grammar_notice(state, pid) do
+  defp grammar_notice(%State{} = state, pid) do
     with %{path: path} when is_binary(path) <- Enum.find(safe_buffers(), &(&1.pid == pid)),
          {status, display} when status in [:available, :needs_update] <-
            Highlight.grammar_status(path),
@@ -1395,7 +1215,7 @@ defmodule Geex.Loop do
   # Open `path` as the current pane's tab, the loop's way: leave this tab, open, and show the
   # buffer now rather than when Session's event comes back, so a key queued behind this one acts
   # on the tab you see.
-  defp open_tab(path, state) do
+  defp open_tab(path, %State{} = state) do
     state = leave(state)
 
     case safe_open_file(path) do
@@ -1408,7 +1228,7 @@ defmodule Geex.Loop do
   # showing it, else one with it in another tab), focusing that pane; else as `open_tab/2` does,
   # in the current pane. For a line of output that names a file: stepping through results
   # shouldn't open a file again beside the pane already showing it.
-  defp open_where_held(path, state) do
+  defp open_where_held(path, %State{} = state) do
     state = leave(state)
 
     case safe_open_file(path) do
@@ -1433,7 +1253,7 @@ defmodule Geex.Loop do
 
   # Before the loop makes another tab current: copy Session's cursor (the current tab's while it
   # is current) into the tab.
-  defp leave(state) do
+  defp leave(%State{} = state) do
     with %{buffer: pid, view: :source} <- Panes.current(state.panes),
          {:ok, ^pid} <- safe_active_buffer(),
          {:ok, %{cursor: cursor}} <- safe_session_view() do
@@ -1446,9 +1266,9 @@ defmodule Geex.Loop do
   # Keep the last session: on the tick, when it changed since it was last kept and no write is
   # on its way, by the writer, off the key loop; on a quit (`:now`), always, waiting for the
   # write (after any still on its way) before the VM stops.
-  defp keep_session(%{session: nil} = state, _how), do: state
+  defp keep_session(%State{session: nil} = state, _how), do: state
 
-  defp keep_session(state, how) do
+  defp keep_session(%State{} = state, how) do
     case safe_start().root do
       nil ->
         state
@@ -1479,11 +1299,11 @@ defmodule Geex.Loop do
   defp session_key(:sizes, map), do: Map.take(map, ["tree_w", "edits_h"])
   defp session_key(_mode, map), do: map
 
-  defp session_writer(%{session_writer: pid} = state) when is_pid(pid) do
+  defp session_writer(%State{session_writer: pid} = state) when is_pid(pid) do
     if Process.alive?(pid), do: state, else: session_writer(%{state | session_writer: nil})
   end
 
-  defp session_writer(state), do: %{state | session_writer: LastSession.writer(self())}
+  defp session_writer(%State{} = state), do: %{state | session_writer: LastSession.writer(self())}
 
   defp path_of(pid), do: safe_status(pid)[:path]
 
@@ -1507,18 +1327,19 @@ defmodule Geex.Loop do
   # edits are named first, and the next quit leaves; the ledger keeps them either way (ADR-0033).
   # The second quit, like the first, closes the command line and the settings view, which would draw
   # over the warning.
-  defp quit(%{saving: %{quit: q, cut_after: after_ms}} = state) when q in [:now, :shutdown] do
+  defp quit(%State{saving: %{quit: q, cut_after: after_ms}} = state)
+       when q in [:now, :shutdown] do
     if now_ms() >= after_ms, do: cut_short(state), else: schedule_repaint(state)
   end
 
-  defp quit(%{saving: %{quit: :waiting}} = state), do: leave_now(to_status_line(state))
+  defp quit(%State{saving: %{quit: :waiting}} = state), do: leave_now(to_status_line(state))
 
-  defp quit(%{saving: %{} = saving} = state),
+  defp quit(%State{saving: %{} = saving} = state),
     do: schedule_repaint(%{to_status_line(state) | saving: %{saving | quit: :waiting}})
 
-  defp quit(%{quit_armed: true} = state), do: exit_editor(state)
+  defp quit(%State{quit_armed: true} = state), do: exit_editor(state)
 
-  defp quit(state) do
+  defp quit(%State{} = state) do
     case for(%{dirty: true} = buf <- safe_buffers(), do: buf) do
       [] ->
         exit_editor(state)
@@ -1531,7 +1352,7 @@ defmodule Geex.Loop do
 
   # A quit's warning, or its wait on a save, is said on the status line: the command line and the
   # settings view, which draw over it, close first (mod-verify's review).
-  defp to_status_line(state) do
+  defp to_status_line(%State{} = state) do
     state = if Minibuffer.active?(state.minibuffer), do: close_minibuffer(state), else: state
     if state.settings, do: settings_action(:close, state), else: state
   end
@@ -1560,7 +1381,7 @@ defmodule Geex.Loop do
   # Leave now, as a second quit during a save asks: a save whose write hasn't begun is cancelled;
   # one writing is let finish for up to `@cut_after_ms` (the loop doesn't wait on a write that
   # hangs; a disk that hangs still holds the VM's stop, BUG-21), then cut short.
-  defp leave_now(state) do
+  defp leave_now(%State{} = state) do
     case cancel_save(state) do
       {:cancelled, state} ->
         exit_editor(state)
@@ -1575,7 +1396,7 @@ defmodule Geex.Loop do
 
   # Leave before the save is done: it begins no write from here (`cancel_save/1`), so none starts
   # while the VM stops, and one under way is cut short.
-  defp cut_short(state) do
+  defp cut_short(%State{} = state) do
     {_, state} = cancel_save(state)
     exit_editor(state)
   end
@@ -1592,21 +1413,21 @@ defmodule Geex.Loop do
   # a second quit, which cut the save short, it changes nothing. Its warning is said on the
   # status line too, the command line and the settings view closed (SIGTERM with the terminal
   # still there; mod-verify's review).
-  defp shutdown(%{saving: %{quit: :now}} = state), do: state
+  defp shutdown(%State{saving: %{quit: :now}} = state), do: state
 
-  defp shutdown(%{saving: %{}} = state) do
+  defp shutdown(%State{saving: %{}} = state) do
     %{saving: saving} = state = to_status_line(state)
     leave_by = saving.leave_by || deadline(@shutdown_wait_ms)
     saving = %{saving | quit: :shutdown, cut_after: now_ms() + @cut_after_ms, leave_by: leave_by}
     schedule_repaint(%{state | saving: saving})
   end
 
-  defp shutdown(state), do: exit_editor(state)
+  defp shutdown(%State{} = state), do: exit_editor(state)
 
   # Leave the editor: the last session kept first, then the VM stops (`Geex.stop/0`). The stop's
   # watchdog is armed first, so its 10 s run from the quit: a disk that hangs holds the keep too
   # (BUG-21, mod-verify's review).
-  defp exit_editor(state) do
+  defp exit_editor(%State{} = state) do
     :ok = Geex.StopWatchdog.arm()
     state = keep_session(state, :now)
     Geex.stop()
@@ -1615,7 +1436,7 @@ defmodule Geex.Loop do
 
   # Make the current tab Session's active buffer, at the cursor it had in this pane. A selection
   # and the goal column belong to the tab you left.
-  defp enter(state) do
+  defp enter(%State{} = state) do
     case Panes.current(state.panes) do
       # A preview makes its buffer active and leaves Session's cursor as it is: the file's,
       # never a preview's (ADR-0043 §1).
@@ -1635,7 +1456,7 @@ defmodule Geex.Loop do
 
   # The only pane lost its only buffer some other way than Alt+W (an agent closed it, it
   # crashed): show another open buffer, or a new scratch one, as `close_active/0` would.
-  defp fallback(state, dead) do
+  defp fallback(%State{} = state, dead) do
     next =
       case Enum.find(safe_buffers(), &(&1.pid != dead)) do
         %{pid: pid} ->
@@ -1684,13 +1505,13 @@ defmodule Geex.Loop do
   @min_pane_h min_h
 
   # Alt+- / Alt+=: split the current pane, unless the halves would be smaller than a pane can be.
-  defp split(state, dir) do
+  defp split(%State{} = state, dir) do
     if room_to_split?(state, dir),
       do: switch(state, &Panes.split(&1, dir)),
       else: %{state | notice: "no room to split this pane"}
   end
 
-  defp room_to_split?(state, dir) do
+  defp room_to_split?(%State{} = state, dir) do
     rect =
       layout(state).editor
       |> Layout.split(state.panes.split)
@@ -1708,7 +1529,7 @@ defmodule Geex.Loop do
   ## and focuses the pane it came from. No key reaches it yet.
 
   @doc false
-  def toggle_preview(state) do
+  def toggle_preview(%State{} = state) do
     case Panes.current(state.panes) do
       nil ->
         %{state | notice: "no file to preview"}
@@ -1729,7 +1550,7 @@ defmodule Geex.Loop do
 
   # With one pane, beside it (or in it, after the source, where a split has no room); with more,
   # in the next pane after the source's, after the tab that pane shows.
-  defp open_preview(state, buf) do
+  defp open_preview(%State{} = state, buf) do
     path = safe_status(buf)[:path]
     # Asked once: an install finishing between two asks mustn't change the answer mid-way.
     available = Geex.Markdown.available()
@@ -1763,12 +1584,12 @@ defmodule Geex.Loop do
     end
   end
 
-  defp unavailable(state, why) do
+  defp unavailable(%State{} = state, why) do
     name = Geex.Markdown.to_install(why)
     %{state | notice: Geex.Markdown.describe(why), hinted: [name | state.hinted -- [name]]}
   end
 
-  defp close_previews(state, tabs) do
+  defp close_previews(%State{} = state, tabs) do
     # The highest index first in each pane, so the others keep theirs.
     panes =
       tabs
@@ -1810,9 +1631,10 @@ defmodule Geex.Loop do
   ]
 
   # A paste is an edit: refused, saying why, as other edit keys are (the review of item 19).
-  defp preview_key({:paste, _}, state), do: schedule_repaint(%{state | notice: @read_only})
+  defp preview_key({:paste, _}, %State{} = state),
+    do: schedule_repaint(%{state | notice: @read_only})
 
-  defp preview_key(event, state) do
+  defp preview_key(event, %State{} = state) do
     case preview_scroll(event) do
       nil ->
         # A stand-in cursor with a grapheme on each side, so a key that would edit (Backspace,
@@ -1829,7 +1651,7 @@ defmodule Geex.Loop do
     end
   end
 
-  defp preview_action(event, state) do
+  defp preview_action(event, %State{} = state) do
     case safe_session_view() do
       {:ok, %{text: text, cursor: cursor}} -> apply_key(event, cursor, text, state)
       _ -> apply_key(event, {0, 0}, "", state)
@@ -1848,7 +1670,7 @@ defmodule Geex.Loop do
 
   # Scroll pane `id`'s preview tab: by rows, a page (its text rows less one), or to the top or
   # bottom; never above the first row nor past the last row at the bottom of the pane.
-  defp scroll_preview(state, id, step) do
+  defp scroll_preview(%State{} = state, id, step) do
     with %{view: :preview, scroll: scroll} = tab <- Panes.shown(state.panes, id),
          {^id, rect} <- pane_rect(state, id) do
       h = preview_text_rows(rect)
@@ -1877,11 +1699,12 @@ defmodule Geex.Loop do
   defp preview_text_width(rect), do: max(rect.w - 2, 1)
 
   # Switch tabs or panes the loop's way: leave, change, enter.
-  defp switch(state, fun), do: state |> leave() |> then(&put_panes(&1, fun.(&1.panes))) |> enter()
+  defp switch(%State{} = state, fun),
+    do: state |> leave() |> then(&put_panes(&1, fun.(&1.panes))) |> enter()
 
   # Set the panes, then watch every buffer in a tab: monitor it, subscribe to its changes and its
   # highlight reactor. Buffers no tab holds any more are let go.
-  defp put_panes(state, panes) do
+  defp put_panes(%State{} = state, panes) do
     want = Panes.buffers(panes)
 
     state =
@@ -1901,7 +1724,7 @@ defmodule Geex.Loop do
   ## (`Geex.Markdown.Preview`, monitored); one with none is let go. The loop owns every preview
   ## tab's row scroll, and tells each process its tabs' text widths.
 
-  defp sync_previews(state) do
+  defp sync_previews(%State{} = state) do
     want =
       for id <- Panes.ids(state.panes),
           t <- state.panes.panes[id].tabs,
@@ -1922,7 +1745,7 @@ defmodule Geex.Loop do
     preview_widths(state)
   end
 
-  defp attach_preview(state, buf) do
+  defp attach_preview(%State{} = state, buf) do
     entry = %{pid: nil, ref: nil, rows: %{}, last: nil, status: :ok, languages: [], widths: []}
 
     case Preview.attach(buf, self()) do
@@ -1931,7 +1754,7 @@ defmodule Geex.Loop do
     end
   end
 
-  defp drop_preview(state, buf) do
+  defp drop_preview(%State{} = state, buf) do
     {p, previews} = Map.pop(state.previews, buf)
     if p.ref, do: Process.demonitor(p.ref, [:flush])
     if p.pid, do: Preview.unsubscribe(p.pid, self())
@@ -1942,9 +1765,9 @@ defmodule Geex.Loop do
   # less the scroll bar's column), when they change: a tab opening, a resize, a split's drag. A tab
   # whose new width the loop already has rows of, for the text it shows, moves to them now, since
   # no render will come.
-  defp preview_widths(%{previews: previews} = state) when previews == %{}, do: state
+  defp preview_widths(%State{previews: previews} = state) when previews == %{}, do: state
 
-  defp preview_widths(state) do
+  defp preview_widths(%State{} = state) do
     widths = pane_text_widths(state)
 
     Enum.reduce(state.previews, state, fn {buf, p}, acc ->
@@ -1986,7 +1809,7 @@ defmodule Geex.Loop do
 
   defp convert_width(tab, _to, _p), do: tab
 
-  defp pane_text_widths(state) do
+  defp pane_text_widths(%State{} = state) do
     state
     |> layout()
     |> Map.fetch!(:editor)
@@ -1998,7 +1821,7 @@ defmodule Geex.Loop do
   # and keeps its place (`Geex.Markdown.Place`): the top row's source line in the rows its scroll
   # indexed, carried through the line map when the render maps from that text, or the line of
   # the user's save. Rows of widths no tab shows any more are let go.
-  defp preview_rendered(state, buf, msg) do
+  defp preview_rendered(%State{} = state, buf, msg) do
     p = state.previews[buf]
     widths = pane_text_widths(state)
     tagged = Map.new(msg.rows, fn {w, rows} -> {w, Map.put(rows, :hash, msg[:hash])} end)
@@ -2069,7 +1892,7 @@ defmodule Geex.Loop do
 
   # The rows a preview tab draws and scrolls by: those its scroll indexes, else the last rows of
   # any width (clipped or padded) until rows are applied to it (ADR-0035: one answer counts).
-  defp preview_rows(state, %{buffer: buf, rows_w: w}) do
+  defp preview_rows(%State{} = state, %{buffer: buf, rows_w: w}) do
     case state.previews[buf] do
       %{rows: %{^w => rows}} -> rows
       %{last: %{} = rows} -> rows
@@ -2077,15 +1900,15 @@ defmodule Geex.Loop do
     end
   end
 
-  defp preview_current?(state), do: Panes.preview?(Panes.current(state.panes))
+  defp preview_current?(%State{} = state), do: Panes.preview?(Panes.current(state.panes))
 
   # Whether Page Up/Down would reach a preview: it is current and has the keys.
-  defp pages_preview?(state) do
+  defp pages_preview?(%State{} = state) do
     state.settings == nil and not Minibuffer.active?(state.minibuffer) and
       preview_current?(state) and focused(state, layout(state)) == :editor
   end
 
-  defp watch(state, pid) do
+  defp watch(%State{} = state, pid) do
     ref = Process.monitor(pid)
     _ = safe_subscribe_buffer(pid)
 
@@ -2104,7 +1927,7 @@ defmodule Geex.Loop do
 
   # Drop our subscriptions too, not just our monitor: otherwise the buffer and its reactor keep
   # us in their subscriber sets (and keep sending us changes) until they end.
-  defp unwatch(state, pid) do
+  defp unwatch(%State{} = state, pid) do
     {%{ref: ref, reactor: reactor}, watched} = Map.pop(state.watched, pid)
     Process.demonitor(ref, [:flush])
     Buffer.unsubscribe(pid, self())
@@ -2112,7 +1935,7 @@ defmodule Geex.Loop do
     %{state | watched: watched}
   end
 
-  defp reactor_of(state, pid) do
+  defp reactor_of(%State{} = state, pid) do
     case state.watched do
       %{^pid => %{reactor: reactor}} -> reactor
       _ -> nil
@@ -2132,7 +1955,7 @@ defmodule Geex.Loop do
   @wheel_cols 6
   @drag_tick_ms 50
 
-  defp apply_mouse(%{action: :wheel, button: button, mods: mods} = m, state) do
+  defp apply_mouse(%{action: :wheel, button: button, mods: mods} = m, %State{} = state) do
     step =
       case {button, :shift in mods} do
         {:up, false} -> {0, -@wheel_lines}
@@ -2164,7 +1987,7 @@ defmodule Geex.Loop do
     end
   end
 
-  defp apply_mouse(%{action: :press, button: :left} = m, state) do
+  defp apply_mouse(%{action: :press, button: :left} = m, %State{} = state) do
     # A press, like a key, dismisses a notice and disarms a refused save.
     state =
       schedule_repaint(%{stop_drag(state) | notice: nil, save_armed: false, quit_armed: false})
@@ -2176,18 +1999,18 @@ defmodule Geex.Loop do
   end
 
   # A handle that moved isn't double-clicked by the next press where it was.
-  defp apply_mouse(%{action: :drag, button: :left} = m, %{resizing: %{}} = state),
+  defp apply_mouse(%{action: :drag, button: :left} = m, %State{resizing: %{}} = state),
     do: schedule_repaint(resize_to(%{state | click: nil}, m.x, m.y))
 
-  defp apply_mouse(%{action: :drag, button: :left} = m, %{scrolling: %{}} = state),
+  defp apply_mouse(%{action: :drag, button: :left} = m, %State{scrolling: %{}} = state),
     do: schedule_repaint(scroll_bar_to(state, {m.x, m.y}))
 
-  defp apply_mouse(%{action: :drag, button: :left} = m, %{drag: %{}} = state),
+  defp apply_mouse(%{action: :drag, button: :left} = m, %State{drag: %{}} = state),
     do: drag_to(put_in(state.drag.at, {m.x, m.y}), :move)
 
-  defp apply_mouse(_m, state), do: state
+  defp apply_mouse(_m, %State{} = state), do: state
 
-  defp region_press(state, m) do
+  defp region_press(%State{} = state, m) do
     case region(state, m.x, m.y) do
       {:file, id, %{y: y} = rect} when m.y == y -> tab_bar_press(state, id, rect, m.x - rect.x)
       {:file, id, rect} -> bar_or_text_press(state, id, rect, m)
@@ -2200,7 +2023,7 @@ defmodule Geex.Loop do
   end
 
   # Focus the pane, then place the cursor where the press landed. The tab bar's row only focuses.
-  defp press(state, id, rect, m) do
+  defp press(%State{} = state, id, rect, m) do
     now = System.monotonic_time(:millisecond)
     double? = m.mods == [] and Mouse.double?(state.click, now, {m.x, m.y}, :text)
     # Alt as well as Shift: Windows Terminal keeps Shift+click for its own selection.
@@ -2239,7 +2062,7 @@ defmodule Geex.Loop do
   # Select from `anchor` to `active` (nothing, when they meet) with the cursor at `active`, and
   # keep the pane's scroll where it is while the cursor stays there (`Panes` `hold`): a cursor
   # placed by the mouse is on screen already, so it shouldn't scroll the text from under it.
-  defp select_to(state, {id, rect}, anchor, active, text) do
+  defp select_to(%State{} = state, {id, rect}, anchor, active, text) do
     set_cursor(active)
     sel = if anchor != active, do: Selection.new(anchor) |> Selection.extend(active)
     panes = Panes.update_shown(state.panes, id, &%{&1 | hold: {active, {rect.w, rect.h}}})
@@ -2254,18 +2077,21 @@ defmodule Geex.Loop do
 
   # The drag remembers its buffer too: if the pane shows another tab when the pointer moves, the
   # anchor means nothing there, and the drag ends.
-  defp start_drag(state, id, anchor) do
+  defp start_drag(%State{} = state, id, anchor) do
     buffer = Panes.shown(state.panes, id).buffer
     %{state | drag: %{pane: id, buffer: buffer, anchor: anchor, at: nil, timer: nil}}
   end
 
-  defp stop_drag(state), do: %{state | drag: nil, resizing: nil, scrolling: nil}
+  defp stop_drag(%State{} = state), do: %{state | drag: nil, resizing: nil, scrolling: nil}
 
   # The pointer moved with the button held (`:move`), or a drag past the edge is due its next
   # step (`:scroll`): select from the drag's anchor to the pointer. Past the edge of the text,
   # scroll that way every @drag_tick_ms until the pointer comes back, the text ends, or the
   # button is let go. The drag ends if its pane isn't current any more or shows another buffer.
-  defp drag_to(%{drag: %{pane: id, buffer: buffer, anchor: anchor, at: at} = drag} = state, why) do
+  defp drag_to(
+         %State{drag: %{pane: id, buffer: buffer, anchor: anchor, at: at} = drag} = state,
+         why
+       ) do
     with true <- id == state.panes.pane and not Minibuffer.active?(state.minibuffer),
          {^id, rect} <- pane_rect(state, id),
          {%{buffer: ^buffer} = tab, text} <- pane_text(state, id) do
@@ -2297,14 +2123,14 @@ defmodule Geex.Loop do
   end
 
   # The wheel over pane `id`: scroll it, keeping its cursor where it is.
-  defp wheel(state, id, rect, step) do
+  defp wheel(%State{} = state, id, rect, step) do
     case Panes.shown(state.panes, id) do
       %{view: :preview} -> scroll_preview(state, id, elem(step, 1))
       _ -> wheel_text(state, id, rect, step)
     end
   end
 
-  defp wheel_text(state, id, rect, step) do
+  defp wheel_text(%State{} = state, id, rect, step) do
     case pane_text(state, id) do
       {tab, text} ->
         hold_scroll(state, id, rect, scrolled(tab, text, rect, step, state.tab_size), text)
@@ -2316,7 +2142,7 @@ defmodule Geex.Loop do
 
   # Show `tab` (scrolled by the mouse) in pane `id`, keeping its cursor where it is, out of view
   # or not (`Panes` `hold`), until a key moves it.
-  defp hold_scroll(state, id, rect, tab, text) do
+  defp hold_scroll(%State{} = state, id, rect, tab, text) do
     cursor =
       case {id == state.panes.pane, safe_active_buffer(), safe_session_view()} do
         {true, {:ok, pid}, {:ok, %{cursor: cursor}}} when pid == tab.buffer -> cursor
@@ -2332,14 +2158,14 @@ defmodule Geex.Loop do
   ## pane live, the thumb staying under the pointer, until the release. Where the bars are is
   ## `Geex.Loop.ScrollBar` (pure), from the same text and scroll the frame drew.
 
-  defp bar_or_text_press(state, id, rect, m) do
+  defp bar_or_text_press(%State{} = state, id, rect, m) do
     case Panes.shown(state.panes, id) do
       %{view: :preview} = tab -> preview_press(state, id, rect, tab, m)
       _ -> source_press(state, id, rect, m)
     end
   end
 
-  defp source_press(state, id, rect, m) do
+  defp source_press(%State{} = state, id, rect, m) do
     with {tab, text} <- pane_text(state, id),
          {bar, cell} <-
            ScrollBar.hit(
@@ -2359,7 +2185,10 @@ defmodule Geex.Loop do
   # The pointer at `{x, y}` with a thumb held: scroll so the thumb's grabbed cell is under it
   # (along the bar; the pointer may wander off it sideways). The drag ends if the pane shows
   # another buffer now, or has lost that bar.
-  defp scroll_bar_to(%{scrolling: %{pane: id, buffer: buffer, axis: :preview}} = state, {_x, y}) do
+  defp scroll_bar_to(
+         %State{scrolling: %{pane: id, buffer: buffer, axis: :preview}} = state,
+         {_x, y}
+       ) do
     with {^id, rect} <- pane_rect(state, id),
          %{view: :preview, buffer: ^buffer} = tab <- Panes.shown(state.panes, id) do
       preview_bar_to(state, id, rect, tab, y)
@@ -2369,7 +2198,7 @@ defmodule Geex.Loop do
   end
 
   defp scroll_bar_to(
-         %{scrolling: %{pane: id, buffer: buffer, axis: axis, grab: grab}} = state,
+         %State{scrolling: %{pane: id, buffer: buffer, axis: axis, grab: grab}} = state,
          {x, y}
        ) do
     with {^id, rect} <- pane_rect(state, id),
@@ -2421,7 +2250,7 @@ defmodule Geex.Loop do
   @handle_rows TabBar.handle(:rows)
 
   # The handle under `{x, y}`, or `nil`: `:tree`, `:edits`, or `{:split, path}`.
-  defp handle_at(state, x, y) do
+  defp handle_at(%State{} = state, x, y) do
     l = layout(state)
     in_rows? = fn r -> y >= r.y and y < r.y + r.h end
     in_cols? = fn r -> x >= r.x and x < r.x + r.w end
@@ -2450,7 +2279,7 @@ defmodule Geex.Loop do
   end
 
   # Whether `{x, y}` is on a tab bar where it has no tab and no `×`: its handle, or a blank.
-  defp tab_bar_blank?(state, x, y) do
+  defp tab_bar_blank?(%State{} = state, x, y) do
     case region(state, x, y) do
       {:file, id, %{y: ^y} = rect} ->
         TabBar.hit(tab_bar(state, state.panes.panes[id], rect), x - rect.x) in [nil, :handle]
@@ -2462,7 +2291,7 @@ defmodule Geex.Loop do
 
   # A press on a handle: a double-click puts it back; else the drag begins. The edits pane's
   # title still focuses it, and a stacked split's handle the pane it is on, as before.
-  defp start_resize(state, target, m) do
+  defp start_resize(%State{} = state, target, m) do
     now = System.monotonic_time(:millisecond)
     double? = Mouse.double?(state.click, now, {m.x, m.y}, :handle)
     state = %{state | click: {now, m.x, m.y, :handle}}
@@ -2488,21 +2317,21 @@ defmodule Geex.Loop do
   # The pointer moved with a handle held: put the edge under it. Stored as laid out (clamped), so
   # a later terminal resize starts from what you see.
   # A panel hidden while its edge was held (Alt+T, Alt+E) ends the drag, keeping its size.
-  defp resize_to(%{resizing: %{target: :tree}} = state, x, _y) do
+  defp resize_to(%State{resizing: %{target: :tree}} = state, x, _y) do
     case layout(%{state | tree_w: x + 1}).tree do
       nil -> stop_drag(state)
       tree -> %{state | tree_w: tree.w}
     end
   end
 
-  defp resize_to(%{resizing: %{target: :edits}} = state, _x, y) do
+  defp resize_to(%State{resizing: %{target: :edits}} = state, _x, y) do
     case layout(%{state | edits_h: state.h - 1 - y}).edits do
       nil -> stop_drag(state)
       edits -> %{state | edits_h: edits.h}
     end
   end
 
-  defp resize_to(%{resizing: %{target: {:split, path} = target, node: was}} = state, x, y) do
+  defp resize_to(%State{resizing: %{target: {:split, path} = target, node: was}} = state, x, y) do
     l = layout(state)
     same? = was == node_of(state, target)
 
@@ -2518,7 +2347,7 @@ defmodule Geex.Loop do
   end
 
   # A split's direction and panes: the same path names another split after a pane closes.
-  defp node_of(state, {:split, path}) do
+  defp node_of(%State{} = state, {:split, path}) do
     case split_at(state.panes.split, path) do
       {dir, _a, _b, _r} = node ->
         {dir, %Geex.Rect{x: 0, y: 0, w: 0, h: 0} |> Layout.split(node) |> ids()}
@@ -2540,7 +2369,7 @@ defmodule Geex.Loop do
   @resize_cols 4
   @resize_rows 2
 
-  defp resize_by_key(state, dir) do
+  defp resize_by_key(%State{} = state, dir) do
     axis = if dir in [:left, :right], do: :cols, else: :rows
     d = if dir in [:left, :up], do: -1, else: 1
 
@@ -2552,7 +2381,7 @@ defmodule Geex.Loop do
     end
   end
 
-  defp resize_pane(state, axis, d) do
+  defp resize_pane(%State{} = state, axis, d) do
     l = layout(state)
     path = pane_path(state.panes.split, state.panes.pane)
 
@@ -2576,14 +2405,14 @@ defmodule Geex.Loop do
     end
   end
 
-  defp resize_tree(state, dw) do
+  defp resize_tree(%State{} = state, dw) do
     case layout(state).tree do
       nil -> state
       tree -> %{state | tree_w: layout(%{state | tree_w: tree.w + dw}).tree.w}
     end
   end
 
-  defp resize_band(state, dh) do
+  defp resize_band(%State{} = state, dh) do
     case layout(state).edits do
       nil -> state
       band -> %{state | edits_h: layout(%{state | edits_h: band.h + dh}).edits.h}
@@ -2609,7 +2438,7 @@ defmodule Geex.Loop do
 
   # What is under screen cell `{x, y}`: a file pane (`{:file, id, rect}`), the tree or the edits
   # pane (`{:tree | :edits, rect}`), the status line, or nothing (a divider).
-  defp region(state, x, y) do
+  defp region(%State{} = state, x, y) do
     l = layout(state)
     inside? = fn r -> r != nil and x >= r.x and x < r.x + r.w and y >= r.y and y < r.y + r.h end
 
@@ -2638,7 +2467,7 @@ defmodule Geex.Loop do
 
   # A press on a pane's tab bar: a tab shows it, a tab's `×` closes it (as Alt+W does, refused
   # with unsaved edits), the pane's `×` closes the pane. Each focuses the pane first.
-  defp tab_bar_press(state, id, rect, x) do
+  defp tab_bar_press(%State{} = state, id, rect, x) do
     pane = state.panes.panes[id]
     state = %{state | click: {System.monotonic_time(:millisecond), rect.x + x, rect.y, :tab}}
 
@@ -2697,7 +2526,7 @@ defmodule Geex.Loop do
   # The pane's `×` (ADR-0039): close the pane and its tabs. Refused while one of its tabs holds the
   # only copy of a buffer with unsaved edits; the only pane never closes. A buffer no other pane
   # has closes with it, as Alt+W's does.
-  defp close_pane(state, id) do
+  defp close_pane(%State{} = state, id) do
     tabs = state.panes.panes[id].tabs
 
     # The buffers this pane has the only source tabs of; its previews just go.
@@ -2733,7 +2562,7 @@ defmodule Geex.Loop do
 
   # A press on the tree: its title focuses it; a row is highlighted, and a directory opens or
   # closes, a file opens (as Enter does). Its right edge is the divider.
-  defp tree_press(state, rect, m) do
+  defp tree_press(%State{} = state, rect, m) do
     i = state.tree.top + m.y - rect.y - 1
     now = System.monotonic_time(:millisecond)
     # A double-click on a folder would open it and close it again: the second press does nothing.
@@ -2759,11 +2588,11 @@ defmodule Geex.Loop do
   end
 
   # After a click on a directory, the tree stays where it is.
-  defp keep_tree(state, %{dir?: true}), do: put_in(state.tree.hold, state.tree.sel)
-  defp keep_tree(state, _file), do: state
+  defp keep_tree(%State{} = state, %{dir?: true}), do: put_in(state.tree.hold, state.tree.sel)
+  defp keep_tree(%State{} = state, _file), do: state
 
   # A press on the edits list: its title focuses it; an entry opens, as Enter does.
-  defp edits_press(state, rect, m) do
+  defp edits_press(%State{} = state, rect, m) do
     i = state.edits_view.top + m.y - rect.y - 1
     state = %{state | focus: :edits}
 
@@ -2777,7 +2606,7 @@ defmodule Geex.Loop do
   # A press in the output pane focuses it and highlights the line pressed (ADR-0042); a press on
   # a link opens it (ADR-0042's 2026-11-23 amendment). The rows have no drag, so the press is the
   # click.
-  defp output_press(state, rect, m) do
+  defp output_press(%State{} = state, rect, m) do
     out = state.output
     i = Output.first_row(out) + m.y - rect.y - 1
 
@@ -2797,9 +2626,9 @@ defmodule Geex.Loop do
   # A press on the status line's "behind disk (Alt+D)": fast-forward. Not while a quit waits on a
   # save: the warning leads the line then and the mark isn't drawn (`status_head/2`; mod-verify's
   # review: a press on the warning fast-forwarded).
-  defp status_press(%{saving: %{quit: quit}} = state, _x) when quit != nil, do: state
+  defp status_press(%State{saving: %{quit: quit}} = state, _x) when quit != nil, do: state
 
-  defp status_press(state, x) do
+  defp status_press(%State{} = state, x) do
     with {:ok, %{behind: behind} = snap} when behind not in [nil, false] <-
            safe_session_view(),
          from =
@@ -2813,7 +2642,7 @@ defmodule Geex.Loop do
 
   # The wheel over the tree or the edits list scrolls it, leaving its highlighted row (which may
   # go out of view until a key moves it).
-  defp scroll_tree(%{tree: tree} = state, rect, d) do
+  defp scroll_tree(%State{tree: tree} = state, rect, d) do
     view =
       scroll_list(
         tree,
@@ -2826,7 +2655,7 @@ defmodule Geex.Loop do
     %{state | tree: Map.merge(tree, view)}
   end
 
-  defp scroll_edits(state, rect, d) do
+  defp scroll_edits(%State{} = state, rect, d) do
     n = length(state.edits_view.entries)
     sel = min(state.edits_sel, max(n - 1, 0))
     %{state | edits_view: scroll_list(state.edits_view, sel, rect.h - 1, n, d)}
@@ -2840,14 +2669,17 @@ defmodule Geex.Loop do
   # The mouse while the minibuffer is open (ADR-0039): in a picker (the palette, the buffers, the
   # finder) the wheel moves the highlight and a click on a row picks it; a click off the list
   # closes the picker. The other modes take no mouse.
-  defp picker_mouse(%{action: :wheel, button: b}, %{minibuffer: %{mode: mode}} = state)
+  defp picker_mouse(%{action: :wheel, button: b}, %State{minibuffer: %{mode: mode}} = state)
        when mode in @pickers and b in [:up, :down] do
     count = length(candidates(state))
     sel = (state.minibuffer.sel + if(b == :up, do: -1, else: 1)) |> min(count - 1) |> max(0)
     schedule_repaint(%{state | minibuffer: Minibuffer.select(state.minibuffer, sel)})
   end
 
-  defp picker_mouse(%{action: :press, button: :left, y: y}, %{minibuffer: %{mode: mode}} = state)
+  defp picker_mouse(
+         %{action: :press, button: :left, y: y},
+         %State{minibuffer: %{mode: mode}} = state
+       )
        when mode in @pickers do
     {candidates, start, rows, top} = popup_window(state)
 
@@ -2858,9 +2690,9 @@ defmodule Geex.Loop do
     end
   end
 
-  defp picker_mouse(_m, state), do: state
+  defp picker_mouse(_m, %State{} = state), do: state
 
-  defp pane_rect(state, id) do
+  defp pane_rect(%State{} = state, id) do
     layout(state).editor
     |> Layout.split(state.panes.split)
     |> Enum.find(fn {pane, _rect} -> pane == id end)
@@ -2868,7 +2700,7 @@ defmodule Geex.Loop do
 
   # Pane `id`'s shown tab and its buffer's text, or `nil` when it has none.
   # A preview has no text to place a caret in, select or scroll by lines: nil (ADR-0043 §1).
-  defp pane_text(state, id) do
+  defp pane_text(%State{} = state, id) do
     with %{buffer: pid, view: :source} = tab <- Panes.shown(state.panes, id),
          {:ok, %{text: text}} <- safe_buffer_view(pid) do
       {tab, text}
@@ -2881,7 +2713,7 @@ defmodule Geex.Loop do
   # panes, the tree and the edits pane, then the status line (the current tab's) or the
   # minibuffer, and the palette's popup on top.
   # The settings view covers the whole screen while it is open (ADR-0040 §7).
-  defp repaint(%{settings: %Settings{} = view} = state) do
+  defp repaint(%State{settings: %Settings{} = view} = state) do
     screen =
       Settings.draw(
         view,
@@ -2895,7 +2727,7 @@ defmodule Geex.Loop do
     state
   end
 
-  defp repaint(state) do
+  defp repaint(%State{} = state) do
     # A resize or a split's drag changes a preview tab's width: its process lays out again. A
     # search's matches follow the text and the file in view (ADR-0053).
     state = state |> ensure_tree() |> preview_widths()
@@ -3004,7 +2836,7 @@ defmodule Geex.Loop do
   # whole frame), the text, and the horizontal scroll-bar row at the bottom. Grid mode's ruler
   # (ADR-0027) takes the top text row of the current pane. Returns the pane's screen, the tab
   # with where it scrolled to, and the hardware cursor's place on the frame (or `:hidden`).
-  defp draw_pane(rect, tab, snap, current?, focused?, state) do
+  defp draw_pane(rect, tab, snap, current?, focused?, %State{} = state) do
     %{text: text, cursor: {line, _} = cursor} = snap
     grid? = current? and grid_mode?(state)
     top = if grid?, do: 1, else: 0
@@ -3113,7 +2945,7 @@ defmodule Geex.Loop do
   # A preview pane on a screen of its own size: the tab bar's row (drawn after), the header, then
   # the rows from the tab's scroll, a vertical scroll bar when they overflow. Rows carry roles and
   # capture names; the theme colours them here (`Geex.Markdown.Style`).
-  defp draw_preview(rect, tab, %{theme: %Theme{palette: pal} = theme} = state) do
+  defp draw_preview(rect, tab, %State{theme: %Theme{palette: pal} = theme} = state) do
     w = preview_text_width(rect)
     h = preview_text_rows(rect)
     %{rows: rows} = preview_rows(state, tab)
@@ -3183,7 +3015,7 @@ defmodule Geex.Loop do
   ## under it; the vertical scroll bar takes a press and a drag. No caret, selection or drag of
   ## text.
 
-  defp preview_press(state, id, rect, tab, m) do
+  defp preview_press(%State{} = state, id, rect, tab, m) do
     h = preview_text_rows(rect)
     %{rows: rows} = preview_rows(state, tab)
 
@@ -3210,7 +3042,7 @@ defmodule Geex.Loop do
 
   # The pointer at row `y` with a preview's thumb held: the scroll that puts the grabbed cell of
   # the thumb under it.
-  defp preview_bar_to(state, id, rect, tab, y) do
+  defp preview_bar_to(%State{} = state, id, rect, tab, y) do
     h = preview_text_rows(rect)
     %{rows: rows} = preview_rows(state, tab)
     grab = (state.scrolling || %{})[:grab] || 0
@@ -3254,9 +3086,9 @@ defmodule Geex.Loop do
 
   # A relative link to a markdown file opens it in the pane the preview came from (or the current
   # file pane once that one is gone). Other links aren't followed yet (ADR-0043's Deferred).
-  defp follow_link(state, _tab, nil), do: state
+  defp follow_link(%State{} = state, _tab, nil), do: state
 
-  defp follow_link(state, tab, href) do
+  defp follow_link(%State{} = state, tab, href) do
     path = href |> String.split("#") |> hd() |> URI.decode()
     from = safe_status(tab.buffer)[:path]
 
@@ -3286,7 +3118,7 @@ defmodule Geex.Loop do
 
   # The preview's header: the file, and when the preview isn't the buffer, why: `[+]` while the
   # buffer has unsaved edits, "behind" while the disk is ahead, or what the read or process says.
-  defp preview_header(state, buf) do
+  defp preview_header(%State{} = state, buf) do
     st = safe_status(buf) || %{}
     status = get_in(state.previews, [buf, :status]) || :ok
 
@@ -3309,7 +3141,7 @@ defmodule Geex.Loop do
       })
 
   # A pane with no tabs: its tab bar, and a hint.
-  defp draw_empty_pane(screen, rect, focused?, %{theme: %Theme{palette: pal}} = state) do
+  defp draw_empty_pane(screen, rect, focused?, %State{theme: %Theme{palette: pal}} = state) do
     screen
     |> Screen.fill_rect(rect.x, rect.y, rect.w, rect.h, %Cell{char: " ", fg: pal.fg, bg: pal.bg})
     |> draw_tab_bar(rect, %{tabs: [], at: 0}, focused?, state)
@@ -3328,7 +3160,7 @@ defmodule Geex.Loop do
   # with its file name, ` [+]` for unsaved edits and a `×` that closes it; the shown tab tinted,
   # brighter in the focused pane; the pane's own `×` at the right end when it isn't the only one
   # (ADR-0039).
-  defp draw_tab_bar(screen, rect, pane, focused?, %{theme: %Theme{palette: pal}} = state) do
+  defp draw_tab_bar(screen, rect, pane, focused?, %State{theme: %Theme{palette: pal}} = state) do
     bar = tab_bar(state, pane, rect)
 
     screen =
@@ -3387,7 +3219,7 @@ defmodule Geex.Loop do
   # The tab bar's layout for a pane at `rect`: what is drawn, and what a click hits.
   # A pane below the editor's top row is the lower half of a stacked split: its bar keeps the
   # split's handle (ADR-0038 §6).
-  defp tab_bar(state, %{tabs: tabs, at: at} = pane, rect) do
+  defp tab_bar(%State{} = state, %{tabs: tabs, at: at} = pane, rect) do
     offered? = Geex.Markdown.available() == :ok
     names = Enum.map(tabs, &tab_name(&1, offered?))
     handle? = rect.y > layout(state).editor.y
@@ -3397,7 +3229,7 @@ defmodule Geex.Loop do
 
   # Scroll pane `id`'s tab bar `d` tabs (the wheel over it, a click on a mark): from where it
   # starts now, kept within the tabs by the layout (roadmap item 18.5).
-  defp scroll_tab_bar(state, id, rect, d) do
+  defp scroll_tab_bar(%State{} = state, id, rect, d) do
     pane = state.panes.panes[id]
     bar = tab_bar(state, pane, rect)
     moved = tab_bar(state, Map.put(pane, :bar, {pane.at, bar.first + d}), rect)
@@ -3441,7 +3273,7 @@ defmodule Geex.Loop do
 
   # The bottom row is the status line, or the **minibuffer** when it is open — which takes
   # over the status row and owns the hardware cursor while active.
-  defp draw_bottom(screen, %{minibuffer: mb} = state, snap, buffer_cursor) do
+  defp draw_bottom(screen, %State{minibuffer: mb} = state, snap, buffer_cursor) do
     cond do
       Minibuffer.active?(mb) -> {draw_minibuffer(screen, state), minibuffer_cursor(state)}
       snap == nil -> {draw_empty_status(screen, state), :hidden}
@@ -3456,7 +3288,10 @@ defmodule Geex.Loop do
   # A pre-fill the first key replaces (`Minibuffer.prefill/2`) is drawn the other way round from
   # the row, as selected text reads: reversed, or plain where the row itself is reversed (the
   # terminal palette's `mark` when it doesn't know the terminal's background).
-  defp draw_minibuffer(screen, %{w: w, h: h, theme: %Theme{palette: pal}, minibuffer: mb} = state) do
+  defp draw_minibuffer(
+         screen,
+         %State{w: w, h: h, theme: %Theme{palette: pal}, minibuffer: mb} = state
+       ) do
     line = Minibuffer.prompt(mb) <> Minibuffer.value(mb) <> prompt_tail(state)
     style = %Cell{fg: pal.fg, bg: pal.active_line_bg, attrs: pal.mark}
 
@@ -3480,7 +3315,7 @@ defmodule Geex.Loop do
 
   # What follows the search's query in its prompt: the count, and "wrapped" (Q3); the prompt is
   # drawn over the status line, where the count otherwise shows.
-  defp prompt_tail(%{minibuffer: %Minibuffer{mode: :search} = mb} = state) do
+  defp prompt_tail(%State{minibuffer: %Minibuffer{mode: :search} = mb} = state) do
     tail = [search_count(state), state.search.note] |> Enum.reject(&(&1 in [nil, ""]))
     if tail == [] or Minibuffer.value(mb) == "", do: "", else: "   " <> Enum.join(tail, " · ")
   end
@@ -3489,7 +3324,7 @@ defmodule Geex.Loop do
 
   # The hardware cursor position within the minibuffer: after the prompt, at the input cursor
   # (counted in display columns so a wide glyph in the input shifts it by two).
-  defp minibuffer_cursor(%{h: h, minibuffer: mb}) do
+  defp minibuffer_cursor(%State{h: h, minibuffer: mb}) do
     before = Minibuffer.value(mb) |> Geex.Text.graphemes() |> Enum.take(mb.cursor) |> Enum.join()
     {Width.string(Minibuffer.prompt(mb)) + Width.string(before), h - 1}
   end
@@ -3499,7 +3334,7 @@ defmodule Geex.Loop do
   # the top of the block); pressing Alt+K moves the highlight *down on screen* toward the
   # input, Alt+I up — the on-screen direction matches the editor's own up/down. The highlighted
   # row takes the active-line tint (the same the input row wears), so eye + Enter agree.
-  defp draw_palette(screen, %{minibuffer: %Minibuffer{mode: mode} = mb} = state)
+  defp draw_palette(screen, %State{minibuffer: %Minibuffer{mode: mode} = mb} = state)
        when mode in [:palette, :buffers, :files] do
     {candidates, start, rows, top} = popup_window(state)
     name_col = name_col(mode, candidates, state.w)
@@ -3528,7 +3363,7 @@ defmodule Geex.Loop do
   # The popup's candidates, the first one shown, how many rows, and the screen row of the first.
   # The window scrolls so the highlighted row (`sel`) stays visible: once the selection passes the
   # first page it rides the bottom of the window. Drawing and a click both read it.
-  defp popup_window(%{minibuffer: mb} = state) do
+  defp popup_window(%State{minibuffer: mb} = state) do
     candidates = candidates(state)
     rows = min(length(candidates), min(@palette_rows, max(state.h - 1, 0)))
     start = mb.sel |> Kernel.-(rows - 1) |> max(0) |> min(max(length(candidates) - rows, 0))
@@ -3538,17 +3373,18 @@ defmodule Geex.Loop do
   # The band under the editor: the output pane while one is open, else the edits pane.
   defp draw_band(screen, nil, _state, _entries), do: screen
 
-  defp draw_band(screen, rect, %{output: %Output{}} = state, _entries),
+  defp draw_band(screen, rect, %State{output: %Output{}} = state, _entries),
     do: draw_output_pane(screen, rect, state)
 
-  defp draw_band(screen, rect, state, entries), do: draw_edits_pane(screen, rect, state, entries)
+  defp draw_band(screen, rect, %State{} = state, entries),
+    do: draw_edits_pane(screen, rect, state, entries)
 
   # The output pane (ADR-0042): a title row with the command and how it is going, then its
   # lines, the highlighted one tinted while the pane has focus.
   defp draw_output_pane(
          screen,
          %Geex.Rect{x: x, y: y, w: w, h: h},
-         %{theme: %Theme{palette: pal}, output: out} = state
+         %State{theme: %Theme{palette: pal}, output: out} = state
        ) do
     focused? = state.focus == :output
 
@@ -3633,7 +3469,7 @@ defmodule Geex.Loop do
   defp draw_edits_pane(
          screen,
          %Geex.Rect{x: x, y: y, w: w, h: h},
-         %{theme: %Theme{palette: pal}} = state,
+         %State{theme: %Theme{palette: pal}} = state,
          entries
        ) do
     focused? = state.focus == :edits
@@ -3718,7 +3554,7 @@ defmodule Geex.Loop do
   # The file tree (ADR-0034 §5): a title row, then the rows, with a divider on its right edge.
   defp draw_tree(screen, nil, _state), do: screen
 
-  defp draw_tree(screen, %Geex.Rect{w: w, h: h}, %{theme: %Theme{palette: pal}} = state) do
+  defp draw_tree(screen, %Geex.Rect{w: w, h: h}, %State{theme: %Theme{palette: pal}} = state) do
     focused? = state.focus == :tree
     inner = max(w - 1, 0)
     hint = if focused?, do: " a d r · Enter ", else: ""
@@ -3795,7 +3631,7 @@ defmodule Geex.Loop do
 
   # The files open in a tab of any pane, as the tree's rows name them (relative to its root), and
   # the current tab's. Read each frame, so opening or closing a tab shows on the next one.
-  defp tab_files(state) do
+  defp tab_files(%State{} = state) do
     root = safe_start().root
     paths = Map.new(safe_buffers(), &{&1.pid, &1.path})
 
@@ -3823,7 +3659,7 @@ defmodule Geex.Loop do
   end
 
   # The layout for this frame: the tree only once geex knows its root.
-  defp layout(state) do
+  defp layout(%State{} = state) do
     Layout.resolve(state.w, state.h, %{
       # The band under the editor holds the output pane while one is open (ADR-0042).
       edits: state.edits_shown or state.output != nil,
@@ -3838,7 +3674,7 @@ defmodule Geex.Loop do
   # key acts on the list; else where they were, scrolled only as far as keeps the highlighted row in
   # view. (Before the mouse, the window was a function of the highlight alone, so Up from the
   # bottom row scrolled at once.)
-  defp settle_lists(state, layout, entries) do
+  defp settle_lists(%State{} = state, layout, entries) do
     state =
       case layout.tree do
         nil ->
@@ -3873,7 +3709,7 @@ defmodule Geex.Loop do
   end
 
   # Which pane has focus, of those on screen (a pane a resize hid gives it back to the editor).
-  defp focused(state, layout) do
+  defp focused(%State{} = state, layout) do
     case state.focus do
       :output when layout.edits != nil and state.output != nil -> :output
       :edits when layout.edits != nil and state.output == nil -> :edits
@@ -3885,7 +3721,7 @@ defmodule Geex.Loop do
   ## The settings view (`Alt+Y`, ADR-0040 §7). `Geex.Loop.Settings` is the view; here is what its
   ## actions do to the editor.
 
-  defp open_settings(state) do
+  defp open_settings(%State{} = state) do
     view =
       case state.hinted do
         [lang | _] -> Settings.open(:languages, settings_ctx(state), lang)
@@ -3903,7 +3739,7 @@ defmodule Geex.Loop do
     }
   end
 
-  defp settings_ctx(state) do
+  defp settings_ctx(%State{} = state) do
     %{
       theme_id: state.theme_id,
       saved: state.settings_saved,
@@ -3915,21 +3751,21 @@ defmodule Geex.Loop do
     }
   end
 
-  defp settings_rows(view, state), do: Settings.rows(view, settings_ctx(state))
+  defp settings_rows(view, %State{} = state), do: Settings.rows(view, settings_ctx(state))
 
   # What Alt+Shift+Q runs: `search-project`, or `search-all` by the General setting.
-  defp search_key(state), do: Map.get(state.keys, {:alt, ?Q}, :search_project)
+  defp search_key(%State{} = state), do: Map.get(state.keys, {:alt, ?Q}, :search_project)
 
-  defp say(%{settings: %Settings{} = view} = state, message),
+  defp say(%State{settings: %Settings{} = view} = state, message),
     do: %{state | settings: Settings.say(view, message)}
 
-  defp say(state, message), do: %{state | notice: message}
+  defp say(%State{} = state, message), do: %{state | notice: message}
 
-  defp settings_action(:none, state), do: state
-  defp settings_action(:quit, state), do: apply_action(:quit, {0, 0}, "", state)
+  defp settings_action(:none, %State{} = state), do: state
+  defp settings_action(:quit, %State{} = state), do: apply_action(:quit, {0, 0}, "", state)
 
   # Closing without choosing a theme puts back the one in use when the view opened.
-  defp settings_action(:close, state) do
+  defp settings_action(:close, %State{} = state) do
     state = drop_pending_choices(%{state | settings: nil})
 
     if state.theme_id != state.settings_theme and is_binary(state.settings_theme),
@@ -3937,15 +3773,15 @@ defmodule Geex.Loop do
       else: state
   end
 
-  defp settings_action({:install, name}, state), do: start_install(state, name, nil)
+  defp settings_action({:install, name}, %State{} = state), do: start_install(state, name, nil)
 
   # An installed theme's update, then the theme chosen, read again from the new files.
-  defp settings_action({:update_theme, name}, state),
+  defp settings_action({:update_theme, name}, %State{} = state),
     do: start_install(drop_pending_choices(state), name, {:update_theme, name})
 
-  defp settings_action({:preview_theme, name}, state), do: retheme(state, name)
+  defp settings_action({:preview_theme, name}, %State{} = state), do: retheme(state, name)
 
-  defp settings_action({:choose_theme, name}, state) do
+  defp settings_action({:choose_theme, name}, %State{} = state) do
     if name in Theme.names() do
       state = retheme(drop_pending_choices(state), name)
 
@@ -3961,34 +3797,34 @@ defmodule Geex.Loop do
 
   # General's toggles turn over what geex starts with (settings.json), and the session follows.
   # Unset, the mouse starts on, and the tree and edits pane start as they are now.
-  defp settings_action({:toggle, :mouse}, state) do
+  defp settings_action({:toggle, :mouse}, %State{} = state) do
     on? = state.settings_saved["mouse"] == false
     TerminalIO.set_mouse(on?)
     keep(%{state | mouse: on?, drag: nil}, "mouse", on?, "the mouse is #{onoff(on?)} at start")
   end
 
-  defp settings_action({:toggle, :tree}, state) do
+  defp settings_action({:toggle, :tree}, %State{} = state) do
     shown = not at_start(state, "tree", state.tree_shown)
     state = %{state | tree_shown: shown, focus: if(shown, do: state.focus, else: :editor)}
     state = if shown, do: reload_tree(state), else: state
     keep(state, "tree", shown, "the tree is #{onoff(shown)} at start")
   end
 
-  defp settings_action({:toggle, :edits}, state) do
+  defp settings_action({:toggle, :edits}, %State{} = state) do
     shown = not at_start(state, "edits", state.edits_shown)
     state = %{state | edits_shown: shown, focus: if(shown, do: state.focus, else: :editor)}
     keep(state, "edits", shown, "the edits pane is #{onoff(shown)} at start")
   end
 
   # Enter steps through the sizes, 2, 4, 8 and round again.
-  defp settings_action({:toggle, :tab_size}, state) do
+  defp settings_action({:toggle, :tab_size}, %State{} = state) do
     i = Enum.find_index(@tab_sizes, &(&1 == state.tab_size)) || -1
     n = Enum.at(@tab_sizes, rem(i + 1, length(@tab_sizes)))
     keep(%{state | tab_size: n}, "tab_size", n, "the tab size is #{n}")
   end
 
   # Enter steps through follow the file, spaces, tabs.
-  defp settings_action({:toggle, :indent_with}, state) do
+  defp settings_action({:toggle, :indent_with}, %State{} = state) do
     next = %{follow: :spaces, spaces: :tabs, tabs: :follow}[state.indent_with]
 
     keep(
@@ -4001,7 +3837,7 @@ defmodule Geex.Loop do
 
   # What Alt+Shift+Q runs (ADR-0053's 2026-11-13 amendment): `search-project` or `search-all`,
   # kept in settings.json as `search_key`; the bindings take it, so the help shows it.
-  defp settings_action({:toggle, :search_key}, state) do
+  defp settings_action({:toggle, :search_key}, %State{} = state) do
     next = if search_key(state) == :search_all, do: :search_project, else: :search_all
     label = if next == :search_all, do: "search-all", else: "search-project"
 
@@ -4013,7 +3849,7 @@ defmodule Geex.Loop do
     )
   end
 
-  defp settings_action({:toggle, :auto_close}, state) do
+  defp settings_action({:toggle, :auto_close}, %State{} = state) do
     on? = not state.auto_close
 
     keep(
@@ -4024,7 +3860,7 @@ defmodule Geex.Loop do
     )
   end
 
-  defp settings_action({:toggle, :typescript_background}, state) do
+  defp settings_action({:toggle, :typescript_background}, %State{} = state) do
     on? = not state.typescript_background
 
     keep(
@@ -4035,7 +3871,7 @@ defmodule Geex.Loop do
     )
   end
 
-  defp settings_action({:toggle, :auto_indent}, state) do
+  defp settings_action({:toggle, :auto_indent}, %State{} = state) do
     on? = not state.auto_indent
 
     keep(
@@ -4046,7 +3882,7 @@ defmodule Geex.Loop do
     )
   end
 
-  defp settings_action({:toggle, :trim_whitespace}, state) do
+  defp settings_action({:toggle, :trim_whitespace}, %State{} = state) do
     on? = not state.trim_whitespace
 
     keep(
@@ -4057,7 +3893,7 @@ defmodule Geex.Loop do
     )
   end
 
-  defp settings_action({:toggle, :final_newline}, state) do
+  defp settings_action({:toggle, :final_newline}, %State{} = state) do
     on? = not state.final_newline
 
     keep(
@@ -4068,7 +3904,7 @@ defmodule Geex.Loop do
     )
   end
 
-  defp at_start(state, key, unset) do
+  defp at_start(%State{} = state, key, unset) do
     case state.settings_saved[key] do
       on? when is_boolean(on?) -> on?
       _ -> unset
@@ -4082,7 +3918,7 @@ defmodule Geex.Loop do
   defp onoff(false), do: "off"
 
   # Keep a setting across starts (`Geex.Settings`), and say so, or that it couldn't be written.
-  defp keep(state, key, value, message) do
+  defp keep(%State{} = state, key, value, message) do
     case Geex.Settings.put(key, value) do
       :ok ->
         say(%{state | settings_saved: Map.put(state.settings_saved, key, value)}, message)
@@ -4098,16 +3934,16 @@ defmodule Geex.Loop do
   # The view moved to another tab: highlight that tab's row in use (a theme), else its top.
   defp same_tab_or_reselect(%Settings{tab: tab}, %Settings{tab: tab} = view, _state), do: view
 
-  defp same_tab_or_reselect(_old, view, state),
+  defp same_tab_or_reselect(_old, view, %State{} = state),
     do: Settings.reselect(view, settings_rows(view, state))
 
   # No install still running may choose a theme any more: the user chose, or left.
-  defp drop_pending_choices(state),
+  defp drop_pending_choices(%State{} = state),
     do: %{state | installing: Map.new(state.installing, fn {n, i} -> {n, %{i | then: nil}} end)}
 
   # An install runs in a process of its own (ADR-0035: a download is slow work), which answers
   # `{:geex_install_done, …}`. `then` is what to do when it succeeds.
-  defp start_install(state, name, then) do
+  defp start_install(%State{} = state, name, then) do
     if Map.has_key?(state.installing, name) do
       state
     else
@@ -4132,12 +3968,12 @@ defmodule Geex.Loop do
   # its name.
   defp retheme(state, id \\ nil)
 
-  defp retheme(state, nil), do: retheme(state, state.theme_id)
+  defp retheme(%State{} = state, nil), do: retheme(state, state.theme_id)
 
-  defp retheme(state, "terminal" = id),
+  defp retheme(%State{} = state, "terminal" = id),
     do: schedule_repaint(%{state | theme_id: id, theme: Theme.Terminal.theme(state.terminal_bg)})
 
-  defp retheme(state, id) do
+  defp retheme(%State{} = state, id) do
     case Theme.named(id) do
       {:ok, theme} ->
         schedule_repaint(%{state | theme_id: id, theme: theme})
@@ -4148,15 +3984,15 @@ defmodule Geex.Loop do
   end
 
   # Read the root's files the first time the tree is drawn.
-  defp ensure_tree(%{tree_shown: true, tree: %{index: nil}} = state), do: reload_tree(state)
-  defp ensure_tree(state), do: state
+  defp ensure_tree(%State{tree_shown: true, tree: %{index: nil}} = state), do: reload_tree(state)
+  defp ensure_tree(%State{} = state), do: state
 
   # Read the root's files in a process of their own, so a huge root never holds up the editor:
   # the rows shown stay until its `{:geex_tree, …}` arrives. One read at a time. Monitored,
   # not linked: if it crashes, the loop says so and carries on.
-  defp reload_tree(%{tree: %{reading: {_, _}}} = state), do: state
+  defp reload_tree(%State{tree: %{reading: {_, _}}} = state), do: state
 
-  defp reload_tree(state) do
+  defp reload_tree(%State{} = state) do
     case safe_start().root do
       nil ->
         state
@@ -4186,7 +4022,7 @@ defmodule Geex.Loop do
   # listing per folder at a time; its answer is `{:geex_tree_link, …}`, the level ready to put in
   # (built in the process, never on the loop: ADR-0035). It starts for a folder not listed yet,
   # or, after a reload, to list again one listed before; for nothing else.
-  defp list_level(%{tree: %{index: index} = tree} = state, path) when is_map(index) do
+  defp list_level(%State{tree: %{index: index} = tree} = state, path) when is_map(index) do
     with true <- Tree.unlisted?(index, path) or Tree.listed_level?(index, path),
          false <- Map.has_key?(tree.links, path),
          root when is_binary(root) <- safe_start().root do
@@ -4203,11 +4039,11 @@ defmodule Geex.Loop do
     end
   end
 
-  defp list_level(state, _path), do: state
+  defp list_level(%State{} = state, _path), do: state
 
   # A reader's level put in (its `{:geex_tree_link, …}` answer). The highlight stays on its row's
   # path, or goes to what a file operation just made (`want`) once it shows.
-  defp put_link_level(%{tree: %{links: links} = tree} = state, path, level, ref) do
+  defp put_link_level(%State{tree: %{links: links} = tree} = state, path, level, ref) do
     Process.demonitor(ref, [:flush])
     index = Tree.put_listed(tree.index || %{}, path, level)
     rows = Tree.rows(index, tree.open)
@@ -4240,7 +4076,7 @@ defmodule Geex.Loop do
   # The open folders not listed yet: listed (a level that just arrived can hold one, after a
   # rename or a reload). With `again?` (after a reload), the open levels listed before are
   # listed again too, to stay current; their rows stay on screen meanwhile (`Tree.carry/2`).
-  defp list_open_levels(%{tree: tree} = state, again? \\ false) do
+  defp list_open_levels(%State{tree: tree} = state, again? \\ false) do
     index = tree.index || %{}
 
     tree.open
@@ -4254,7 +4090,7 @@ defmodule Geex.Loop do
   # counts. A blank query lists the files in order, which costs nothing. No list yet: the
   # tree's read is on its way, and its answer calls this again.
   defp refresh_matches(
-         %{minibuffer: %Minibuffer{mode: :files} = mb, tree: %{files: files}} = state
+         %State{minibuffer: %Minibuffer{mode: :files} = mb, tree: %{files: files}} = state
        )
        when is_binary(files) do
     state = stop_matching(state)
@@ -4274,15 +4110,15 @@ defmodule Geex.Loop do
     end
   end
 
-  defp refresh_matches(state), do: state
+  defp refresh_matches(%State{} = state), do: state
 
-  defp stop_matching(%{finder: %{matching: {pid, ref}}} = state) do
+  defp stop_matching(%State{finder: %{matching: {pid, ref}}} = state) do
     Process.demonitor(ref, [:flush])
     Process.exit(pid, :kill)
     put_in(state.finder.matching, nil)
   end
 
-  defp stop_matching(state), do: state
+  defp stop_matching(%State{} = state), do: state
 
   defp edits_entries do
     EditsPane.entries(Session.buffers(), safe_edits_rows(), safe_start().root)
@@ -4292,7 +4128,7 @@ defmodule Geex.Loop do
 
   # Alt+> (`step` 1): the next pane on screen, in the order tree · each file pane (reading
   # order) · edits, wrapping (ADR-0038); Alt+< (`step` -1) the one before (ADR-0051).
-  defp next_pane(state, step \\ 1) do
+  defp next_pane(%State{} = state, step \\ 1) do
     l = layout(state)
     files = for id <- Panes.ids(state.panes), do: {:file, id}
     band = if state.output, do: :output, else: :edits
@@ -4317,21 +4153,21 @@ defmodule Geex.Loop do
   # The edits pane starts at its newest entry (past the "earlier" divider, when this run has
   # none); the tree re-reads the files; a file pane becomes current, and its tab Session's
   # active buffer.
-  defp enter_pane(:edits, state) do
+  defp enter_pane(:edits, %State{} = state) do
     sel = past_divider(edits_entries(), 0, +1)
     %{state | focus: :edits, edits_sel: sel, edits_view: %{state.edits_view | hold: nil}}
   end
 
-  defp enter_pane(:output, state), do: %{state | focus: :output}
+  defp enter_pane(:output, %State{} = state), do: %{state | focus: :output}
 
-  defp enter_pane(:tree, state) do
+  defp enter_pane(:tree, %State{} = state) do
     state = reload_tree(state)
     %{state | focus: :tree, tree: %{state.tree | hold: nil}}
   end
 
-  defp enter_pane(state, {:file, _id} = pane), do: enter_pane(pane, state)
+  defp enter_pane(%State{} = state, {:file, _id} = pane), do: enter_pane(pane, state)
 
-  defp enter_pane({:file, id}, state) do
+  defp enter_pane({:file, id}, %State{} = state) do
     state = if id == state.panes.pane, do: state, else: switch(state, &Panes.focus(&1, id))
     %{state | focus: :editor}
   end
@@ -4340,12 +4176,12 @@ defmodule Geex.Loop do
   # directory, right opens one, left closes one (or, on a file, goes up to its directory), Esc
   # goes back. The motion commands are whatever keys run them (the arrows, Alt+I/J/K/L). The
   # panel chords work as in the edits pane (`panel_chord/2`); other keys do nothing.
-  defp apply_tree_key(event, state) do
+  defp apply_tree_key(event, %State{} = state) do
     # A key shows the highlighted row again, wherever the wheel left the list (ADR-0039).
     tree_key(event, put_in(state.tree.hold, nil))
   end
 
-  defp tree_key(event, %{tree: tree} = state) do
+  defp tree_key(event, %State{tree: tree} = state) do
     count = length(tree.rows)
     row = Enum.at(tree.rows, min(tree.sel, count - 1))
 
@@ -4414,7 +4250,7 @@ defmodule Geex.Loop do
     start.root || start.dir || File.cwd!()
   end
 
-  defp start_file_op(state, op) do
+  defp start_file_op(%State{} = state, op) do
     loop = self()
     root = file_root()
 
@@ -4426,7 +4262,7 @@ defmodule Geex.Loop do
 
   # A typed path to an absolute one, then `fun` on it; a relative one that leaves the root is
   # refused.
-  defp with_path(state, path, fun) do
+  defp with_path(%State{} = state, path, fun) do
     case FileOps.resolve(path, file_root()) do
       {:ok, full} ->
         fun.(full)
@@ -4438,7 +4274,7 @@ defmodule Geex.Loop do
   end
 
   # The current tab's file, or a notice for a buffer with none.
-  defp with_current_file(state, verb, fun) do
+  defp with_current_file(%State{} = state, verb, fun) do
     case current_buffer(state) && safe_status(current_buffer(state)) do
       %{path: path} when is_binary(path) -> fun.(path)
       _ -> %{state | notice: "nothing to #{verb}: this buffer has no file"}
@@ -4446,19 +4282,19 @@ defmodule Geex.Loop do
   end
 
   # Ask for the new path of `from`, pre-filled with `input`.
-  defp ask_rename(state, from, shown, input) do
+  defp ask_rename(%State{} = state, from, shown, input) do
     mb = Minibuffer.ask(:ask, "rename #{shown} to: ", input)
     schedule_repaint(%{state | minibuffer: mb, asking: {:rename, from}})
   end
 
-  defp file_op_done({:done, notice}, state), do: %{state | notice: notice}
+  defp file_op_done({:done, notice}, %State{} = state), do: %{state | notice: notice}
 
-  defp file_op_done({:confirm, question, op}, state),
+  defp file_op_done({:confirm, question, op}, %State{} = state),
     do: %{state | minibuffer: Minibuffer.ask(:confirm, question), asking: op}
 
   # The directories above a new file count as made here (`new` may have made them): they stay
   # listed while they exist, even once the file is gone.
-  defp file_op_done({:open, full, notice}, state) do
+  defp file_op_done({:open, full, notice}, %State{} = state) do
     state =
       case tree_path(full) do
         nil -> state
@@ -4470,7 +4306,7 @@ defmodule Geex.Loop do
     %{state | notice: state.notice || notice}
   end
 
-  defp file_op_done({:made_dir, full, notice}, state) do
+  defp file_op_done({:made_dir, full, notice}, %State{} = state) do
     state =
       case tree_path(full) do
         nil -> state
@@ -4481,7 +4317,7 @@ defmodule Geex.Loop do
   end
 
   # A moved directory keeps its place in the tree: open, or made here, under its new name.
-  defp file_op_done({:renamed, from, to, notice}, state) do
+  defp file_op_done({:renamed, from, to, notice}, %State{} = state) do
     # A buffer's previews read the file at its new path (`Buffer.rename/2` tells no one).
     for {_buf, %{pid: pid}} <- state.previews, is_pid(pid), do: Preview.reread(pid)
 
@@ -4514,7 +4350,7 @@ defmodule Geex.Loop do
   end
 
   # Highlight `full` in the tree once a read lists it, with the directories above it open.
-  defp want_in_tree(state, full) do
+  defp want_in_tree(%State{} = state, full) do
     case tree_path(full) do
       nil ->
         state
@@ -4541,15 +4377,15 @@ defmodule Geex.Loop do
   @needs_tty "this needs a real terminal: run it in a terminal split"
   @overflow "it printed faster than geex can show it: stopped (pipe it through head or tail)"
 
-  defp run_shell(%{shell: %{}} = state, _cmd), do: %{state | notice: @running}
+  defp run_shell(%State{shell: %{}} = state, _cmd), do: %{state | notice: @running}
 
-  defp run_shell(state, cmd) do
+  defp run_shell(%State{} = state, cmd) do
     if Geex.Shell.Text.full_screen?(cmd),
       do: %{state | notice: @needs_tty, last_shell: cmd},
       else: start_show(state, cmd)
   end
 
-  defp start_show(state, cmd) do
+  defp start_show(%State{} = state, cmd) do
     {pid, ref} = Shell.start(cmd, cwd: file_root())
     Process.send_after(self(), :geex_shell_tick, 1_000)
 
@@ -4566,29 +4402,29 @@ defmodule Geex.Loop do
   # Show `out` in the output pane as a new pane, its id announced to the resolver so the work
   # still queued for the old one is dropped (ADR-0042's 2026-11-23 amendment). One resolver
   # serves every pane: a stalled disk holds one of its calls, never one per pane.
-  defp put_output(state, out) do
+  defp put_output(%State{} = state, out) do
     state = state |> new_pane() |> ensure_resolver()
     feed_resolver(%{state | output: %{out | id: state.pane_seq}})
   end
 
   # A new pane id, announced: what the resolver has queued for an older pane is dropped. Closing
   # the pane takes one too, so nothing is resolved for a pane no longer shown.
-  defp new_pane(state) do
+  defp new_pane(%State{} = state) do
     id = state.pane_seq + 1
     if state.resolver, do: Geex.Loop.Resolver.pane(state.resolver.pid, id)
     %{state | pane_seq: id}
   end
 
-  defp ensure_resolver(%{resolver: %{}} = state), do: state
+  defp ensure_resolver(%State{resolver: %{}} = state), do: state
 
-  defp ensure_resolver(state) do
+  defp ensure_resolver(%State{} = state) do
     {pid, ref} = Geex.Loop.Resolver.start(state.resolver_opts)
     Geex.Loop.Resolver.pane(pid, state.pane_seq)
     %{state | resolver: %{pid: pid, ref: ref}}
   end
 
   # Send the resolver the finished lines it hasn't seen, unless a batch is still out.
-  defp feed_resolver(%{output: %Output{} = out, resolver: %{pid: pid}} = state) do
+  defp feed_resolver(%State{output: %Output{} = out, resolver: %{pid: pid}} = state) do
     case Output.take_unsent(out) do
       {_out, _first, []} ->
         state
@@ -4600,17 +4436,17 @@ defmodule Geex.Loop do
     end
   end
 
-  defp feed_resolver(state), do: state
+  defp feed_resolver(%State{} = state), do: state
 
-  defp run_pipe(%{shell: %{}} = state, _cmd), do: %{state | notice: @running}
+  defp run_pipe(%State{shell: %{}} = state, _cmd), do: %{state | notice: @running}
 
-  defp run_pipe(state, cmd) do
+  defp run_pipe(%State{} = state, cmd) do
     if preview_current?(state), do: read_only(state), else: start_pipe(state, cmd)
   end
 
-  defp read_only(state), do: schedule_repaint(%{state | notice: @read_only})
+  defp read_only(%State{} = state), do: schedule_repaint(%{state | notice: @read_only})
 
-  defp start_pipe(state, cmd) do
+  defp start_pipe(%State{} = state, cmd) do
     with false <- Geex.Shell.Text.full_screen?(cmd),
          %Selection{anchor: a, active: b} = sel when a != b <- state.selection,
          {:ok, pid} <- safe_active_buffer(),
@@ -4640,30 +4476,30 @@ defmodule Geex.Loop do
     end
   end
 
-  defp stop_shell(%{shell: shell} = state) do
+  defp stop_shell(%State{shell: shell} = state) do
     Shell.stop(shell.pid)
     %{state | shell: %{shell | stopping: true}, notice: "stopping…"}
   end
 
-  defp shell_said({:lines, lines, partial}, %{output: %Output{}} = state),
+  defp shell_said({:lines, lines, partial}, %State{output: %Output{}} = state),
     do: feed_resolver(%{state | output: Output.add(state.output, lines, partial)})
 
   # The pane was closed while the command ran: its output goes nowhere.
-  defp shell_said({:lines, _, _}, state), do: state
+  defp shell_said({:lines, _, _}, %State{} = state), do: state
 
-  defp shell_said(:needs_tty, state),
+  defp shell_said(:needs_tty, %State{} = state),
     do: %{state | shell: %{state.shell | tty: true}, notice: @needs_tty}
 
   # A project search's first lines came; the rest go unread (Q12).
-  defp shell_said(:capped, %{output: %Output{} = out} = state),
+  defp shell_said(:capped, %State{output: %Output{} = out} = state),
     do: %{state | shell: Map.put(state.shell, :capped, true), output: %{out | capped: true}}
 
-  defp shell_said(:capped, state), do: state
+  defp shell_said(:capped, %State{} = state), do: state
 
-  defp shell_said(:overflow, state),
+  defp shell_said(:overflow, %State{} = state),
     do: %{state | shell: Map.put(state.shell, :overflow, true), notice: @overflow}
 
-  defp shell_said({:exit, status}, %{shell: shell} = state) do
+  defp shell_said({:exit, status}, %State{shell: shell} = state) do
     Process.demonitor(shell.ref, [:flush])
 
     how =
@@ -4688,7 +4524,7 @@ defmodule Geex.Loop do
     feed_resolver(%{state | shell: nil, output: output, notice: notice})
   end
 
-  defp shell_said({:piped, status, out, err}, %{shell: shell} = state) do
+  defp shell_said({:piped, status, out, err}, %State{shell: shell} = state) do
     Process.demonitor(shell.ref, [:flush])
     state = %{state | shell: nil}
 
@@ -4721,11 +4557,11 @@ defmodule Geex.Loop do
   # The selection's text, piped, becomes the command's stdout: one recorded edit, yours, so one
   # Alt+Z takes it back. Only while the buffer is the one shown and unchanged since it began.
   # Output ending in a newline loses it when the selection didn't end in one (`sort`, `fmt` …).
-  defp replace_selection(state, shell, out) do
+  defp replace_selection(%State{} = state, shell, out) do
     if preview_current?(state), do: read_only(state), else: replace_selection!(state, shell, out)
   end
 
-  defp replace_selection!(state, shell, out) do
+  defp replace_selection!(%State{} = state, shell, out) do
     text = shell.text
 
     same? =
@@ -4751,7 +4587,7 @@ defmodule Geex.Loop do
   # bottom, Home and End) go to the top and the bottom, Enter opens the `path:line` on the
   # highlighted line, `!` runs the command again, `q` closes the pane (stopping the command), Esc
   # goes back.
-  defp apply_output_key(event, %{output: out} = state) do
+  defp apply_output_key(event, %State{output: out} = state) do
     case event do
       {:cmd, :up} ->
         schedule_repaint(%{state | output: Output.move(out, -1)})
@@ -4789,7 +4625,7 @@ defmodule Geex.Loop do
     end
   end
 
-  defp close_output(state) do
+  defp close_output(%State{} = state) do
     state = if state.shell && state.shell.kind == :show, do: stop_shell(state), else: state
     %{new_pane(state) | output: nil, focus: :editor}
   end
@@ -4797,7 +4633,7 @@ defmodule Geex.Loop do
   # Open line `i` of a `!` command's output (Enter, a click or Alt+N), which becomes the line
   # Alt+N steps on from (ADR-0042's 2026-11-23 amendment). Where the resolver found it points,
   # else (not answered yet, or naming no file from the root) as the line reads.
-  defp open_output_line(%{output: out} = state, i, wrapped? \\ false) do
+  defp open_output_line(%State{output: out} = state, i, wrapped? \\ false) do
     state = %{state | output: %{out | sel: i, follow: false, at: i}}
     state = put_in(state.search.last, :output)
 
@@ -4812,9 +4648,9 @@ defmodule Geex.Loop do
   end
 
   # Open the file a line of output names, at its line and column.
-  defp open_location(state, nil), do: state
+  defp open_location(%State{} = state, nil), do: state
 
-  defp open_location(state, text) do
+  defp open_location(%State{} = state, text) do
     case Geex.Shell.Text.location(text) do
       nil ->
         %{state | notice: "no path:line on this line"}
@@ -4829,7 +4665,7 @@ defmodule Geex.Loop do
 
   # Open `full` (named `path`) at `line` and `col` (1-based, `col` nil for the line's start). One
   # look at the disk, for the one file opened: a link's file may have gone since it was found.
-  defp open_at(state, full, path, line, col) do
+  defp open_at(%State{} = state, full, path, line, col) do
     if Geex.Disk.regular?(full) do
       # The cursor moves only once the file is shown: a failed open leaves the tab you were on
       # (perhaps a preview, whose buffer's cursor it must not move) as it was.
@@ -4872,7 +4708,7 @@ defmodule Geex.Loop do
     :quit
   ]
 
-  defp panel_chord(event, state) do
+  defp panel_chord(event, %State{} = state) do
     case Keymap.resolve(event, {0, 0}, "") do
       :minibuffer -> open_minibuffer(state)
       :palette -> schedule_repaint(%{state | minibuffer: Minibuffer.open(:palette)})
@@ -4881,7 +4717,7 @@ defmodule Geex.Loop do
     end
   end
 
-  defp set_open(%{tree: tree} = state, dir, open?) do
+  defp set_open(%State{tree: tree} = state, dir, open?) do
     open = if open?, do: MapSet.put(tree.open, dir), else: MapSet.delete(tree.open, dir)
     state = %{state | tree: %{tree | open: open, rows: Tree.rows(tree.index || %{}, open)}}
     # Opened: listed, or listed again if it was (what it held may have changed while closed: N1).
@@ -4891,7 +4727,7 @@ defmodule Geex.Loop do
   # Keys while the edits pane has focus: move, Enter, back to the editor. The minibuffer, the
   # palette and quitting work from here too; other keys do nothing (they'd edit a buffer you
   # aren't looking at).
-  defp apply_edits_key(event, state) do
+  defp apply_edits_key(event, %State{} = state) do
     state = put_in(state.edits_view.hold, nil)
     entries = edits_entries()
     count = length(entries)
@@ -4941,16 +4777,16 @@ defmodule Geex.Loop do
   # Enter on an entry: a "disk is newer" row opens the file and fast-forwards it; any other row
   # opens the file as it is now, at the first line that write changed when its group is still in
   # the history. A file gone since (and not open) says so: opening it would start an empty one.
-  defp open_entry(%{kind: :earlier}, state), do: state
+  defp open_entry(%{kind: :earlier}, %State{} = state), do: state
 
-  defp open_entry(%{kind: :behind, path: path}, state) do
+  defp open_entry(%{kind: :behind, path: path}, %State{} = state) do
     case open_tab(path, state) do
       {:ok, _pid, state} -> do_fast_forward(state)
       {:error, reason, state} -> %{state | notice: "couldn't open #{path}: #{inspect(reason)}"}
     end
   end
 
-  defp open_entry(%{kind: :edit, path: path, row: row}, state) do
+  defp open_entry(%{kind: :edit, path: path, row: row}, %State{} = state) do
     there? = Geex.Disk.exists?(path) or Geex.BufferSupervisor.whereis(path) != :error
 
     case if(there?, do: open_tab(path, state), else: {:gone, state}) do
@@ -5012,7 +4848,7 @@ defmodule Geex.Loop do
   # ADR-0048's bands: a good name match, then what the key the query names runs (`alt+k`,
   # `enter`), then the loose matches. Found by its key, an entry for several commands is the
   # one that key runs (`alt+5` is `tab 5`).
-  defp candidates(%{minibuffer: %Minibuffer{mode: :palette} = mb} = state) do
+  defp candidates(%State{minibuffer: %Minibuffer{mode: :palette} = mb} = state) do
     query = Minibuffer.value(mb)
     key_of = &Bindings.named_command(state.keys, Catalog.commands(&1), query)
 
@@ -5032,11 +4868,11 @@ defmodule Geex.Loop do
     end
   end
 
-  defp candidates(%{minibuffer: %Minibuffer{mode: :buffers} = mb}),
+  defp candidates(%State{minibuffer: %Minibuffer{mode: :buffers} = mb}),
     do: buffer_candidates(Minibuffer.value(mb))
 
   # The file's name, then the directory it is in.
-  defp candidates(%{minibuffer: %Minibuffer{mode: :files}, finder: finder}) do
+  defp candidates(%State{minibuffer: %Minibuffer{mode: :files}, finder: finder}) do
     for path <- finder.matches do
       dir = Path.dirname(path)
 
@@ -5081,7 +4917,14 @@ defmodule Geex.Loop do
 
   # One candidate row: `name` padded to a column, then its description, on the theme bg —
   # or the active-line tint when highlighted (the Enter target).
-  defp draw_palette_row(screen, entry, y, selected?, %{w: w, theme: %Theme{palette: pal}}, col) do
+  defp draw_palette_row(
+         screen,
+         entry,
+         y,
+         selected?,
+         %State{w: w, theme: %Theme{palette: pal}},
+         col
+       ) do
     {bg, attrs} = if selected?, do: {pal.active_line_bg, pal.mark}, else: {pal.bg, []}
     name_fg = if selected?, do: pal.fg, else: pal.active_line_number
     # A name longer than the column (a narrow terminal caps it at half the width) is clipped
@@ -5108,14 +4951,14 @@ defmodule Geex.Loop do
     )
   end
 
-  defp empty_hint(%{minibuffer: %Minibuffer{mode: :buffers}}), do: "(no buffers match)"
-  defp empty_hint(%{minibuffer: %Minibuffer{mode: :palette}}), do: "(no commands match)"
-  defp empty_hint(%{tree: %{files: nil}}), do: "(reading the files…)"
-  defp empty_hint(%{finder: %{matching: {_, _}}}), do: "(searching…)"
+  defp empty_hint(%State{minibuffer: %Minibuffer{mode: :buffers}}), do: "(no buffers match)"
+  defp empty_hint(%State{minibuffer: %Minibuffer{mode: :palette}}), do: "(no commands match)"
+  defp empty_hint(%State{tree: %{files: nil}}), do: "(reading the files…)"
+  defp empty_hint(%State{finder: %{matching: {_, _}}}), do: "(searching…)"
   defp empty_hint(_state), do: "(no files match)"
 
   # Nothing to list: a single dim hint row just above the input.
-  defp draw_palette_empty(screen, %{w: w, h: h, theme: %Theme{palette: pal}}, hint) do
+  defp draw_palette_empty(screen, %State{w: w, h: h, theme: %Theme{palette: pal}}, hint) do
     y = h - 2
 
     if y >= 0 do
@@ -5138,7 +4981,7 @@ defmodule Geex.Loop do
   # (theme fg/bg swapped — always-readable, theme-faithful chrome).
   # With a preview current: the file, `[+]` or behind, and "preview"; no line:col or author, since
   # a preview has no cursor (ADR-0043 §1).
-  defp draw_status(screen, %{w: w, h: h, theme: theme} = state, snap) do
+  defp draw_status(screen, %State{w: w, h: h, theme: theme} = state, snap) do
     if preview_current?(state) do
       left =
         status_head(state, snap) <>
@@ -5151,7 +4994,7 @@ defmodule Geex.Loop do
     end
   end
 
-  defp draw_source_status(screen, %{w: w, h: h, theme: theme} = state, snap) do
+  defp draw_source_status(screen, %State{w: w, h: h, theme: theme} = state, snap) do
     left = status_head(state, snap) <> if(state.notice, do: "  " <> state.notice, else: "")
 
     {line, _col} = snap.cursor
@@ -5253,7 +5096,7 @@ defmodule Geex.Loop do
     end
   end
 
-  defp revert_lines(%{asking: {:revert, _pid, %{lines: lines}, _info}}), do: lines
+  defp revert_lines(%State{asking: {:revert, _pid, %{lines: lines}, _info}}), do: lines
   defp revert_lines(_state), do: []
 
   @doc """
@@ -5283,7 +5126,7 @@ defmodule Geex.Loop do
     end)
   end
 
-  defp draw_empty_status(screen, %{w: w, h: h, theme: theme}) do
+  defp draw_empty_status(screen, %State{w: w, h: h, theme: theme}) do
     Screen.draw_text(screen, 0, h - 1, status_text("[no buffer]", "", w), status_style(theme))
   end
 
@@ -5291,10 +5134,10 @@ defmodule Geex.Loop do
   # on a save, its warning comes first: the line is clipped at its edge, and the warning is all
   # that stands before a forced exit, so the name, `[+]` and behind give way (the label ends with
   # the file's name; mod-verify's review: on 80 columns an ordinary name clipped it).
-  defp status_head(%{saving: %{quit: quit}} = state, _snap) when quit != nil,
+  defp status_head(%State{saving: %{quit: quit}} = state, _snap) when quit != nil,
     do: String.trim_leading(saving_label(state))
 
-  defp status_head(state, snap) do
+  defp status_head(%State{} = state, snap) do
     status_label(snap.path) <>
       if(snap.dirty, do: " [+]", else: "") <>
       if(snap[:behind], do: "  " <> @behind, else: "") <>
@@ -5399,7 +5242,7 @@ defmodule Geex.Loop do
   # columns `[gw, gw + text_w)`, the thumb sized/placed by `hscroll` over the widest line.
   defp draw_hbar(
          screen,
-         %{w: w, h: h, theme: %Theme{palette: pal}},
+         %State{w: w, h: h, theme: %Theme{palette: pal}},
          gw,
          text_w,
          content_w,
@@ -5437,7 +5280,7 @@ defmodule Geex.Loop do
 
   # Grid mode is active iff the minibuffer is open in `:grid` mode — the trigger for the
   # contextual ruler + grid-line overlay (ADR-0027 §"Render": chrome only while composing).
-  defp grid_mode?(%{minibuffer: %Minibuffer{mode: :grid}}), do: true
+  defp grid_mode?(%State{minibuffer: %Minibuffer{mode: :grid}}), do: true
   defp grid_mode?(_state), do: false
 
   # The x-axis **ruler** (ADR-0027 amendment) on the reserved top row: a spreadsheet-style
@@ -5505,7 +5348,7 @@ defmodule Geex.Loop do
   # path (the ADR-0028 parity principle, ADR-0003 in miniature).
   # A bracketed paste (ADR-0026's 2026-11-09 amendment): the text as it is, its line breaks the
   # file's own, at the cursor or over the selection, one recorded edit, no typing assists.
-  defp apply_key({:paste, pasted}, cursor, text, state) do
+  defp apply_key({:paste, pasted}, cursor, text, %State{} = state) do
     pasted = paste_text(pasted, Keymap.eol(text))
     state = %{state | closers: nil}
 
@@ -5525,7 +5368,7 @@ defmodule Geex.Loop do
   # Tab, Shift+Tab and `indent-other` (ADR-0050): over a live selection they indent or un-indent
   # its lines; Shift+Tab un-indents the cursor's line without one. With no selection, Tab and
   # `indent-other` insert at the cursor (`resolve_key/4`).
-  defp apply_key(event, cursor, text, state)
+  defp apply_key(event, cursor, text, %State{} = state)
        when event in [{:key, :tab}, {:key, :shift_tab}, {:cmd, :indent_other}] do
     sel =
       with %Selection{anchor: a, active: b} = sel when a != b <- state.selection,
@@ -5549,7 +5392,7 @@ defmodule Geex.Loop do
     end
   end
 
-  defp apply_key(event, cursor, text, state) do
+  defp apply_key(event, cursor, text, %State{} = state) do
     case {over_selection(event, state.selection), wrap_closer(event, state)} do
       {nil, _} ->
         resolve_key(event, cursor, text, state)
@@ -5567,7 +5410,7 @@ defmodule Geex.Loop do
   # Indent or un-indent `lines`, one recorded edit (ADR-0050 §3); the cursor and the selection's
   # ends move with their text (§4). Nothing to change records nothing, and keeps the tracked
   # closers; an edit leaves them behind its version, so `fresh_closers/2` drops them.
-  defp shift_lines(state, text, lines, how, sel, cursor) do
+  defp shift_lines(%State{} = state, text, lines, how, sel, cursor) do
     with {cmd, shifts} <- Keymap.shift_lines(text, lines, how),
          {:ok, %{text: after_text} = snap} <- safe_dispatch(cmd) do
       new_cursor = Keymap.shift_caret(cursor, shifts)
@@ -5602,11 +5445,13 @@ defmodule Geex.Loop do
   }
 
   # A selection that selects something, or nil.
-  defp live_selection(%{selection: %Selection{anchor: a, active: b} = sel}) when a != b, do: sel
+  defp live_selection(%State{selection: %Selection{anchor: a, active: b} = sel}) when a != b,
+    do: sel
+
   defp live_selection(_state), do: nil
 
   # The lines an edit of lines acts on: the selection's (ADR-0050 §1), or the cursor's.
-  defp edit_lines(state, {line, _col}) do
+  defp edit_lines(%State{} = state, {line, _col}) do
     case live_selection(state) do
       nil -> {line, line}
       sel -> Keymap.selected_lines(Selection.range(sel))
@@ -5614,7 +5459,7 @@ defmodule Geex.Loop do
   end
 
   # Dispatch `cmd`; the cursor and the selection's ends land where `caret` puts them.
-  defp edit_carets(state, cmd, cursor, caret) do
+  defp edit_carets(%State{} = state, cmd, cursor, caret) do
     sel = live_selection(state)
 
     case safe_dispatch(cmd) do
@@ -5633,13 +5478,13 @@ defmodule Geex.Loop do
     end
   end
 
-  defp duplicate(state, cursor, text) do
+  defp duplicate(%State{} = state, cursor, text) do
     lines = edit_lines(state, cursor)
     {cmd, n} = Keymap.duplicate_lines(text, lines)
     edit_carets(state, cmd, cursor, &Keymap.follow_lines(&1, lines, n))
   end
 
-  defp move_lines(state, cursor, text, dir) do
+  defp move_lines(%State{} = state, cursor, text, dir) do
     lines = edit_lines(state, cursor)
 
     case Keymap.move_lines(text, lines, dir) do
@@ -5648,7 +5493,7 @@ defmodule Geex.Loop do
     end
   end
 
-  defp comment(state, cursor, text) do
+  defp comment(%State{} = state, cursor, text) do
     path = current_path(state)
 
     with marker when is_binary(marker) <- Keymap.comment_marker(path),
@@ -5665,7 +5510,7 @@ defmodule Geex.Loop do
     end
   end
 
-  defp select_more(state, kind, cursor, text) do
+  defp select_more(%State{} = state, kind, cursor, text) do
     kind = %{select_char: :char, select_word: :word, select_line: :line}[kind]
     range = with %Selection{} = sel <- live_selection(state), do: Selection.range(sel)
 
@@ -5685,7 +5530,7 @@ defmodule Geex.Loop do
   end
 
   # Move the selected text along its line; the selection stays on it, its ends as they were.
-  defp move_text(state, how, text) do
+  defp move_text(%State{} = state, how, text) do
     with %Selection{anchor: anchor, active: active} <- live_selection(state),
          {cmd, from, to} <- Keymap.move_text(text, Selection.range(live_selection(state)), how),
          {:ok, %{text: after_text} = snap} <- safe_dispatch(cmd) do
@@ -5707,14 +5552,14 @@ defmodule Geex.Loop do
 
   # An opener or a quote typed over a selection wraps it, while pairs close as you type
   # (roadmap item 19).
-  defp wrap_closer({:char, g}, %{auto_close: true}), do: Keymap.wrap_closer(g)
+  defp wrap_closer({:char, g}, %State{auto_close: true}), do: Keymap.wrap_closer(g)
   defp wrap_closer(_event, _state), do: nil
 
   # Wrap the selection in `open`…`close`; the selection stays on what it held, moved in by the
   # opener, with the cursor at its end. One recorded edit on one line; across lines two inserts,
   # the closer then the opener (two Alt+Z), so the lines between keep who wrote them (blame
   # spans whatever one command changes, the review of item 19).
-  defp wrap(state, {{l1, c1} = from, {l2, c2} = to} = range, open, close, text) do
+  defp wrap(%State{} = state, {{l1, c1} = from, {l2, c2} = to} = range, open, close, text) do
     {result, state} =
       if l1 == l2 do
         with {:ok, inner} <- Doc.slice(Doc.new(text), range),
@@ -5759,7 +5604,7 @@ defmodule Geex.Loop do
 
   # Replace the selection with what was typed, one recorded edit on the shared path; the cursor
   # lands after it and the selection is gone.
-  defp type_over(state, {from, _to} = range, typed, text),
+  defp type_over(%State{} = state, {from, _to} = range, typed, text),
     do:
       apply_clipboard_edit(
         state,
@@ -5769,15 +5614,15 @@ defmodule Geex.Loop do
 
   # The typing assists (roadmap item 19, ADR-0045), while their settings are on: an action for
   # the key, or `nil` to let the keymap resolve it as it would without them.
-  defp assist({:char, _} = event, cursor, text, %{auto_close: true} = state, pairs),
+  defp assist({:char, _} = event, cursor, text, %State{auto_close: true} = state, pairs),
     do: Keymap.autoclose(event, cursor, text, pairs, Keymap.kind_opts(current_path(state)))
 
-  defp assist({:key, :backspace}, cursor, text, state, pairs) do
+  defp assist({:key, :backspace}, cursor, text, %State{} = state, pairs) do
     (state.auto_close && Keymap.unpair(cursor, text, pairs)) ||
       (state.auto_indent && Keymap.dedent(cursor, text, state.tab_size)) || nil
   end
 
-  defp assist({:key, :enter}, cursor, text, %{auto_indent: true} = state, _pairs) do
+  defp assist({:key, :enter}, cursor, text, %State{auto_indent: true} = state, _pairs) do
     Keymap.newline(cursor, text, indent_unit(text, state), Keymap.kind_opts(current_path(state)))
   end
 
@@ -5785,35 +5630,35 @@ defmodule Geex.Loop do
 
   # The closers the loop tracks for the current tab, unless a selection is live (a step-over
   # mustn't extend it, the review of item 19).
-  defp live_pairs(%{closers: %{buffer: b, pairs: pairs}, selection: nil} = state),
+  defp live_pairs(%State{closers: %{buffer: b, pairs: pairs}, selection: nil} = state),
     do: if(current_buffer(state) == b, do: pairs, else: [])
 
   defp live_pairs(_state), do: []
 
-  defp current_path(state),
+  defp current_path(%State{} = state),
     do: with(pid when is_pid(pid) <- current_buffer(state), do: safe_status(pid)[:path])
 
   # One indent level for the current file holding `text`: a tab or the tab size's spaces, by the
   # "Indent with" setting, the file's kind and its indented lines (`Keymap.indent_with/3`).
-  defp indent_unit(text, state) do
+  defp indent_unit(text, %State{} = state) do
     case indent_with(text, state) do
       :tabs -> "\t"
       :spaces -> String.duplicate(" ", state.tab_size)
     end
   end
 
-  defp indent_with(text, state),
+  defp indent_with(text, %State{} = state),
     do: Keymap.indent_with(text, current_path(state), state.indent_with)
 
   # The other kind of indent level from `indent_unit/2`'s (`indent-other`, ADR-0050).
-  defp other_unit(text, state) do
+  defp other_unit(text, %State{} = state) do
     case Keymap.other_indent(indent_with(text, state)) do
       :tabs -> "\t"
       :spaces -> String.duplicate(" ", state.tab_size)
     end
   end
 
-  defp resolve_key(event, cursor, text, state) do
+  defp resolve_key(event, cursor, text, %State{} = state) do
     # Tab follows the file: a tab where it indents with tabs, else the tab size's spaces, which
     # the keymap doesn't hold (roadmap item 18.7).
     pairs = live_pairs(state)
@@ -5898,7 +5743,7 @@ defmodule Geex.Loop do
   # Apply one plain action against the current cursor + text — reached from a chord
   # (apply_key) or a typed verb (submit_minibuffer). Quit stops the VM so the app's
   # shutdown restores the terminal.
-  defp apply_action(action, cursor, text, state) do
+  defp apply_action(action, cursor, text, %State{} = state) do
     case action do
       :search ->
         open_search(state)
@@ -6067,9 +5912,10 @@ defmodule Geex.Loop do
   # that is behind merges first (ADR-0034 §3); a merge with conflicts doesn't write, and the
   # buffer's own notice says so. A failure (`{:error, :no_path}` on a scratch buffer, a posix
   # error) leaves the marker set — a real echo/message area is a deferred minibuffer slice.
-  defp do_save(%{saving: %{}} = state), do: schedule_repaint(%{state | notice: "still saving"})
+  defp do_save(%State{saving: %{}} = state),
+    do: schedule_repaint(%{state | notice: "still saving"})
 
-  defp do_save(state) do
+  defp do_save(%State{} = state) do
     opts = [
       force: state.save_armed,
       final_newline: state.final_newline,
@@ -6099,7 +5945,7 @@ defmodule Geex.Loop do
 
   @save_slow_ms 150
 
-  defp start_save(kind, files, state) do
+  defp start_save(kind, files, %State{} = state) do
     flag = SaveFlag.new()
     loop = self()
     {pid, ref} = spawn_monitor(fn -> save_files(files, flag, loop) end)
@@ -6147,7 +5993,7 @@ defmodule Geex.Loop do
   # reported, and its process, which can begin no write from here, ends on its own (it isn't
   # killed: a kill mid `git merge-file` would leave its temporary directory, mod-verify's review).
   # While a write is under way, it finishes that write and stops after it.
-  defp cancel_save(%{saving: %{flag: flag, pid: pid, ref: ref}} = state) do
+  defp cancel_save(%State{saving: %{flag: flag, pid: pid, ref: ref}} = state) do
     case SaveFlag.cancel(flag) do
       :cancelled ->
         Process.demonitor(ref, [:flush])
@@ -6159,7 +6005,7 @@ defmodule Geex.Loop do
   end
 
   # The results a stopped save sent before it stopped.
-  defp drain_saved(pid, state) do
+  defp drain_saved(pid, %State{} = state) do
     receive do
       {:geex_saved_file, ^pid, path, result} -> drain_saved(pid, saved_file(path, result, state))
       {:geex_saved, ^pid} -> drain_saved(pid, state)
@@ -6169,13 +6015,13 @@ defmodule Geex.Loop do
     end
   end
 
-  defp saved_file(path, result, %{saving: saving} = state) do
+  defp saved_file(path, result, %State{saving: saving} = state) do
     with {:ok, written} <- result, do: Edits.saved(written)
     %{state | saving: %{saving | results: [{path, result} | saving.results]}}
   end
 
   # The save is over (`how`: :done, :cancelled, :failed): say how it went.
-  defp finish_save(how, %{saving: saving} = state) do
+  defp finish_save(how, %State{saving: saving} = state) do
     results = Enum.reverse(saving.results)
     how = if how == :done and saving.cancel, do: :cancelled, else: how
     schedule_repaint(save_said(saving.kind, results, saving.paths, how, %{state | saving: nil}))
@@ -6185,15 +6031,19 @@ defmodule Geex.Loop do
 
   # Ctrl-O's one file, as before (a conflict, a leftover conflict block, `ADR-0034 §3`).
   # A cancel that came while its write was under way: the write finished.
-  defp save_said(:one, [{_path, {:ok, _}}], _paths, :cancelled, state),
+  defp save_said(:one, [{_path, {:ok, _}}], _paths, :cancelled, %State{} = state),
     do: %{state | notice: "saved (it was already writing)"}
 
-  defp save_said(:one, [{_path, result}], _paths, _how, state), do: one_saved(result, state)
-  defp save_said(:one, [], _paths, :cancelled, state), do: %{state | notice: "save cancelled"}
-  defp save_said(:one, [], _paths, _how, state), do: %{state | notice: @save_failed}
+  defp save_said(:one, [{_path, result}], _paths, _how, %State{} = state),
+    do: one_saved(result, state)
+
+  defp save_said(:one, [], _paths, :cancelled, %State{} = state),
+    do: %{state | notice: "save cancelled"}
+
+  defp save_said(:one, [], _paths, _how, %State{} = state), do: %{state | notice: @save_failed}
 
   # `save-all`: how many were written, and which weren't (refused, failed, or never reached).
-  defp save_said(:all, results, paths, how, state) do
+  defp save_said(:all, results, paths, how, %State{} = state) do
     saved = Enum.count(results, &match?({_, {:ok, _}}, &1))
     done = Map.new(results)
 
@@ -6213,9 +6063,9 @@ defmodule Geex.Loop do
     %{state | notice: lead <> counted <> unsaved}
   end
 
-  defp one_saved({:ok, _path}, state), do: state
+  defp one_saved({:ok, _path}, %State{} = state), do: state
 
-  defp one_saved({:markers, line}, state) do
+  defp one_saved({:markers, line}, %State{} = state) do
     %{
       state
       | notice:
@@ -6224,44 +6074,46 @@ defmodule Geex.Loop do
     }
   end
 
-  defp one_saved({:error, :cancelled}, state), do: %{state | notice: "save cancelled"}
+  defp one_saved({:error, :cancelled}, %State{} = state), do: %{state | notice: "save cancelled"}
 
-  defp one_saved({:error, :saving}, state),
+  defp one_saved({:error, :saving}, %State{} = state),
     do: %{state | notice: "not saved: another save is writing it"}
 
-  defp one_saved({:error, :held}, state),
+  defp one_saved({:error, :held}, %State{} = state),
     do: %{state | notice: "not saved: it is being renamed, deleted or closed"}
 
   # Never opened: one would wait for a reader that may never come (`Geex.Disk`, BUG-22).
-  defp one_saved({:error, :not_regular}, state),
+  defp one_saved({:error, :not_regular}, %State{} = state),
     do: %{state | notice: "not saved: the file is now a FIFO, a device or a socket"}
 
   # A conflict says so through the buffer's own notice; a failed write leaves the [+] marker.
-  defp one_saved(_reported, state), do: state
+  defp one_saved(_reported, %State{} = state), do: state
 
   # After a save: leave, as a quit asked; or quit now it is done (the unsaved check again).
-  defp after_save(quit, state) when quit in [:now, :shutdown], do: exit_editor(state)
-  defp after_save(:waiting, state), do: quit(state)
-  defp after_save(nil, state), do: state
+  defp after_save(quit, %State{} = state) when quit in [:now, :shutdown], do: exit_editor(state)
+  defp after_save(:waiting, %State{} = state), do: quit(state)
+  defp after_save(nil, %State{} = state), do: state
 
   # The save under way on the status line once it has run past `@save_slow_ms`, and what a quit
   # waiting on it can do.
   # What a quit can do comes first and the file last, short, so a narrow status line clips the
   # name, not the warning (mod-verify's review).
-  defp saving_label(%{saving: %{quit: :waiting} = saving}) do
+  defp saving_label(%State{saving: %{quit: :waiting} = saving}) do
     "  quits once saved (quit again cuts the save short; Esc: stay): saving " <>
       saving_names(saving) <> "…"
   end
 
-  defp saving_label(%{saving: %{quit: :now} = saving}) do
+  defp saving_label(%State{saving: %{quit: :now} = saving}) do
     "  leaving once written (cut short after #{div(@cut_after_ms, 1000)} s): writing " <>
       writing_name(saving) <> "…"
   end
 
-  defp saving_label(%{saving: %{quit: :shutdown} = saving}),
+  defp saving_label(%State{saving: %{quit: :shutdown} = saving}),
     do: "  leaving once saved (quit again cuts it short): saving #{writing_name(saving)}…"
 
-  defp saving_label(%{saving: %{slow: true} = saving}), do: "  saving #{saving_names(saving)}…"
+  defp saving_label(%State{saving: %{slow: true} = saving}),
+    do: "  saving #{saving_names(saving)}…"
+
   defp saving_label(_state), do: ""
 
   defp saving_names(%{paths: [path]}), do: Path.basename(path)
@@ -6286,18 +6138,18 @@ defmodule Geex.Loop do
   @search_first "nothing to replace: search the file first (Alt+Q)"
   @search_all_first "nothing to replace: search the project first (search-all)"
 
-  defp start_replace(_scope, _text, %{replace: %{}} = state),
+  defp start_replace(_scope, _text, %State{replace: %{}} = state),
     do: %{state | notice: "a replace is still being worked out"}
 
   # Bare: the command line again, with the query to edit into the replacement.
-  defp start_replace(:file, "", state) do
+  defp start_replace(:file, "", %State{} = state) do
     case state.search.query do
       q when q in [nil, ""] -> %{state | notice: @search_first}
       q -> schedule_repaint(%{state | minibuffer: Minibuffer.open(:command, "replace " <> q)})
     end
   end
 
-  defp start_replace(:all, "", state) do
+  defp start_replace(:all, "", %State{} = state) do
     case state.output do
       %Output{search: %{query: q}} ->
         schedule_repaint(%{state | minibuffer: Minibuffer.open(:command, "replace-all " <> q)})
@@ -6307,7 +6159,7 @@ defmodule Geex.Loop do
     end
   end
 
-  defp start_replace(:file, text, state) do
+  defp start_replace(:file, text, %State{} = state) do
     cond do
       preview_current?(state) ->
         %{state | notice: @read_only}
@@ -6328,7 +6180,7 @@ defmodule Geex.Loop do
     end
   end
 
-  defp start_replace(:all, text, %{output: %Output{search: %{query: query}} = out} = state) do
+  defp start_replace(:all, text, %State{output: %Output{search: %{query: query}} = out} = state) do
     cond do
       out.status == :running ->
         %{state | notice: "the search is still running"}
@@ -6342,10 +6194,10 @@ defmodule Geex.Loop do
     end
   end
 
-  defp start_replace(:all, _text, state), do: %{state | notice: @search_all_first}
+  defp start_replace(:all, _text, %State{} = state), do: %{state | notice: @search_all_first}
 
   # Run `fun` in a process of its own; its answer comes back as `{:geex_replace, pid, answer}`.
-  defp replace_task(state, step, scope, fun) do
+  defp replace_task(%State{} = state, step, scope, fun) do
     loop = self()
 
     {pid, ref} =
@@ -6403,10 +6255,10 @@ defmodule Geex.Loop do
   end
 
   # A plan worked out: ask; nothing to replace says so. A replace done: say what happened.
-  defp replace_answer({:plan, _scope, []}, state),
+  defp replace_answer({:plan, _scope, []}, %State{} = state),
     do: %{state | notice: "nothing to replace: no match"}
 
-  defp replace_answer({:plan, scope, plans}, state) do
+  defp replace_answer({:plan, scope, plans}, %State{} = state) do
     n = plans |> Enum.map(& &1.count) |> Enum.sum()
     files = length(plans)
 
@@ -6422,7 +6274,7 @@ defmodule Geex.Loop do
     %{state | minibuffer: Minibuffer.ask(:confirm, question), asking: {:replace, scope, plans}}
   end
 
-  defp replace_answer({:apply, scope, results}, state) do
+  defp replace_answer({:apply, scope, results}, %State{} = state) do
     done = for {:ok, plan} <- results, do: plan
     changed = for {:changed, plan} <- results, do: name_of(plan.path)
     n = done |> Enum.map(& &1.count) |> Enum.sum()
@@ -6453,7 +6305,7 @@ defmodule Geex.Loop do
   defp name_of(path), do: FileOps.name(path, file_root())
 
   # A yes: each file's command through the one shared path, off the key loop.
-  defp apply_replace(state, scope, plans),
+  defp apply_replace(%State{} = state, scope, plans),
     do: replace_task(state, :apply, scope, fn -> Enum.map(plans, &apply_plan/1) end)
 
   # An open buffer: only at the change clock the plan was worked out at. A closed file: opened in
@@ -6492,9 +6344,10 @@ defmodule Geex.Loop do
   # `save-all`: every buffer with unsaved edits, saved as Ctrl-O saves the one you're in
   # (`Reconcile.save/2`: one behind merges first; a conflict or a leftover conflict block isn't
   # written), off the key loop like it. The notice counts them and names the ones not saved.
-  defp save_all(%{saving: %{}} = state), do: schedule_repaint(%{state | notice: "still saving"})
+  defp save_all(%State{saving: %{}} = state),
+    do: schedule_repaint(%{state | notice: "still saving"})
 
-  defp save_all(state) do
+  defp save_all(%State{} = state) do
     opts = [final_newline: state.final_newline]
 
     files =
@@ -6518,9 +6371,9 @@ defmodule Geex.Loop do
   # Show `path`, opening it if needed (`open PATH`, ADR-0034). A relative path is from the
   # project root, as for the file operations and the finder, and may not leave it; an absolute
   # one goes anywhere (ADR-0037's 2026-10-19 amendment).
-  defp do_open(path, state), do: with_path(state, path, &open_full(path, &1, state))
+  defp do_open(path, %State{} = state), do: with_path(state, path, &open_full(path, &1, state))
 
-  defp open_full(path, full, state) do
+  defp open_full(path, full, %State{} = state) do
     cond do
       Geex.Disk.dir?(full) ->
         %{state | notice: "#{path} is a directory"}
@@ -6546,12 +6399,12 @@ defmodule Geex.Loop do
 
   # The buffer is in the loop's save, or another save is writing it (ADR-0035's 2026-11-15
   # amendment): a tab or pane closing it would end it mid-save.
-  defp being_saved?(state, pid) do
+  defp being_saved?(%State{} = state, pid) do
     status = safe_status(pid) || %{}
     status[:saving] == true or (state.saving != nil and status[:path] in state.saving.paths)
   end
 
-  defp do_close(state) do
+  defp do_close(%State{} = state) do
     case Panes.current(state.panes) do
       nil ->
         close_active(state)
@@ -6598,7 +6451,7 @@ defmodule Geex.Loop do
     end
   end
 
-  defp close_active(state) do
+  defp close_active(%State{} = state) do
     notice =
       case Session.close_active() do
         {:ok, label} -> "closed " <> Path.basename(label)
@@ -6612,7 +6465,7 @@ defmodule Geex.Loop do
 
   # Take in what the disk holds now (Alt+D / `fast-forward`, ADR-0034 §1). The buffer's change
   # notification repaints; a merge with conflicts sends its own notice.
-  defp do_fast_forward(state) do
+  defp do_fast_forward(%State{} = state) do
     notice =
       case on_active_buffer(&Reconcile.fast_forward/1) do
         {:fast_forwarded, snapshot, 0} -> "caught up with the disk" <> credited(snapshot)
@@ -6640,7 +6493,7 @@ defmodule Geex.Loop do
   # any other cursor move refreshes the goal from where it landed. A live selection
   # extends to the new cursor (the cursor *is* its active end, ADR-0029), unless it is still the
   # match a search selected: the move drops that, as other editors do (ADR-0053, 2026-11-13).
-  defp apply_move(state, event, new_cursor, text) do
+  defp apply_move(%State{} = state, event, new_cursor, text) do
     {final, goal} =
       if Keymap.vertical?(event) do
         {Keymap.apply_goal(new_cursor, state.goal, text), state.goal}
@@ -6670,24 +6523,24 @@ defmodule Geex.Loop do
 
   # A collapsed selection (e.g. Alt+S with no motion yet) selects nothing — copy/cut are
   # no-ops that leave you in highlight mode, never pushing "" or recording a no-op delete.
-  defp do_copy(%{selection: nil} = state, _text), do: state
+  defp do_copy(%State{selection: nil} = state, _text), do: state
 
-  defp do_copy(%{selection: sel} = state, _text)
+  defp do_copy(%State{selection: sel} = state, _text)
        when is_struct(sel, Selection) and sel.anchor == sel.active, do: state
 
-  defp do_copy(%{selection: sel} = state, text) do
+  defp do_copy(%State{selection: sel} = state, text) do
     with {:ok, copied} <- Doc.slice(Doc.new(text), Selection.range(sel)),
          do: clip(copied)
 
     %{state | selection: nil}
   end
 
-  defp do_cut(%{selection: nil} = state, _text), do: state
+  defp do_cut(%State{selection: nil} = state, _text), do: state
 
-  defp do_cut(%{selection: sel} = state, _text)
+  defp do_cut(%State{selection: sel} = state, _text)
        when is_struct(sel, Selection) and sel.anchor == sel.active, do: state
 
-  defp do_cut(%{selection: sel} = state, text) do
+  defp do_cut(%State{selection: sel} = state, text) do
     range = Selection.range(sel)
     {from, _to} = range
 
@@ -6706,7 +6559,7 @@ defmodule Geex.Loop do
     TerminalIO.copy(text)
   end
 
-  defp do_paste(state, cursor, text) do
+  defp do_paste(%State{} = state, cursor, text) do
     case Clipboard.top() do
       "" ->
         state
@@ -6728,7 +6581,7 @@ defmodule Geex.Loop do
 
   # Dispatch a clipboard-produced edit on the one shared path, then place the cursor and
   # refresh the goal from the post-edit text; always clears the selection.
-  defp apply_clipboard_edit(state, cmd, landing) do
+  defp apply_clipboard_edit(%State{} = state, cmd, landing) do
     case safe_dispatch(cmd) do
       {:ok, %{text: after_text}} ->
         set_cursor(landing)
@@ -6786,7 +6639,7 @@ defmodule Geex.Loop do
 
   # A step of several commands (a fast-forward's hunks, a revert's, a trimming save: ADR-0031's
   # 2026-11-12 amendment) moves in one press; the notice says how many edits it was.
-  defp do_undo(state) do
+  defp do_undo(%State{} = state) do
     case safe_undo() do
       {:ok, %{text: text} = snap, command} ->
         state
@@ -6798,7 +6651,7 @@ defmodule Geex.Loop do
     end
   end
 
-  defp do_redo(state) do
+  defp do_redo(%State{} = state) do
     case safe_redo() do
       {:ok, %{text: text} = snap, command} ->
         state
@@ -6810,15 +6663,15 @@ defmodule Geex.Loop do
     end
   end
 
-  defp step_notice(state, verb, %{step: n}) when n > 1,
+  defp step_notice(%State{} = state, verb, %{step: n}) when n > 1,
     do: %{state | notice: "#{verb} #{n} edits"}
 
-  defp step_notice(state, _verb, _snap), do: state
+  defp step_notice(%State{} = state, _verb, _snap), do: state
 
   # Move the cursor to `target` (clamped to the post-op text), refresh the goal, drop any
   # selection. The buffer's change notification also scheduled a repaint and cleared the
   # selection; positioning the cursor is what undo/redo add on top.
-  defp place_after_history_op(state, target, text) do
+  defp place_after_history_op(%State{} = state, target, text) do
     cursor = clamp_cursor(target, text)
     set_cursor(cursor)
     %{state | selection: nil, goal: Keymap.goal_column(cursor, text)}
@@ -6856,7 +6709,7 @@ defmodule Geex.Loop do
   # Take back the change under the cursor (ADR-0033 §7), after showing it: the lines it would
   # change are marked and the minibuffer asks (ADR-0033's 2026-11-18 amendment). A refusal is
   # said at once. The buffer's change notification repaints once it is applied.
-  defp do_revert(state, {line, _col}, scope) do
+  defp do_revert(%State{} = state, {line, _col}, scope) do
     planned =
       on_active_buffer(fn pid ->
         with {:ok, plan, info} <- Buffer.plan_revert(pid, line, scope), do: {:ok, pid, plan, info}
@@ -6879,7 +6732,7 @@ defmodule Geex.Loop do
   end
 
   # A yes to the revert's question: made exactly as planned, unless the buffer changed meanwhile.
-  defp apply_revert(state, pid, plan, info) do
+  defp apply_revert(%State{} = state, pid, plan, info) do
     result =
       try do
         Buffer.apply_revert(pid, plan)
@@ -6972,12 +6825,12 @@ defmodule Geex.Loop do
 
   ## Search (ADR-0053): Alt+Q searches the file as the query is typed, its match the selection;
   ## Alt+N selects the next match. One set of matches (`Geex.Search`) serves the selection, the
-  ## count and the highlights; a text past `@search_inline` bytes is searched in a process of its
+  ## count and the highlights; a text past `state.search.inline` bytes is searched in a process of its
   ## own, and only the newest search's answer counts (ADR-0035).
 
   # Alt+Q: open the `search:` prompt on the last file pane (Q7), pre-filled with a one-line
   # selection's text, the search starting where the selection does (R4).
-  defp open_search(state) do
+  defp open_search(%State{} = state) do
     state = %{state | focus: :editor} |> off_preview()
 
     with false <- preview_current?(state),
@@ -7005,7 +6858,7 @@ defmodule Geex.Loop do
   end
 
   # From a preview, the pane it was opened from, when that pane still shows a file.
-  defp off_preview(state) do
+  defp off_preview(%State{} = state) do
     with true <- preview_current?(state),
          %{from: from} <- Panes.current(state.panes),
          %{} <- state.panes.panes[from] do
@@ -7027,7 +6880,7 @@ defmodule Geex.Loop do
 
   # The prompt's query changed: select its first match from where the search started, or, for
   # an empty query, put back what was there (R4: nothing searched, not "no match").
-  defp search_typed(%{search: %{prompt: %{} = prompt}} = state) do
+  defp search_typed(%State{search: %{prompt: %{} = prompt}} = state) do
     search = %{state.search | note: nil}
     state = %{state | search: search}
 
@@ -7041,11 +6894,11 @@ defmodule Geex.Loop do
     end
   end
 
-  defp search_typed(state), do: state
+  defp search_typed(%State{} = state), do: state
 
   # Alt+N: the next match after the selection, or the cursor (R4), wrapping. In the prompt, of
   # what is typed (Logan: it stays open); outside, of the last query, else the selection's text.
-  defp next_match(%{search: %{prompt: %{}}} = state) do
+  defp next_match(%State{search: %{prompt: %{}}} = state) do
     with query when query != "" <- Minibuffer.value(state.minibuffer),
          {:ok, snap} <- safe_session_view() do
       find(state, query, {next_from(state, snap), 1}, :press, snap)
@@ -7057,7 +6910,7 @@ defmodule Geex.Loop do
   # A `!` command's locations (ADR-0042's 2026-11-23 amendment). While more may come (the command
   # runs, or lines wait on the resolver), a press with none yet searches the file but keeps the
   # output as what Alt+N steps; with none to come, the file's matches are Alt+N's again.
-  defp next_match(%{search: %{last: :output}} = state) do
+  defp next_match(%State{search: %{last: :output}} = state) do
     case output_steps(state) do
       {:step, out} ->
         case Output.next_link(out, out.at) do
@@ -7074,13 +6927,13 @@ defmodule Geex.Loop do
     end
   end
 
-  defp next_match(%{search: %{last: :project}} = state) do
+  defp next_match(%State{search: %{last: :project}} = state) do
     if project_results?(state),
       do: next_result(state),
       else: next_match(put_in(state.search.last, :file))
   end
 
-  defp next_match(state) do
+  defp next_match(%State{} = state) do
     state = %{state | focus: :editor} |> off_preview()
 
     with {:ok, %{text: text} = snap} <- safe_session_view(),
@@ -7094,11 +6947,11 @@ defmodule Geex.Loop do
     end
   end
 
-  defp next_from(state, %{cursor: cursor}),
+  defp next_from(%State{} = state, %{cursor: cursor}),
     do: Search.after_position(state.selection && Selection.range(state.selection), cursor)
 
   # The key the bindings give `command`, as the help writes it, or its name.
-  defp key_name(state, command) do
+  defp key_name(%State{} = state, command) do
     case Bindings.keys(state.keys, command) do
       [key | _] -> Bindings.label(key)
       [] -> "`#{command}`"
@@ -7109,7 +6962,7 @@ defmodule Geex.Loop do
   # (`goal`). The answer for this buffer, version and query is kept, so Alt+N after it costs a
   # binary search; a small text is searched here; a bigger one in a process of its own, and a
   # press while it runs adds to the goal rather than starting again (R8).
-  defp find(state, query, goal, how, snap \\ nil) do
+  defp find(%State{} = state, query, goal, how, snap \\ nil) do
     with {:ok, %{text: text} = snap} <- if(snap, do: {:ok, snap}, else: safe_session_view()),
          buffer when is_pid(buffer) <- current_buffer(state) do
       key = {buffer, snap.seq, query}
@@ -7154,13 +7007,13 @@ defmodule Geex.Loop do
   # answer arriving after Esc, a motion or another file selects nothing (it is kept, as `found`).
   defp pending(_state, _snap, nil), do: nil
 
-  defp pending(state, snap, {from, n}),
+  defp pending(%State{} = state, snap, {from, n}),
     do: %{from: from, n: n, shown: false, buffer: current_buffer(state), at: here(state, snap)}
 
-  defp here(state, %{cursor: cursor}), do: {cursor, state.selection}
+  defp here(%State{} = state, %{cursor: cursor}), do: {cursor, state.selection}
 
   # Whether the goal still holds: the same buffer in view, the cursor and selection untouched.
-  defp goal_holds?(state, %{buffer: buffer, at: at}) do
+  defp goal_holds?(%State{} = state, %{buffer: buffer, at: at}) do
     with ^buffer <- current_buffer(state),
          {:ok, snap} <- safe_session_view() do
       here(state, snap) == at
@@ -7171,7 +7024,7 @@ defmodule Geex.Loop do
 
   # The search in a process of its own: the first match from the goal's start as soon as it is
   # found (R7), then every match. The one it replaces is stopped (R6).
-  defp start_search(state, text, {_buffer, _seq, query} = key, goal) do
+  defp start_search(%State{} = state, text, {_buffer, _seq, query} = key, goal) do
     state = stop_search(state)
     loop = self()
     first = goal && goal.n == 1 && goal.from
@@ -7192,19 +7045,19 @@ defmodule Geex.Loop do
     %{state | search: search}
   end
 
-  defp stop_search(%{search: %{task: %{pid: pid, ref: ref}}} = state) do
+  defp stop_search(%State{search: %{task: %{pid: pid, ref: ref}}} = state) do
     Process.demonitor(ref, [:flush])
     Process.exit(pid, :kill)
     put_in(state.search.task, nil)
   end
 
-  defp stop_search(state), do: state
+  defp stop_search(%State{} = state), do: state
 
   # The first match, for a goal still starting where it was asked from (a press after a move
   # starts a goal of its own, which this answer isn't for).
   defp search_answered(
          {:first, from, first},
-         %{search: %{goal: %{n: 1, shown: false, from: from} = g}} = state
+         %State{search: %{goal: %{n: 1, shown: false, from: from} = g}} = state
        ) do
     if goal_holds?(state, g) do
       state =
@@ -7224,9 +7077,9 @@ defmodule Geex.Loop do
     end
   end
 
-  defp search_answered({:first, _from, _first}, state), do: state
+  defp search_answered({:first, _from, _first}, %State{} = state), do: state
 
-  defp search_answered({:all, packed}, %{search: %{task: %{ref: ref, key: key}}} = state) do
+  defp search_answered({:all, packed}, %State{search: %{task: %{ref: ref, key: key}}} = state) do
     Process.demonitor(ref, [:flush])
     goal = state.search.goal
     search = %{state.search | task: nil, goal: nil, found: %{key: key, packed: packed}}
@@ -7242,9 +7095,9 @@ defmodule Geex.Loop do
   end
 
   # Select the `n`-th match at or after `from` in `packed`, wrapping; none: say so.
-  defp apply_found(state, _packed, nil), do: state
+  defp apply_found(%State{} = state, _packed, nil), do: state
 
-  defp apply_found(state, packed, {from, n}) do
+  defp apply_found(%State{} = state, packed, {from, n}) do
     case Search.next_at(packed, from) do
       nil ->
         no_match(state)
@@ -7256,7 +7109,7 @@ defmodule Geex.Loop do
     end
   end
 
-  defp select_match(state, {l, s, e}, wrapped?) do
+  defp select_match(%State{} = state, {l, s, e}, wrapped?) do
     set_cursor({l, e})
     sel = Selection.new({l, s}) |> Selection.extend({l, e})
     panes = Panes.update_current(state.panes, &%{&1 | hold: nil})
@@ -7270,17 +7123,17 @@ defmodule Geex.Loop do
 
   # No match: in the prompt the selection clears and the cursor goes back to where the search
   # started; outside it, a notice.
-  defp no_match(%{search: %{prompt: %{saved: saved}}} = state) do
+  defp no_match(%State{search: %{prompt: %{saved: saved}}} = state) do
     set_cursor(saved.cursor)
     %{state | selection: nil}
   end
 
-  defp no_match(state),
+  defp no_match(%State{} = state),
     do: %{state | notice: "no match for “#{Geex.Text.slice(state.search.query || "", 0, 40)}”"}
 
   # Put back the cursor, selection, goal and scroll the prompt opened on (Esc, an emptied
   # query). A selection made before the text changed under the prompt no longer fits it (R9).
-  defp put_back(state, saved) do
+  defp put_back(%State{} = state, saved) do
     set_cursor(saved.cursor)
 
     fresh? =
@@ -7300,7 +7153,7 @@ defmodule Geex.Loop do
 
   # Enter: keep the match selected, the query remembered; an empty prompt runs the last query
   # again (Q4).
-  defp submit_search(state) do
+  defp submit_search(%State{} = state) do
     query = Minibuffer.value(state.minibuffer)
 
     cond do
@@ -7326,23 +7179,26 @@ defmodule Geex.Loop do
     end
   end
 
-  defp close_search(state), do: close_minibuffer(state)
+  defp close_search(%State{} = state), do: close_minibuffer(state)
 
   # Esc: everything as it was, the matches no longer shown.
-  defp cancel_search(%{search: %{prompt: %{saved: saved}}} = state) do
+  defp cancel_search(%State{search: %{prompt: %{saved: saved}}} = state) do
     state = stop_search(state)
     state = put_back(state, saved)
     close_search(%{state | search: %{state.search | active: false, goal: nil}})
   end
 
-  defp cancel_search(state), do: close_search(state)
+  defp cancel_search(%State{} = state), do: close_search(state)
 
   # Before a frame: the matches shown follow the text (Q2) and the file in view. A search whose
   # key no longer fits starts again; with the prompt open it selects again from where the
   # search started, clamped to the text (R9).
   # Takes the frame's own snapshot of the active buffer (one read, not two); says whether it
   # searched, as a search can move the cursor the frame then draws.
-  defp refresh_search(%{search: %{active: true}} = state, {:ok, %{seq: seq, text: text} = snap}) do
+  defp refresh_search(
+         %State{search: %{active: true}} = state,
+         {:ok, %{seq: seq, text: text} = snap}
+       ) do
     query = active_query(state)
 
     with true <- is_binary(query) and query != "",
@@ -7363,10 +7219,10 @@ defmodule Geex.Loop do
     end
   end
 
-  defp refresh_search(state, _active), do: {state, false}
+  defp refresh_search(%State{} = state, _active), do: {state, false}
 
-  defp active_query(%{search: %{prompt: %{}}, minibuffer: mb}), do: Minibuffer.value(mb)
-  defp active_query(%{search: %{query: query}}), do: query
+  defp active_query(%State{search: %{prompt: %{}}, minibuffer: mb}), do: Minibuffer.value(mb)
+  defp active_query(%State{search: %{query: query}}), do: query
 
   # The matches to draw on `buffer` at this version, when a search is showing them.
   defp search_found(
@@ -7381,9 +7237,9 @@ defmodule Geex.Loop do
 
   # "3 of 12": where the selection is among the matches, or how many there are; "…" while
   # they're being counted; "no match".
-  defp search_count(%{search: %{task: %{}}}), do: "…"
+  defp search_count(%State{search: %{task: %{}}}), do: "…"
 
-  defp search_count(%{search: %{found: %{key: {_, _, q}, packed: packed}}} = state) do
+  defp search_count(%State{search: %{found: %{key: {_, _, q}, packed: packed}}} = state) do
     cond do
       q != active_query(state) ->
         ""
@@ -7415,7 +7271,7 @@ defmodule Geex.Loop do
   ## General setting) runs `git grep` (or `grep -r`) through `Geex.Shell` into the output pane,
   ## the first 5,000 lines kept; Alt+N then opens the next result, selecting its match.
 
-  defp open_project_search(state, mode) do
+  defp open_project_search(%State{} = state, mode) do
     fill =
       case safe_session_view() do
         {:ok, %{text: text}} ->
@@ -7428,9 +7284,10 @@ defmodule Geex.Loop do
     %{state | minibuffer: Minibuffer.prefill(mode, fill)}
   end
 
-  defp run_project_search(%{shell: %{}} = state, _query, _mode), do: %{state | notice: @running}
+  defp run_project_search(%State{shell: %{}} = state, _query, _mode),
+    do: %{state | notice: @running}
 
-  defp run_project_search(state, query, mode) do
+  defp run_project_search(%State{} = state, query, mode) do
     root = file_root()
     git? = Geex.Disk.exists?(Path.join(root, ".git"))
 
@@ -7468,13 +7325,16 @@ defmodule Geex.Loop do
 
   # Whether the output pane still holds the last project search's results (a later `!` replaces
   # them: Alt+N is the file's again, Q14).
-  defp project_results?(%{output: %Output{search: %{query: q}}, search: %{project: %{query: q}}}),
-    do: true
+  defp project_results?(%State{
+         output: %Output{search: %{query: q}},
+         search: %{project: %{query: q}}
+       }),
+       do: true
 
   defp project_results?(_state), do: false
 
   # Whether Alt+N can step the output pane's locations now, later, or not at all.
-  defp output_steps(%{output: %Output{search: nil} = out} = state) do
+  defp output_steps(%State{output: %Output{search: nil} = out} = state) do
     cond do
       Output.links?(out) -> {:step, out}
       state.shell != nil or (state.resolver != nil and Output.pending?(out)) -> :later
@@ -7487,7 +7347,7 @@ defmodule Geex.Loop do
   # Alt+N: the next result line after the one last opened (or the pane's highlight), wrapping:
   # one stop per line (Q13), lines that name no file passed over. The resolver's answers say
   # which do (ADR-0042's 2026-11-23 amendment): no look at the disk here (BUG-26).
-  defp next_result(%{output: out, search: %{project: project}} = state) do
+  defp next_result(%State{output: out, search: %{project: project}} = state) do
     case Output.next_link(out, project.at) do
       nil -> %{state | notice: "no results to step through"}
       {i, wrapped?} -> open_result(state, i, wrapped?)
@@ -7495,7 +7355,7 @@ defmodule Geex.Loop do
   end
 
   # Open result line `i` at its line and select its match there (or the line's start, R14).
-  defp open_result(state, i, wrapped? \\ false) do
+  defp open_result(%State{} = state, i, wrapped? \\ false) do
     out = state.output
 
     case result_link(out, i) do
@@ -7558,7 +7418,7 @@ defmodule Geex.Loop do
     end)
   end
 
-  defp select_result(state, pid, line, query, wrapped?) do
+  defp select_result(%State{} = state, pid, line, query, wrapped?) do
     note = if wrapped?, do: "wrapped to the first result"
 
     with {:ok, %{text: text}} <- safe_buffer_view(pid),
@@ -7591,10 +7451,10 @@ defmodule Geex.Loop do
 
   ## Minibuffer (the command surface, ADR-0028)
 
-  defp open_minibuffer(state),
+  defp open_minibuffer(%State{} = state),
     do: schedule_repaint(%{state | minibuffer: Minibuffer.open(:command)})
 
-  defp close_minibuffer(state) do
+  defp close_minibuffer(%State{} = state) do
     state = stop_matching(state)
     finder = %{state.finder | matches: [], submit: false}
     recall = Map.new(state.recall, fn {mode, r} -> {mode, Recall.reset(r)} end)
@@ -7611,7 +7471,7 @@ defmodule Geex.Loop do
 
   # The line entered, kept in its mode's history (ADR-0042) and written to the history file in
   # a process of its own.
-  defp remember(%{minibuffer: %Minibuffer{mode: mode} = mb} = state)
+  defp remember(%State{minibuffer: %Minibuffer{mode: mode} = mb} = state)
        when is_map_key(state.recall, mode) or mode in @project_modes do
     mode = recall_list(mode)
     state = update_in(state.recall[mode], &Recall.push(&1, Minibuffer.value(mb)))
@@ -7624,7 +7484,7 @@ defmodule Geex.Loop do
     state
   end
 
-  defp remember(state), do: state
+  defp remember(%State{} = state), do: state
 
   # Which history list a mode keeps its lines in: the project searches share the file search's
   # (Q8).
@@ -7632,7 +7492,7 @@ defmodule Geex.Loop do
   defp recall_list(mode), do: mode
 
   # Up and Down in the minibuffer: an older or newer line from its mode's history.
-  defp recall(%{minibuffer: %Minibuffer{mode: mode} = mb} = state, dir) do
+  defp recall(%State{minibuffer: %Minibuffer{mode: mode} = mb} = state, dir) do
     list = recall_list(mode)
     r = state.recall[list]
     step = if dir == :older, do: Recall.older(r, Minibuffer.value(mb)), else: Recall.newer(r)
@@ -7649,7 +7509,7 @@ defmodule Geex.Loop do
 
   # A y/n question before a file operation (`Geex.Loop.FileOps`): `y` runs it; `n`, Enter, Esc
   # and `no` don't. Other keys wait for an answer; quitting still quits.
-  defp apply_minibuffer_key(event, %{minibuffer: %Minibuffer{mode: :confirm}} = state) do
+  defp apply_minibuffer_key(event, %State{minibuffer: %Minibuffer{mode: :confirm}} = state) do
     case event do
       {:char, c} when c in ["y", "Y"] ->
         case state.asking do
@@ -7681,7 +7541,7 @@ defmodule Geex.Loop do
   # command.
   # The `search:` prompt (ADR-0053): typing searches as it goes (below), Enter keeps the match,
   # Esc puts everything back, Alt+N the next match with the prompt open (Logan's answer).
-  defp apply_minibuffer_key(event, %{minibuffer: %Minibuffer{mode: :search}} = state)
+  defp apply_minibuffer_key(event, %State{minibuffer: %Minibuffer{mode: :search}} = state)
        when event in [{:key, :enter}, {:key, :esc}, {:cmd, :select_clear}, {:cmd, :next_match}] do
     case event do
       {:key, :enter} -> submit_search(state)
@@ -7690,7 +7550,7 @@ defmodule Geex.Loop do
     end
   end
 
-  defp apply_minibuffer_key(event, %{minibuffer: mb} = state) do
+  defp apply_minibuffer_key(event, %State{minibuffer: mb} = state) do
     case event do
       {:cmd, :up} when mb.mode in @pickers ->
         move_palette(state, -1)
@@ -7756,7 +7616,7 @@ defmodule Geex.Loop do
   end
 
   # What the minibuffer's input changing sets off: the finder's search, or the file's (ADR-0053).
-  defp typed(state), do: state |> refresh_matches() |> search_typed()
+  defp typed(%State{} = state), do: state |> refresh_matches() |> search_typed()
 
   # Run the typed command, then close. The grammar is `Geex.Loop.Verbs` (the keymap's
   # typed twin, ADR-0028 parity): `line N` / a bare number resolve through the same
@@ -7765,18 +7625,18 @@ defmodule Geex.Loop do
   # …) apply through the same apply_action/4 the chords use. Unknown input is a no-op.
   # Grid commands (ADR-0027) and the palette (ADR-0028 §3); search and the finder are next.
   # Anything submitted but a quit disarms a quit that unsaved edits stopped (mod-verify's review).
-  defp submit_minibuffer(state),
+  defp submit_minibuffer(%State{} = state),
     do: submit_now(%{state | quit_armed: state.quit_armed and submits_quit?(state)})
 
-  defp submits_quit?(%{minibuffer: %Minibuffer{mode: :command} = mb}),
+  defp submits_quit?(%State{minibuffer: %Minibuffer{mode: :command} = mb}),
     do: Verbs.parse(Minibuffer.value(mb)) == {:action, :quit}
 
-  defp submits_quit?(%{minibuffer: %Minibuffer{mode: :palette} = mb} = state),
+  defp submits_quit?(%State{minibuffer: %Minibuffer{mode: :palette} = mb} = state),
     do: match?(%{invoke: {:action, :quit}}, Enum.at(candidates(state), mb.sel))
 
   defp submits_quit?(_state), do: false
 
-  defp submit_now(%{minibuffer: %Minibuffer{mode: :grid}} = state) do
+  defp submit_now(%State{minibuffer: %Minibuffer{mode: :grid}} = state) do
     state = remember(state)
 
     # A preview can have become current while grid mode was open (the tab before closed): its
@@ -7787,7 +7647,7 @@ defmodule Geex.Loop do
   end
 
   # A project search: Enter runs it; an empty prompt the last one again (Q4).
-  defp submit_now(%{minibuffer: %Minibuffer{mode: mode} = mb} = state)
+  defp submit_now(%State{minibuffer: %Minibuffer{mode: mode} = mb} = state)
        when mode in @project_modes do
     query = Minibuffer.value(mb)
 
@@ -7804,23 +7664,23 @@ defmodule Geex.Loop do
   # the current input (the same `candidates/1` the popup renders, so what Enter runs is
   # exactly what is highlighted), pick the `sel`-th, and dispatch it (`dispatch_palette/2`).
   # No match under the cursor (empty list) just closes.
-  defp submit_now(%{minibuffer: %Minibuffer{mode: :palette} = mb} = state) do
+  defp submit_now(%State{minibuffer: %Minibuffer{mode: :palette} = mb} = state) do
     pick(Enum.at(candidates(state), mb.sel), state)
   end
 
   # The buffer picker: Enter shows the highlighted buffer.
-  defp submit_now(%{minibuffer: %Minibuffer{mode: :buffers} = mb} = state) do
+  defp submit_now(%State{minibuffer: %Minibuffer{mode: :buffers} = mb} = state) do
     pick(Enum.at(candidates(state), mb.sel), state)
   end
 
   # The finder: Enter opens the highlighted file. While the files are still being read, or the
   # search for what was typed is still running, wait for it: its answer opens the top match
   # (`submit`).
-  defp submit_now(%{minibuffer: %Minibuffer{mode: :files}} = state)
+  defp submit_now(%State{minibuffer: %Minibuffer{mode: :files}} = state)
        when state.tree.files == nil or state.finder.matching != nil,
        do: put_in(state.finder.submit, true)
 
-  defp submit_now(%{minibuffer: %Minibuffer{mode: :files} = mb} = state) do
+  defp submit_now(%State{minibuffer: %Minibuffer{mode: :files} = mb} = state) do
     query = String.trim(Minibuffer.value(mb))
 
     case Enum.at(candidates(state), if(state.finder.submit, do: 0, else: mb.sel)) do
@@ -7836,7 +7696,9 @@ defmodule Geex.Loop do
   end
 
   # The new path for a rename (`rename` alone, the tree's `r`); an empty one changes nothing.
-  defp submit_now(%{minibuffer: %Minibuffer{mode: :ask} = mb, asking: {:rename, from}} = state) do
+  defp submit_now(
+         %State{minibuffer: %Minibuffer{mode: :ask} = mb, asking: {:rename, from}} = state
+       ) do
     state = close_minibuffer(state)
 
     case String.trim(Minibuffer.value(mb)) do
@@ -7846,7 +7708,7 @@ defmodule Geex.Loop do
   end
 
   # Close first, then act: an action may open the minibuffer again (`buffers` opens its picker).
-  defp submit_now(state) do
+  defp submit_now(%State{} = state) do
     input = Minibuffer.value(state.minibuffer)
     state = state |> remember() |> close_minibuffer()
 
@@ -7871,7 +7733,7 @@ defmodule Geex.Loop do
   # `search TEXT`, `search-project TEXT`, `search-all TEXT`: the command's prompt, opened as its
   # key opens it, then TEXT in it in place of any pre-fill, then Enter, as if typed there. A
   # prompt that didn't open (a preview has no text to search) leaves its notice.
-  defp typed_search(mode, text, state) do
+  defp typed_search(mode, text, %State{} = state) do
     state = typed_command(mode, state)
 
     case state.minibuffer do
@@ -7887,7 +7749,7 @@ defmodule Geex.Loop do
 
   # `!!`: the last `!` command run here, else (after a restart) the newest one in the kept
   # history of typed lines; it runs only because `!!` was typed.
-  defp shell_again(state) do
+  defp shell_again(%State{} = state) do
     kept =
       Enum.find_value(state.recall.command.entries, fn line ->
         with {:shell, cmd} <- Verbs.parse(line), do: cmd, else: (_ -> nil)
@@ -7899,7 +7761,7 @@ defmodule Geex.Loop do
     end
   end
 
-  defp rename_current(state, path) do
+  defp rename_current(%State{} = state, path) do
     with_current_file(state, "rename", fn from ->
       with_path(state, path, &start_file_op(state, {:rename, from, &1}))
     end)
@@ -7907,22 +7769,22 @@ defmodule Geex.Loop do
 
   # Run a picker's candidate, by Enter or a click (ADR-0039): a file opens, a buffer shows, a
   # command runs. Nothing (an empty list) just closes.
-  defp pick(%{invoke: {:file, path}}, state),
+  defp pick(%{invoke: {:file, path}}, %State{} = state),
     do: do_open(Path.join(safe_start().root, path), close_minibuffer(state))
 
-  defp pick(%{invoke: {:buffer, pid}}, state) do
+  defp pick(%{invoke: {:buffer, pid}}, %State{} = state) do
     state = leave(state)
     safe_set_active(pid)
     close_minibuffer(show_opened(state, pid))
   end
 
-  defp pick(%{invoke: invoke}, state), do: dispatch_palette(invoke, state)
-  defp pick(nil, state), do: close_minibuffer(state)
+  defp pick(%{invoke: invoke}, %State{} = state), do: dispatch_palette(invoke, state)
+  defp pick(nil, %State{} = state), do: close_minibuffer(state)
 
   # Move the palette highlight by `delta` (Alt+I/K, arrows), **wrapping** at the ends so a long
   # list cycles. Clamp against the *current* candidate count (the filter may have narrowed it);
   # an empty list leaves `sel` untouched.
-  defp move_palette(%{minibuffer: mb} = state, delta) do
+  defp move_palette(%State{minibuffer: mb} = state, delta) do
     case length(candidates(state)) do
       0 ->
         state
@@ -7940,13 +7802,14 @@ defmodule Geex.Loop do
   # closes. A `{:typed, prefix}` command still needs an argument, so instead of running it we
   # **hand off** to `:command` mode pre-filled with the verb (e.g. `line `) for the user to
   # complete — the palette is a launcher, the typed parser finishes the job.
-  defp dispatch_palette({:action, action}, state), do: apply_verb(action, close_minibuffer(state))
+  defp dispatch_palette({:action, action}, %State{} = state),
+    do: apply_verb(action, close_minibuffer(state))
 
   # A command that had only a key (ADR-0047), picked: as if typed.
-  defp dispatch_palette({:command, command}, state),
+  defp dispatch_palette({:command, command}, %State{} = state),
     do: typed_command(command, close_minibuffer(state))
 
-  defp dispatch_palette({:typed, prefix}, state),
+  defp dispatch_palette({:typed, prefix}, %State{} = state),
     do: schedule_repaint(%{state | minibuffer: Minibuffer.open(:command, prefix <> " ")})
 
   # A typed or picked command (ADR-0047 §6). Those whose keys work from anywhere (`settings`,
@@ -7954,7 +7817,7 @@ defmodule Geex.Loop do
   # were last in, whatever has focus, as the older typed verbs do (`apply_verb/2`), and focus
   # stays. `pane-next` reads the focus too (it goes to the pane after the focused one), since
   # moving focus is what it does.
-  defp typed_command(command, state) do
+  defp typed_command(command, %State{} = state) do
     if command in [:settings, :stop_shell] or match?({:resize, _}, command),
       do: dispatch_key({:cmd, command}, state),
       else: apply_editor_key({:cmd, command}, state)
@@ -7965,13 +7828,13 @@ defmodule Geex.Loop do
   ## span (pure `Geex.Coord`), then apply — `goto` moves the cursor, `copy`/`cut` run over the
   ## resolved range through the existing clipboard ops (which also shows it as a selection).
 
-  defp do_grid(:cancel, state), do: state
-  defp do_grid(:unknown, state), do: state
-  defp do_grid({:goto, coord}, state), do: grid_goto(coord, state)
-  defp do_grid({:copy, range}, state), do: grid_clip(range, state, :copy)
-  defp do_grid({:cut, range}, state), do: grid_clip(range, state, :cut)
+  defp do_grid(:cancel, %State{} = state), do: state
+  defp do_grid(:unknown, %State{} = state), do: state
+  defp do_grid({:goto, coord}, %State{} = state), do: grid_goto(coord, state)
+  defp do_grid({:copy, range}, %State{} = state), do: grid_clip(range, state, :copy)
+  defp do_grid({:cut, range}, %State{} = state), do: grid_clip(range, state, :cut)
 
-  defp grid_goto(coord, state) do
+  defp grid_goto(coord, %State{} = state) do
     with {:ok, %{text: text}} <- safe_session_view(),
          {:ok, cursor} <- Coord.to_caret(cast_coord(coord, text, state.tab_size), Doc.new(text)) do
       set_cursor(cursor)
@@ -7981,7 +7844,7 @@ defmodule Geex.Loop do
     end
   end
 
-  defp grid_clip(range, state, op) do
+  defp grid_clip(range, %State{} = state, op) do
     with {:ok, %{text: text}} <- safe_session_view(),
          {:ok, {from, to}} <-
            Coord.to_span(cast_range(range, text, state.tab_size), Doc.new(text)) do
@@ -8015,7 +7878,7 @@ defmodule Geex.Loop do
   # Go-to-line through the one shared resolution (ViewActions sets the cursor); on
   # success refresh the view-local goal from the landing. A jump clears the selection
   # (it is a jump, not motion — only motion extends a selection, ADR-0029).
-  defp jump_to_line(n, state) do
+  defp jump_to_line(n, %State{} = state) do
     with {:ok, cursor} <- safe_view_line(n),
          {:ok, %{text: text}} <- safe_session_view() do
       %{state | goal: Keymap.goal_column(cursor, text), selection: nil}
@@ -8035,11 +7898,11 @@ defmodule Geex.Loop do
 
   # A typed verb needs the same cursor + text context a keystroke has — fetch it fresh.
   # :quit must work with no buffer open (you can always type `quit`); the rest no-op.
-  defp apply_verb(:quit, state), do: apply_action(:quit, {0, 0}, "", state)
+  defp apply_verb(:quit, %State{} = state), do: apply_action(:quit, {0, 0}, "", state)
 
   # While a preview is current, its buffer is Session's active one: only the verbs that need no
   # cursor reach it (ADR-0043 §1).
-  defp apply_verb(action, state) do
+  defp apply_verb(action, %State{} = state) do
     if preview_current?(state) and not preview_verb?(action),
       do: schedule_repaint(%{state | notice: @read_only}),
       else: verb(action, state)
@@ -8070,13 +7933,13 @@ defmodule Geex.Loop do
         :toggle_preview
       ]
 
-  defp verb(:save_all, state), do: save_all(state)
+  defp verb(:save_all, %State{} = state), do: save_all(state)
 
   # `cancel-save` (2026-11-15): stop the save under way before its write begins.
-  defp verb(:cancel_save, %{saving: nil} = state),
+  defp verb(:cancel_save, %State{saving: nil} = state),
     do: schedule_repaint(%{state | notice: "nothing is being saved"})
 
-  defp verb(:cancel_save, %{saving: %{quit: quit}} = state) do
+  defp verb(:cancel_save, %State{saving: %{quit: quit}} = state) do
     case cancel_save(state) do
       {:cancelled, state} ->
         after_save(quit, state)
@@ -8088,10 +7951,10 @@ defmodule Geex.Loop do
 
   # `delete` checks what's there and asks y/n (`Geex.Loop.FileOps`); `rename` alone asks for
   # the path.
-  defp verb(:delete_file, state),
+  defp verb(:delete_file, %State{} = state),
     do: with_current_file(state, "delete", &start_file_op(state, {:delete, &1}))
 
-  defp verb(:rename_file, state) do
+  defp verb(:rename_file, %State{} = state) do
     with_current_file(state, "rename", fn from ->
       shown = FileOps.name(from, file_root())
       ask_rename(state, from, shown, shown)
@@ -8099,7 +7962,7 @@ defmodule Geex.Loop do
   end
 
   # Switching and closing buffers need no text either (and work with none active).
-  defp verb(action, state)
+  defp verb(action, %State{} = state)
        when action in [:buffers, :close, :toggle_edits, :toggle_tree] or
               action in [:find_file] or
               action in [:toggle_mouse, :toggle_preview] or
@@ -8107,7 +7970,7 @@ defmodule Geex.Loop do
               (is_tuple(action) and elem(action, 0) in [:tab, :theme]),
        do: apply_action(action, {0, 0}, "", state)
 
-  defp verb(action, state) do
+  defp verb(action, %State{} = state) do
     case safe_session_view() do
       {:ok, %{text: text, cursor: cursor}} -> apply_action(action, cursor, text, state)
       _ -> state

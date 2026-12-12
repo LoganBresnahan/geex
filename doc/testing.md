@@ -8614,3 +8614,30 @@ real run (the next push).
 **Not checked:**
 - the prototype on deletes, replaces across pieces, negative rows or a text that isn't UTF-8:
   `doc_walks_test.exs` is for the real one.
+
+### 2026-12-11 — A struct for the loop's state (roadmap item 26.3)
+
+- **What the compiler checks** (Elixir 1.20.5, a small module compiled by hand): a field that
+  isn't there is caught where a value is known to be the struct, inside a closure and through a
+  call to a private function too. It isn't on a value a private function *returned*, unless the
+  function it goes to next names the struct. So all 495 heads of `loop.ex` that take the state
+  name it (`%State{} = state`), and `state_test.exs` fails on one that doesn't.
+- **No misspelled field found**: the first strict compile after the change was clean.
+- **Mutations**, in a scratch copy of the repo. Caught by the compiler: a wrong field read,
+  updated, read after a private function returned the state, matched in a head, and read in a
+  closure. Caught by tests: a head that takes the state plain, one that takes it as a bare map,
+  and a wrong field in the table `apply_settings/2` walks, which raises now where it added a key
+  (the `edits` setting had no test; it has one).
+- **Live, old against new**: one scripted session in tmux (130×40) on a scratch project, 56
+  screens kept with their colours and cursor: typing with closed pairs, undo and redo, select all,
+  the edits pane and the tree, two splits, the finder, a wide-glyph line scrolled right, the grid,
+  the markdown preview, a search and a project search, shell output, the palette, the settings
+  tabs, indent and comment, a save, a resize down and back, a close, an outside write, and the
+  quit that asks first. The build before gave the same 56 twice; this one gives the same 56, with
+  no error in the log.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`, in the time it took
+  before (5 s). `mix test`: 1986 tests + 77 properties + 234 doctests, 0 failures, twice, the
+  second with `--warnings-as-errors`.
+
+**Not checked:**
+- the mouse and the grammar installs, live: the suite drives both.

@@ -49,7 +49,8 @@ One Mix app, `:geex`, under `lib/geex/`:
   save records the change as `:external` commands, merging with `git merge-file`, ADR-0034).
 - **Projections** — `Geex.MCP.*` (Protocol is pure; HTTP is the loopback
   Bandit/Plug transport; tool categories: edits, `Operations`, `ViewActions`,
-  `Grid`) — **frozen by ADR-0032**: keep it green, add no tools; and the TUI: `Geex.Loop` (+ `loop/`), `Screen`/`Cell`/`Renderer`,
+  `Grid`) — **frozen by ADR-0032**: keep it green, add no tools; and the TUI: `Geex.Loop` (+ `loop/`;
+  its state is the struct `Loop.State`, named in the head of every function that takes it), `Screen`/`Cell`/`Renderer`,
   `TerminalIO` (`:prim_tty`, no NIF), `Input.Parser`, `Minibuffer`, `Layout` (pure: where
   the tree, the file panes and the edits pane go), `Loop.Panes` (pure: the split file panes
   and each one's tabs, ADR-0038), `Loop.Mouse` (pure: where a mouse event lands, ADR-0039), `Loop.Settings` (the `Alt+Y` view, ADR-0040), `Loop.Bindings` (pure: which named command each key runs, translated as a key arrives, ADR-0047), `Geex.Finder` (`Alt+F`'s fuzzy file ranking, run off the loop), `Geex.Tree` (the tree's files, from `git

@@ -394,6 +394,7 @@ defmodule Geex.Loop.SettingsTest do
       fresh = Loop.apply_settings(Loop.new_state(120, 30), Geex.Settings.load())
       assert {fresh.mouse, fresh.tree_shown} == {false, false}
       assert Loop.apply_settings(Loop.new_state(120, 30), %{"mouse" => "nonsense"}).mouse == true
+      refute Loop.apply_settings(Loop.new_state(120, 30), %{"edits" => false}).edits_shown
     end
 
     # The maintainer's report: Enter on Themes' "update available" row only chose the theme
