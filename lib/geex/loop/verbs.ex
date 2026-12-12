@@ -20,10 +20,12 @@ defmodule Geex.Loop.Verbs do
       (= `Alt+Shift+R`, ADR-0051), keeping later edits (ADR-0033 §7).
     * `highlight` / `select` — start a selection at the cursor (= `Alt+S`, ADR-0029);
       `highlight-all` / `select-all` — select the whole buffer (= `Alt+A`).
-    * `save` — write the active buffer to disk (= `Ctrl-O`; an operation, ADR-0019).
+    * `save` — write the active buffer to disk (= `Ctrl-O`; an operation, ADR-0019); `save-all` —
+      every one with unsaved edits; `cancel-save` — stop a save before it writes (ADR-0035).
     * `fast-forward` — take in the file's change on disk (= `Alt+D`, ADR-0034, ADR-0037).
-    * `edits` / `tree` — show or hide the edits pane / the file tree (= `Alt+E` / `Alt+T`;
-      `Alt+>` / `Alt+<` move between the panes). ADR-0034, ADR-0037, ADR-0051.
+    * `edits` / `tree` / `preview` — show or hide the edits pane / the file tree / a markdown
+      file's preview (= `Alt+E` / `Alt+T` / `Alt+P`; `Alt+>` / `Alt+<` move between the panes).
+      ADR-0034, ADR-0037, ADR-0043, ADR-0051.
     * `open PATH` — show a file, opening it if needed; a relative `PATH` is from the project
       root (and may not leave it), and keeps its case. `open` alone or `find` — the file finder (= `Alt+F`,
       ADR-0037). `buffers` — pick an open buffer. `close` — close this buffer (= `Alt+W`;
@@ -50,17 +52,18 @@ defmodule Geex.Loop.Verbs do
     * `search TEXT` / `search-project TEXT` / `search-all TEXT` (and their aliases `find-in-file`,
       `grep`) — the search, as if TEXT were typed in its prompt and Enter pressed; TEXT keeps its
       case (smart case reads it) and its inner spaces. Without TEXT, the prompt opens (ADR-0053).
-
+    * `replace TEXT` / `replace-all TEXT` — replace the file search's matches in this file / the
+      project search's in every file it listed, after a y/n; TEXT kept as a search's is (ADR-0053's
+      2026-11-13 amendment).
     * every command that had only a key (ADR-0047): `up`, `word-back`, `line-start`, `page-down`,
       `resize-left`, `command-line`, `palette`, `grid`, `settings`, `pane-next`, `stop`,
       `line-break`, `indent`, `delete-back` … — `{:command, command}`, which the loop runs as its
       key would. Their names are the catalog's.
 
-  Anything else is `:unknown`, which the loop says ("unknown command: …"). The command **catalog**
-  ([`Geex.Command.Catalog`](../command/catalog.ex)) now backs the **palette** (ADR-0028 §3, built); the
-  remaining consolidation — having *this* parser resolve against that catalog instead of the
-  hardcoded clauses below — lands with the grid-agent-parity work, when the action-verbs become
-  catalog/tool entries in their own right. Until then this table is the typed-mode v1.
+  Anything else is `:unknown`, which the loop says ("unknown command: …"). The names of the
+  commands that had only a key, and of the searches, come from the catalog the palette lists
+  ([`Geex.Command.Catalog`](../command/catalog.ex)); the rest are the clauses below, to be read
+  from it too (roadmap item 2).
   """
 
   alias Geex.Coord

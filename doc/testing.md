@@ -21,9 +21,12 @@ bytes*.
 The pyramid (detail + rationale in §15a):
 
 1. **Pure unit** — the highest-value, most portable layer. The macro-generated
-   `parse/1`, `Geex.Dispatch.apply_command/2` and `replay/2` over an
-   `%EditorState{}`, `Geex.EditorState` ops, and (later) `MCP.Protocol.handle_line/1`
-   and the field-spec→JSON-Schema renderer. All pure `value -> value`.
+   `parse/1`, `Geex.Runner.apply_command/2` and `replay/2` over an
+   `%EditorState{}`, `Geex.EditorState` ops, `Geex.History`, `Geex.Blame`, a frame drawn by
+   `Geex.Loop.Frame` from what the loop read for it, `MCP.Protocol.handle_line/1`
+   and the field-spec→JSON-Schema renderer. All pure `value -> value`, and
+   `test/geex/purity_test.exs` reads the compiled code to hold them to it
+   ([ADR-0014](adr/0014-editor-state-and-dispatch-ownership.md)).
 2. **Property** ([ADR-0044](adr/0044-property-tests-with-stream-data.md), StreamData, test
    only) — laws over the pure core, checked on generated cases that shrink to the smallest
    failure: round-trips (`LineDiff`), identities (`Merge`), replay rebuilding the history's
@@ -39,7 +42,10 @@ The pyramid (detail + rationale in §15a):
 3. **Integration** — `Dispatch.run/1 → Buffer → undo history` with provenance present
    and correct; feature-gated supervision subtrees start/stop cleanly (mirroring the
    `terminal_io_child/0` gate).
-4. **End-to-end dogfood-replay** — §15b/§15c.
+4. **The real editor, by hand or by a script** — the TUI driven through a tmux pty and its screen
+   read back, the MCP server spoken to over loopback. `mix test` never starts a terminal, so what
+   someone would see is checked here, after each change they would (the `/dogfood` skill has the
+   how), and what was seen goes in the log below.
 
 ### Time in tests ([ADR-0057](adr/0057-time-count-work-not-the-clock.md))
 
@@ -67,27 +73,13 @@ four were clock checks that read the waiting as cost. So:
 ### The two cassette layers (keep them separate — §15c)
 
 - **(ii) `%Command{}`-sequence cassette** — geex-native, the spine. A recorded command
-  list replayed through `Dispatch.replay/2`, **diffed against a recorded golden state**
+  list replayed through `Geex.Runner.replay/2`, **diffed against a recorded golden state**
   (a *pair* — never against a state the same replay regenerated). Deterministic, free,
-  no key, no model. **Available now**; it is the v0.1 exit criterion. See
+  no key, no model. It is the v0.1 exit criterion. See
   [`test/geex/cassette_test.exs`](../test/geex/cassette_test.exs) +
   [`test/fixtures/cassettes/`](../test/fixtures/cassettes/).
 - **(i) LLM-response cassette** — records the model's `{prompt → response}` so
   Direction B replays with no API key. *Post-0.5, gated on the balance_beam decision.*
-
-### Dogfooding — when it comes in
-
-- **Now:** replay-as-regression (the (ii) cassette) exercises the real write path with
-  no model. The `Session.snapshot/0` / `Buffer.get_text/1` read-only surface built this
-  increment is exactly what headless assertion needs.
-- **Next:** the real dogfood — a harness *connects* to the running geex over loopback
-  Streamable HTTP (`geex --serve`) and edits land in the live session, so **dogfood ==
-  production** ([adr/0018](adr/0018-mcp-transport-streamable-http.md)). Needs the
-  transport-agnostic protocol core (`Protocol.handle_line/1` + `tools/list` +
-  `tools/call`) then the HTTP transport; stdio is the hermetic CI harness, not the
-  dogfood (§15b). The `Session.snapshot/0` / `Buffer.get_text/1` surface built earlier is
-  what headless assertion needs.
-- **Post-0.5 milestone (not a gate):** "geex editing geex."
 
 ---
 
@@ -9175,3 +9167,34 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
   scripted session's 56 screens are the same as before.
 - **Not tested:** a frame or a key on a long line of a script that joins letters (Hindi, Arabic),
   beyond what the generators hold.
+
+### 2026-12-12 — The docs say where geex is now (roadmap item 26.8)
+
+- **The roadmap opens with what is built and a table of what is open,** each row checked against the
+  item it names and against the code: no Ctrl or Shift arrow in `Input.Parser`, Page Up/Down only in a
+  preview, no Tab completion in the minibuffer, no `select` over coordinates in `Verbs`, nothing that
+  reads `COLORTERM` or a `config.toml`. Its old opening is in `roadmap-history.md`: a diff of that file
+  against the last commit's roadmap shows one line changed, the heading.
+- **Every moduledoc read against the code** (in 140 files), and 36 files corrected. The furthest
+  from it: `Reconcile` (one whole-buffer replace, the watcher taking a change in, the merge still to
+  come), `Buffer` (an undo replaying from the base), `CommandRegistry` (not started with the
+  application, and read by a completion that doesn't exist), and what the catalog, the verbs and the
+  MCP modules were waiting for, which the freeze (ADR-0032) settled. `Session`'s and `View`'s are left for
+  the commit after this one, which takes out the fields nothing reads. A script that drops the docs and
+  comments finds the code of all 36 the same as the last commit's.
+- **Corrected in the docs:** this file's strategy (the pure core is `Geex.Runner`'s, the MCP dogfood
+  isn't next), the MCP design's status (it said unimplemented), seven links in the `lib/geex/mcp` docs
+  that were one folder short, eight written ExDoc's way, which geex doesn't use, and one in BUG-51's
+  entry to an ADR by a name it never had, the test counts in `CLAUDE.md`, and what the `orient` and
+  `shipshape` skills read first.
+- **Looked up by script:** every relative link in the docs and moduledocs resolves, anchors included
+  (1,376); every module, function and file that `CLAUDE.md`, the README, the living docs, the skills and
+  the moduledocs name is there, but for what the MCP design names that was never built. A function named
+  without its module is in the module that names it: that found four with the wrong arity and two that
+  are gone. By hand: each key in the README does what its table says in `Loop.Bindings`.
+- **Nearly lost:** the entry above this one. The last commit took it from a script and not from the
+  working file, so this one would have deleted it. `/shipshape` now checks that the log is only added to.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2067
+  tests + 106 properties + 256 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+- **Not checked:** the ADRs' own text, which is as of each decision, and what `notes.md` and the
+  research files say.

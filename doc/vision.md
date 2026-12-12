@@ -123,7 +123,7 @@ layer that is in the loop rather than from steering the agent.
 |---|---|
 | **this doc** | the north star: identity, the one path, the boundary |
 | **[notes.md](notes.md)** | design-space exploration: why BEAM, extension substrates, frontend, the command system, the AI loop |
-| **[mcp-ai-integration.md](mcp-ai-integration.md)** | detailed design of the AI layer (the two directions, transport, the MCP server, security, sequencing) |
+| **[mcp-ai-integration.md](mcp-ai-integration.md)** | the AI layer as first designed (the two directions, transport, the MCP server, security, sequencing); its Status says what became of it |
 | **[adr/](adr/)** | the decision ledger — each load-bearing decision, why, and its consequences |
-| **[roadmap.md](roadmap.md)** | the staged plan, v0.1 → v0.5 → beyond |
+| **[roadmap.md](roadmap.md)** | what is built, what is open, and the staged plan behind both |
 | **[research/](research/)** | the background research the decisions rest on |

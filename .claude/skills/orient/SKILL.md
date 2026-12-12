@@ -62,18 +62,15 @@ subsystem has been moving, and the ADR number is the doc to pull on demand.
 
 ## 2. Where we meant to be — the roadmap
 
-`doc/roadmap.md` is long. Read, in this order:
+`doc/roadmap.md` is long. Read its **"Where we are"** first: a short state and a
+table of what is open (next, wanted, to decide, parked), each row naming its item.
+Then read the item under **"The command surface & shell"** that the next row names;
+each says what is *built* and what remains. The ledger track ("## v0.5") is all
+built, and the old Direction A material under it is frozen; don't report it as the
+frontier.
 
-1. **"The command surface & shell (in flight — the minibuffer track)"** — the
-   numbered list. This is the live frontier; each item says *built* /
-   *remaining*.
-2. **"## v0.5 — The ledger"** — the numbered ledger track (ADR-0032:
-   reconcile as the primary agent path, attested by captAInHook). The old
-   Direction A material under it is frozen; don't report it as the frontier.
-
-There are two live tracks. The **frontier** = the first ledger-track item not
-evidenced by a commit; name the first open command-surface "Remaining:" item
-alongside it. Note any
+The **frontier** = the table's *Next* row, checked against the commits: a row a
+commit has landed is drift to report. Note any
 **Deferred:** lists in the last few commit bodies — they're the carry-ins
 waiting on the next task.
 
@@ -137,7 +134,7 @@ Statuses matter: an ADR marked **Proposed** is a design not yet built.
 ORIENT — geex @ <branch> <sha>  (last commit <date>, <n> days ago)
   shipped     <recent arc in one line>  · last good: <commit>
   wip         <uncommitted files, or "clean">
-  frontier    <command-surface "Remaining:" item | v0.5 item>  · open bugs: <n>
+  frontier    <the table's Next row>  · open bugs: <n>
   verify-log  <newest testing.md entry> <in step | behind by: <commits>>
   drift       <remembered-vs-actual mismatch, or "none">
   next move   <the obvious task> — read <the one doc> first

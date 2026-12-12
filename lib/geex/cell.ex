@@ -6,9 +6,8 @@ defmodule Geex.Cell do
   is distinct from any concrete colour — the renderer can skip emitting
   an SGR sequence when both sides are `:default`.
 
-  Colours are kept abstract for now; concrete shapes (`{:ansi, 0..15}`,
-  `{:xterm, 0..255}`, `{:rgb, r, g, b}`) land when the renderer learns
-  to emit SGR.
+  The other colours are `{:ansi, 0..15}`, `{:xterm, 0..255}` and
+  `{:rgb, r, g, b}`; `Geex.Sgr` turns one into the terminal's escape.
 
   `attrs` is a list of style flags drawn from `t:attr/0`. Equality is
   by-membership at the API layer (`equal?/2`), since `[:bold, :italic]`

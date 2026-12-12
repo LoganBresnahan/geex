@@ -14,14 +14,13 @@ defmodule Geex.Command.Catalog do
   An entry's keys aren't written into it: they are read from the bindings
   (`Geex.Loop.Bindings`, `commands/1`).
 
-  **Scope (ADR-0028 §3, decision "A").** v1 lists the **human command vocabulary that exists
-  today** — the clipboard / history / selection verbs, `save`, `quit`, and `line`. It deliberately
-  does **not** yet union the agent-only MCP tool descriptors (`tools/list`): the raw edit
-  primitives (`insert`/`delete`/`replace`) are not human "commands" (you type to edit). The
-  file operations arrived as the human's own: `open` is the fuzzy finder, `new`/`mkdir` take a
-  typed path, and `rename`/`delete` act on the current file (ADR-0019's 2026-10-19 amendment). Exposing these verbs as agent-visible tools is the **grid-agent-parity** work
-  that follows; when it lands, those descriptors fold into this catalog and `Verbs` can resolve
-  against it too. One catalog, many surfaces — the same instinct as ADR-0003.
+  **Scope (ADR-0028 §3, decision "A").** What a person runs by name: every key's command, and what
+  has no key, such as the file operations (`new` and `mkdir` take a typed path, `rename` and
+  `delete` act on the current file, ADR-0019's 2026-10-19 amendment). An MCP client's tools are a
+  list of their own (`tools/list`), frozen with the MCP server (ADR-0032): its `insert`, `delete`
+  and `replace` are no commands here, since a person types to edit. `Geex.Loop.Verbs` reads the
+  names of the commands that run as their key does from here, and still spells out the others
+  itself (roadmap item 2).
   """
 
   alias Geex.Fuzzy

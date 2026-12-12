@@ -23,8 +23,8 @@ defmodule Geex.Selection do
   one at `end` is not. This matches `Geex.Buffer.Doc.replace/3`'s existing range
   argument (a `{{r1,c1},{r2,c2}}` position pair, where an empty range is a point
   insert), so a selection feeds the edit primitives directly. It is **not** the
-  grid notation's inclusive convention (`x5 - x12` includes `x12`); that lives in
-  the eventual `Geex.Coord.to_span/2`, which converts inclusive *notation* into the
+  grid notation's inclusive convention (`x5 - x12` includes `x12`): that is
+  `Geex.Coord.to_span/2`'s, which converts inclusive *notation* into the
   same half-open *position* span. The two surfaces converge here.
 
   Pure and buffer-agnostic: it never reads a `Doc`. "Select all" is just a caller
@@ -61,7 +61,7 @@ defmodule Geex.Selection do
 
   @doc """
   The selection as an ordered, half-open caret span `{start, end}` with
-  `start <= end` in document order — ready for `Doc.replace/3` / a future
+  `start <= end` in document order — ready for `Doc.replace/3` and
   `Doc.slice/2`. A collapsed selection yields `{p, p}` (an empty span).
 
   `{line, col}` tuples compare lexicographically, which *is* document order, so the

@@ -1,7 +1,7 @@
 defmodule Geex.Commands.Delete do
   @moduledoc """
-  Delete up to `count` graphemes starting at `{line, col}` (v0.1: single-line).
-  `count` defaults to 1, which also exercises field-spec defaults / optional args.
+  Delete up to `count` graphemes starting at `{line, col}`, as far as that line's end:
+  `Geex.Commands.Replace` takes a range of lines. `count` defaults to 1.
   """
 
   use Geex.Command

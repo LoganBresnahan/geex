@@ -1,8 +1,8 @@
 defmodule Geex.Fuzzy do
   @moduledoc """
   A small, **pure** fuzzy matcher — the ranking behind the command palette
-  ([ADR-0028](../../doc/adr/0028-editor-shell-and-minibuffer.md)) and, later, the file/buffer
-  finder.
+  ([ADR-0028](../../doc/adr/0028-editor-shell-and-minibuffer.md)), the buffer picker and the file
+  finder (`Geex.Finder`).
 
   `score/2` asks: is `query` a (case-insensitive) **subsequence** of `candidate`, and how good
   a match is it? It returns `nil` when no subsequence match exists, or a non-negative integer
@@ -17,7 +17,7 @@ defmodule Geex.Fuzzy do
       so an acronym-style query (`sa` → `select-all`) ranks well.
 
   An empty query matches everything at score `0` — callers keep their input order. The matcher
-  is content-only: it knows nothing about commands, so the finder can reuse it over file paths.
+  is content-only: it knows nothing about commands, so the finder uses it over file paths.
   """
 
   @base 1

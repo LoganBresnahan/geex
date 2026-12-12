@@ -286,14 +286,13 @@ defmodule Geex.Input.Parser do
        when c in ?0..?9 or c in [?-, ?=, ?,, ?., ?<, ?>, ?;, ?:, ?/, ?\\, ?`],
        do: do_parse(rest, [{:alt, c} | acc])
 
-  # ESC followed by another byte we don't recognise — emit ESC, reparse rest.
-  # (Real impl would use a small timeout to decide; v0.1 leans on "if more
-  # bytes are here, it was a sequence we don't know yet — drop ESC and
-  # re-scan the rest").
+  # ESC followed by a byte that no sequence geex knows starts with: the Esc key, then the rest as
+  # it reads.
   defp do_parse(<<"\e", rest::binary>>, acc) when byte_size(rest) >= 1,
     do: do_parse(rest, [{:key, :esc} | acc])
 
-  # ESC alone — leftover, may complete on next chunk.
+  # ESC alone — leftover, may complete on the next chunk. `Geex.TerminalIO` takes it for the Esc
+  # key once nothing has followed it for 40 ms.
   defp do_parse(<<"\e">>, acc), do: {Enum.reverse(acc), <<"\e">>}
 
   # Common control characters.

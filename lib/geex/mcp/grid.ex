@@ -1,7 +1,7 @@
 defmodule Geex.MCP.Grid do
   @moduledoc """
   The **grid command** tool surface — the agent's coordinate-addressed mirror of the human's
-  `:grid` mode ([ADR-0027](../../doc/adr/0027-grid-command-addressing.md), the deferred
+  `:grid` mode ([ADR-0027](../../../doc/adr/0027-grid-command-addressing.md), the deferred
   agent half now built).
 
   A human picks coordinates off the **display ruler**, so their `x` is a *display* column the
@@ -15,20 +15,19 @@ defmodule Geex.MCP.Grid do
   exactly as the human grid mode does):
 
     * **`goto`** — move the active cursor to `x y` (a *view action*: cursor only, not recorded —
-      the 2-D sibling of `line`, [ADR-0030](../../doc/adr/0030-view-action-tool-category.md)).
+      the 2-D sibling of `line`, [ADR-0030](../../../doc/adr/0030-view-action-tool-category.md)).
     * **`copy`** — push the text of a coordinate **range** onto the shared clipboard ring
-      ([ADR-0015](../../doc/adr/0015-clipboard-subsystem.md)) — a read with a clipboard
+      ([ADR-0015](../../../doc/adr/0015-clipboard-subsystem.md)) — a read with a clipboard
       side-effect, no buffer change. The ring is the *same* one the human pastes from (`Alt+V`),
       so an agent `copy` and a human paste meet on one surface.
 
-  **Deferred** (same spirit as the human side): **`cut`** (= `copy` + a recorded `replace` over
-  the range — composable from primitives the agent already has, so a dedicated atomic verb waits
-  for a workflow that wants it) and a coordinate **`select`** (the live selection is loop-local;
-  an agent-set selection needs a notify path that arrives with the pane model).
+  **Not here**, and nothing is added while the MCP surface is frozen (ADR-0032): **`cut`**
+  (= `copy` + a recorded `replace` over the range, both of which the agent has) and a coordinate
+  **`select`** (the live selection is loop-local).
 
   Like the operation / view-action tools, each member carries a **field-spec**, so the same
   `Geex.MCP.Schema` projects its `inputSchema` and the same `Geex.Command.cast_args/2` validates
-  arguments. A view action targets **the active view** (ADR-0030 §4 — multi-view waits for panes).
+  arguments. A view action targets **the active view** (ADR-0030 §4).
   """
 
   alias Geex.{Clipboard, Coord, Session}

@@ -1,25 +1,22 @@
 defmodule Geex.MCP.ViewActions do
   @moduledoc """
   The **view-action tool** surface — the fourth MCP tool category
-  ([ADR-0030](../../doc/adr/0030-view-action-tool-category.md)).
+  ([ADR-0030](../../../doc/adr/0030-view-action-tool-category.md)).
 
-  View actions mutate **view-local, ephemeral** state — the cursor (and later
-  scroll / a coordinate-built selection) — and are therefore *not* recorded:
+  View actions mutate **view-local, ephemeral** state — the cursor — and are
+  therefore *not* recorded:
   no `%Command{}`, never through `Geex.Dispatch`, never in a buffer's history
   (moving the cursor is not an edit, ADR-0014). Like the operation tools they
   carry a **field-spec**, so the same `Geex.MCP.Schema` projects their
   `inputSchema` into `tools/list` and the same `Geex.Command.cast_args/2`
   validates their arguments.
 
-  First member: **`line`** (go-to-line) — which retires the loop's hardcoded
-  bare-number hack. The typed `line 42`, the bare `42` minibuffer sugar, and an
-  agent's `tools/call line` all converge on `line/1` here (ADR-0003: one path
-  per capability). 1-based; **`0` jumps to the last line**; out-of-range clamps.
-
-  `scroll`, a coordinate `select`, and the grid `goto x y`
-  ([ADR-0027](../../doc/adr/0027-grid-command-addressing.md)) are the next
-  members. Today a view action targets **the active view** (ADR-0030 §4 —
-  multi-view targeting waits for panes).
+  Its member is **`line`** (go-to-line). The typed `line 42`, the bare `42`
+  minibuffer sugar, and an agent's `tools/call line` all converge on `line/1`
+  here (ADR-0003: one path per capability). 1-based; **`0` jumps to the last
+  line**; out-of-range clamps. The other view action, the grid's `goto x y`
+  ([ADR-0027](../../../doc/adr/0027-grid-command-addressing.md)), is in
+  `Geex.MCP.Grid`. Both target **the active view** (ADR-0030 §4).
   """
 
   alias Geex.Buffer.Doc

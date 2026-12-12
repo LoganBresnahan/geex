@@ -2,15 +2,13 @@ defmodule Geex.CommandRegistry do
   @moduledoc """
   Runtime registry of command modules: name → module (mcp-ai-integration.md §4).
 
-  Distinct from `Geex.Registry` (the process `Registry` for buffers/panes). This
-  holds command *definitions*. It is a GenServer because the command set is
-  **dynamic** — plugins register commands at runtime (§10), which is what later
-  drives `notifications/tools/list_changed` (§13). The `tools/list` MCP projection
-  and the minibuffer completion both read from here.
+  Distinct from `Geex.Registry` (the process `Registry` for buffers, highlighters and
+  previews). This holds command *definitions*: the edits an MCP client can call. The MCP
+  server lists them (`tools/list`) and finds one by its name (`tools/call`) here
+  (`Geex.MCP.Protocol`). What a person types or picks is `Geex.Command.Catalog`'s.
 
-  Commands register themselves via `register/2` (or are seeded with `:commands` at
-  start). v0.1 does not yet wire this into the supervision tree — it is started by
-  whoever needs it (a test, or the app once the dispatch entry point is wired).
+  `Geex.Application` starts it with the built-in ones (`:commands`). It is a process so that
+  an extension could add its own while geex runs (`register/2`, §10); nothing does yet.
   """
 
   use GenServer

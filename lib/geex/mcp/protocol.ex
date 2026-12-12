@@ -15,9 +15,9 @@ defmodule Geex.MCP.Protocol do
   Methods: `initialize` (negotiate protocol version), `notifications/initialized`
   and `notifications/cancelled` (ack, no reply), `tools/list` (edit tools projected
   from the command registry via `Geex.MCP.Schema`, merged with the hand-written
-  operation and view-action tools), `tools/call` (routes by category: an operation
+  operation, view-action and grid tools), `tools/call` (routes by category: an operation
   name → `Geex.MCP.Operations`; a view-action name → `Geex.MCP.ViewActions`
-  (ADR-0030); else the same `parse/1` + `Geex.Dispatch.run/1` a human hits —
+  (ADR-0030); a grid one → `Geex.MCP.Grid`; else the same `parse/1` + `Geex.Dispatch.run/1` a human hits —
   ADR-0019), `ping` (`{}` — pharos omits this; geex does not). Unknown
   methods → `-32601`. Any handler fault — a raise, or a dependency process
   (registry/session/buffer) being down — is contained as a `-32603` internal-error
@@ -25,7 +25,7 @@ defmodule Geex.MCP.Protocol do
   contract is total).
 
   Dependency-free (Elixir's built-in `JSON`). The transport layer
-  ([adr/0018](../../doc/adr/0018-mcp-transport-streamable-http.md)) frames lines to
+  ([adr/0018](../../../doc/adr/0018-mcp-transport-streamable-http.md)) frames lines to
   and from this function; it is the same core whether the bytes arrive over stdio
   (CI) or loopback HTTP (live).
   """

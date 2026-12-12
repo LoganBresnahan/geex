@@ -4437,7 +4437,7 @@ defmodule Geex.Loop do
   # 18.4). Visible feedback is the status line's dirty marker clearing; repaint explicitly. A buffer
   # that is behind merges first (ADR-0034 §3); a merge with conflicts doesn't write, and the
   # buffer's own notice says so. A failure (`{:error, :no_path}` on a scratch buffer, a posix
-  # error) leaves the marker set — a real echo/message area is a deferred minibuffer slice.
+  # error) leaves the marker set.
   defp do_save(%State{saving: %{}} = state),
     do: schedule_repaint(%{state | notice: "still saving"})
 

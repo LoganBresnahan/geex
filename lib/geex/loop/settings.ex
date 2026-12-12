@@ -13,17 +13,18 @@ defmodule Geex.Loop.Settings do
     * **Commands** — every command typed after `Alt+M` (`Geex.Command.Catalog`, the palette's
       list), how it is typed, its keys (`Geex.Loop.Bindings`, ADR-0047) and what it does;
       typing filters it, by a key too (roadmap item 18.6).
-    * **General** — the mouse, whether the tree and the edits pane start shown, the tab size,
-      closing pairs and keeping the indent as you type, whether a save adds a final newline, the
-      background under TypeScript-only syntax (ADR-0056 §6), and where geex keeps its settings,
+    * **General** — the mouse, whether the tree and the edits pane start shown, the tab size and
+      what Tab indents with, closing pairs and keeping the indent as you type, what a save adds (a
+      final newline) and takes off (trailing spaces and tabs), the background under TypeScript-only
+      syntax (ADR-0056 §6), which search `Alt+Shift+Q` runs, and where geex keeps its settings,
       packages and caches.
 
   Esc or `Alt+Y` closes it; Tab, Left, Right, `Alt+J` and `Alt+L` move between tabs; Up, Down,
   `Alt+I` and `Alt+K` move the highlight; the mouse clicks tabs and rows and scrolls (ADR-0039).
 
-  This module is the view's state, how a key or a click changes it (`key/3`, `click/4`), which
-  rows it shows (`rows/2`) and how it is drawn (`draw/4`). What an action does to the editor
-  (an install, a theme, the mouse) is the loop's, from the action `key/3` returns.
+  This module is the view's state, how a key or the mouse changes it (`key/4`, `mouse/4`), which
+  rows it shows (`rows/2`) and how it is drawn (`draw/5`). What an action does to the editor
+  (an install, a theme, the mouse) is the loop's, from the action those two return.
   """
 
   alias Geex.{Catalog, Cell, Installed, Screen, Width}

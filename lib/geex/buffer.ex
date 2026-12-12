@@ -11,14 +11,15 @@ defmodule Geex.Buffer do
   **record** the command in history. A failing command leaves the state and history
   untouched.
 
-  **Undo/redo** (`undo/1` / `redo/1`, [ADR-0031](`e:doc/adr/0031-undo-redo-history-operations.md`))
-  are *history operations*, not recorded edits: `undo/1` drops the newest command onto a redo
-  stack and replays `base + the remainder` to reconstruct the document (the §15c replay backbone);
+  **Undo/redo** (`undo/1` / `redo/1`, [ADR-0031](../../doc/adr/0031-undo-redo-history-operations.md))
+  are *history operations*, not recorded edits: `undo/1` moves the newest step (a command, or every
+  one a group applied) onto a redo stack, and the document is the one before it, replayed from the
+  newest state the history keeps, one every 100 commands (`Geex.History`, ADR-0058 §4);
   `redo/1` re-applies it; a fresh `dispatch/2` clears the redo stack. They emit a normal byte-
-  footprint change (the minimal splice between the pre- and post-revert text — exact, since each
-  step reverts one contiguous command) on a **monotonic `seq`**, so a byte-oriented overlay shifts
-  across the revert just like a forward edit (no re-highlight flash); and they return the affected
-  `%Command{}` so the *view* can place the cursor (the cursor stays view-local, ADR-0014).
+  footprint change (the smallest splice from the text before to the one after) on a **monotonic
+  `seq`**, so a byte-oriented overlay shifts across it just like a forward edit (no re-highlight
+  flash); and they return the affected `%Command{}` so the *view* can place the cursor (the cursor
+  stays view-local, ADR-0014).
 
   `snapshot/1` / `get_text/1` / `history/1` are the **read-only** query surface
   (§15b): they return buffer text + the provenance-tagged command history *as data*,
@@ -32,14 +33,15 @@ defmodule Geex.Buffer do
   explicit `:text` overrides (in-memory/test buffers). `save/1` writes the current text
   back to the path, clears `dirty`, and returns `{:ok, path}`. Loading and saving are
   *not* recorded edit commands — they are I/O lifecycle, like navigation (ADR-0003) —
-  so `save/1` never enters the undo history; only content edits (insert/delete/replace)
-  do. `Doc` round-trips through `\\n` split/join, so `load → save` is byte-stable for
-  LF files. The buffer also tracks a **`synced` baseline** — the disk content it is in
+  so a save never enters the undo history; only content edits (insert/delete/replace)
+  do, what the settings have a save add or trim among them (`save/2`). `Doc` keeps a file's
+  bytes as they are, so `load → save` is byte-stable whatever its line endings or
+  encoding. The buffer also tracks a **`synced` baseline** — the disk content it is in
   sync with (set on load, `save/1`, and `mark_synced/1`) — which reconcile (ADR-0017)
   compares disk against, so unsaved edits diverging from an *unchanged* file are never
   mistaken for an external change.
 
-  **Holding** ([ADR-0034](`e:doc/adr/0034-panes-tree-edits-hold.md`)). A change on disk doesn't
+  **Holding** ([ADR-0034](../../doc/adr/0034-panes-tree-edits-hold.md)). A change on disk doesn't
   change the buffer. The watcher reports it (`disk_changed/2`) and the buffer is marked
   **behind** until a fast-forward (`Geex.Reconcile.fast_forward/1`) takes it in. Agent writes
   it hasn't taken in yet are **held**, and the fast-forward credits them by the spool's chain
@@ -278,7 +280,7 @@ defmodule Geex.Buffer do
   Subscribe `pid` to this buffer's change stream. After every successful
   `dispatch/2` the buffer sends each subscriber `{:geex_buffer_change, buffer_pid,
   version, footprint}` — the post-dispatch emit that makes the command pipeline the
-  editor's "after change" hook ([ADR-0022](`e:doc/adr/0022-capability-reactor.md`)).
+  editor's "after change" hook ([ADR-0022](../../doc/adr/0022-capability-reactor.md)).
   `footprint` is the edit's byte footprint `%{at, removed, added}` (or `:unknown`), so
   a byte-oriented consumer can shift its overlay across the edit. The
   capability reactor (highlighting, later LSP) is the consumer; the buffer knows
@@ -404,7 +406,7 @@ defmodule Geex.Buffer do
 
   @doc """
   Take back the change that last wrote `line` (0-based): one agent's (or outside) change,
-  without touching anything written after it ([ADR-0033](`e:doc/adr/0033-durable-ledger.md`)
+  without touching anything written after it ([ADR-0033](../../doc/adr/0033-durable-ledger.md)
   §7). `scope` is `:hunk` (the hunk under the line) or `:call` (the whole group: its tool call,
   or every call one fast-forward took in). Planned
   and applied in one call (`Geex.Revert.plan/3`), recorded as a new group of `:human` commands
@@ -418,7 +420,7 @@ defmodule Geex.Buffer do
 
   @doc """
   Work out the revert `revert/3` would make, without making it: every revert shows what it takes
-  back first ([ADR-0033](`e:doc/adr/0033-durable-ledger.md`)'s 2026-11-18 amendment). Returns
+  back first ([ADR-0033](../../doc/adr/0033-durable-ledger.md)'s 2026-11-18 amendment). Returns
   `{:ok, plan, info}` (the plan holds the commands, the change clock they were worked out
   against and the lines they change, `Geex.Revert.lines/1`) or `{:error, reason}`.
   """

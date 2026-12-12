@@ -3,11 +3,11 @@ defmodule Geex.Clipboard do
   The clipboard — a **sibling subsystem**, not part of the replayable `EditorState`
   ([ADR-0015](../../doc/adr/0015-clipboard-subsystem.md)). It is a *selection source*
   like the cursor: copy/cut **push** text onto a register's **ring** (its own history,
-  distinct from the document's undo history — Ctrl-Z doesn't un-copy), and paste reads
+  distinct from the document's undo history: an undo doesn't un-copy), and paste reads
   the top and **bakes the literal text into an `insert` command** so it replays
   deterministically regardless of clipboard state.
 
-  v0.1 ships the **global default register** — a single ring (newest first, capped).
+  There is one register, the **global default** one: a single ring (newest first, capped).
   Named / buffer-local registers and yank-pop are the documented growth path
   ([ADR-0015](../../doc/adr/0015-clipboard-subsystem.md)); the ring shape already
   supports them.

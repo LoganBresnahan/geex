@@ -4,8 +4,8 @@ defmodule Geex.Layout do
   §4). Pure: the terminal size and which panels are shown in, `Geex.Rect`s out.
 
   A fixed shape, not a general split tree: the file tree in a column on the left, the editor on
-  the right, the edits pane in a band under the editor (a title row and up to 8 rows), and the
-  status line across the bottom row. The editor's rectangle includes its horizontal scroll-bar
+  the right, the edits pane, or a command's output, in a band under the editor (a title row and up
+  to 8 rows, until it is dragged taller), and the status line across the bottom row. The editor's rectangle includes its horizontal scroll-bar
   row; the tree's includes its divider column on the right. `split/2` then divides the editor's
   rectangle among the file panes ([ADR-0038](../../doc/adr/0038-split-panes-and-tabs.md)).
 

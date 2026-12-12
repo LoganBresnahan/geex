@@ -91,12 +91,19 @@ git log --format='%h %ad %s' --date=short -8      # newest commits
 ```
 
 A feature commit newer than the newest log entry, with no entry covering it =
-**gap**. The log is append-only — a *rewritten* past entry is a finding too.
+**gap**. The log is append-only: what the last commit's says must still start this
+one's, or an entry was rewritten or dropped, which is a finding too.
+
+```bash
+git show HEAD:doc/testing.md | sed -n '/^## Verification log/,$p' > /tmp/geex_log_then
+sed -n '/^## Verification log/,$p' doc/testing.md | head -c "$(wc -c < /tmp/geex_log_then)" \
+  | cmp - /tmp/geex_log_then && echo "log only appended to"
+```
 
 **Roadmap** (`doc/roadmap.md`): the item the change lands says *built* (with
 what remains), in the same commit. The "Where we are" section quotes test
-counts and slice lists that go stale silently — flag a count that's off by
-more than the last slice.
+counts and lists what is open, and both go stale silently — flag a count that's
+off by more than the last slice, and a row the code has since closed.
 
 **bugs.md**: a fixed bug's entry moves to the top of bugs-fixed.md and its
 verification goes to testing.md; an open bug the change touched is either fixed or

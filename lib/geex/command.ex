@@ -9,8 +9,8 @@ defmodule Geex.Command do
     * a **struct** with the declared arg fields plus `:meta` (provenance) —
       the command *is a value* (ADR-0002);
     * `__fields__/0` — the **neutral field-spec** (`[Geex.Command.Field.t()]`),
-      from which renderers project the parser, the validator, and (later) the
-      MCP JSON-Schema (ADR-0004);
+      from which renderers project the parser, the validator, and the MCP
+      JSON-Schema (`Geex.MCP.Schema`, ADR-0004);
     * `__command__/0` — `%{name, module, description}` for the registry;
     * `parse/1` — coerce an args map (string- or atom-keyed) into the struct,
       the **one parser** the minibuffer and an MCP tool-call both use (§1);

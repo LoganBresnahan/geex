@@ -19,7 +19,8 @@ defmodule Geex.Minibuffer do
   finder, `Alt+F` — the input filters the root's files through `Geex.Finder`), `:confirm` (a y/n
   question, before a file operation deletes something or makes a missing directory) and `:ask` (a
   path typed under a question, the tree's `r`; ADR-0019's 2026-10-19 amendment). Both carry their
-  question in `ask`, shown as the prompt. `:search` is the file search's query (ADR-0053).
+  question in `ask`, shown as the prompt. `:search` is the file search's query, `:search_project`
+  and `:search_all` the project's (ADR-0053).
 
   The input is addressed by grapheme through `Geex.Text`, so a pre-fill holding a byte that isn't
   UTF-8 (a search started from a selection in a Latin-1 file, ADR-0053's 2026-11-13 amendment) is

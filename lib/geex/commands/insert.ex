@@ -1,7 +1,7 @@
 defmodule Geex.Commands.Insert do
   @moduledoc """
-  Insert text at a `{line, col}` position. v0.1 built-in command exercising the
-  full spine: macro → struct → field-spec → `parse/1` → `Geex.Dispatch` →
+  Insert text at a `{line, col}` position: the simplest command, to read the whole
+  spine by: macro → struct → field-spec → `parse/1` → `Geex.Dispatch` →
   `Geex.EditorState` → `Geex.Buffer.Doc`.
   """
 

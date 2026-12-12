@@ -14,10 +14,12 @@ This extends — does not replace — the "Commands as the universal interface"
 and "AI integration layer" sections of [notes.md](notes.md). Read those first;
 this document makes the decisions those sections deferred.
 
-> **Status:** design-locked, unimplemented. The AI loop is v0.5+ territory
-> (see notes.md sequencing). The *command system* it sits on must be designed
-> now, because retrofitting commands-as-data later is painful. This doc exists
-> so the command DSL is built with its destination in mind.
+> **Status (2026-12-12):** a design written before the code, kept for its reasons. The command
+> system it asks for is built. So is the MCP server (§0's layers 1 and 2, over loopback HTTP
+> instead of stdio, [adr/0018](adr/0018-mcp-transport-streamable-http.md)), and it is **frozen**:
+> since [adr/0032](adr/0032-listener-first-agent-integration.md) an agent edits files with its own
+> tools and geex records what it wrote. Direction B (geex calling an LLM) and layers 3 and 4 aren't
+> built. Where this and an ADR differ, the ADR is right; the rest is as of 2026-05-28.
 
 ---
 

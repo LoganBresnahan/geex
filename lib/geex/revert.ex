@@ -13,7 +13,7 @@ defmodule Geex.Revert do
   whole group: one tool call, or every call a fast-forward took in together and credited as one
   (ADR-0034's chain rule).
 
-  How: replay to just before and just after the group (`before`, `after`), then three-way merge
+  How: take the text just before and just after the group (`before`, `after`), then three-way merge
   with base `after`, ours the current text, and theirs `after` with the chosen hunks undone
   (`Geex.Edit.Merge.plan/3`). If any later change (yours, or another agent's) overlaps a hunk
   being taken back, the revert is **refused** and the overlapping lines are named: a partial

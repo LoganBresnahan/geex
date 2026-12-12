@@ -1,20 +1,18 @@
 defmodule Geex.Reconcile do
   @moduledoc """
   The reconcile floor (ADR-0017): when something writes an open buffer's backing
-  file **behind geex's back**, geex diffs the disk against its `EditorState` and
-  replays the change as a provenance-tagged `%Command{}` — so undo / replay /
-  provenance still apply. The file-watcher is just **another transport producing
+  file **behind geex's back**, geex diffs the disk against what the buffer holds and
+  records the change as provenance-tagged `%Command{}`s — so undo / replay /
+  provenance still apply. The disk is just **another transport producing
   commands**, like the minibuffer or the MCP server (ADR-0003).
 
-  This is **Rung 0**, the always-on floor under every enforcement rung
-  ([ADR-0016](../../doc/adr/0016-external-harness-integration.md)): the only thing
-  that covers a harness shelling out to a script that writes disk, and the
-  best-effort / ungateable harnesses. It works with *any* writer — a harness, a
-  human in another terminal, `git checkout`.
+  It is how an agent's edits arrive: agents edit natively, with their own tools, and geex
+  records ([ADR-0032](../../doc/adr/0032-listener-first-agent-integration.md)). It works with
+  *any* writer — a harness, a script one runs, a human in another terminal, `git checkout`.
 
   ## Open buffers hold ([ADR-0034](../../doc/adr/0034-panes-tree-edits-hold.md))
 
-  The watcher no longer reconciles. It tells the buffer what the disk now holds
+  The watcher doesn't reconcile. It tells the buffer what the disk now holds
   (`Geex.Buffer.disk_changed/2`), and the buffer is marked **behind** without changing. The
   change is taken in only when you ask: `fast_forward/1` (`Alt+D`), or `save/2`, which
   fast-forwards a buffer that is behind before it writes. Both run the core below. A dirty
@@ -26,21 +24,23 @@ defmodule Geex.Reconcile do
     * **The core — `reconcile/2`** (no watcher, directly testable): given a buffer
       pid and the new disk text, **echo-suppress by baseline comparison** — disk text
       equal to the buffer's `synced` baseline (the content it last loaded / saved /
-      adopted) means the file is unchanged from geex's last sync — its own `save/1`, a
+      adopted) means the file is unchanged from geex's last sync — geex's own save, a
       no-op, or unsaved edits sitting on top of an otherwise-unchanged file — so ignore
-      it; otherwise synthesize a minimal `%Command{}` (a whole-buffer `replace` to the
-      disk content, tagged `actor: :external`), dispatch it into *that* buffer's one undo
-      history, and re-baseline the buffer (it now equals disk). Comparing against the
-      baseline, not the live (possibly dirty) text, is what keeps an event for an
+      it. Otherwise record the change in *that* buffer's one undo history as **one `replace`
+      per changed hunk** (`Geex.Edit.LineDiff`), tagged `actor: :external` and dispatched as
+      one atomic group, stamped with a shared group id and the sha256 of the disk bytes read
+      (ADR-0032); the disk text is the new baseline. Comparing against the
+      baseline, not the live (possibly dirty) text, is what keeps an
       *unchanged* file from reverting unsaved edits — and it makes geex's own
       `Geex.Session.rename_file/2` echo-suppress for free (the re-keyed buffer carries its
-      baseline). Reconcile only reads disk and dispatches in-memory commands — it never
+      baseline). The core dispatches in-memory commands and never
       writes disk, so it cannot echo or loop. It contains a `:exit` from a buffer that
       died under it, so one buffer's death never crashes the reconciler.
 
     * **The watcher — the GenServer** watches the directory of each open buffer, not its
-      subdirectories (`Geex.Watch`) and turns a `{:file_event, _, {path, _}}` into a
-      `reconcile/2` call, resolving the buffer by path through `Geex.Registry`. Watch
+      subdirectories (`Geex.Watch`). For a `{:file_event, _, {path, _}}` it finds the buffer by
+      path through `Geex.Registry`, reads the file and tells the buffer; a change that puts the
+      buffer behind is a row in the edits pane (`Geex.Edits`). Watch
       and resolution both key on the lexical (`Path.expand`-ed) path, matching the
       buffer-dedup identity (ADR-0019); symlinked aliases aren't canonicalized. A
       watch that ends (its `:stop`, or a trapped `:EXIT`) frees its directory so the
@@ -48,31 +48,27 @@ defmodule Geex.Reconcile do
       (`inotify-tools` not installed) the watcher degrades to a logged no-op; the
       core is unaffected. Events for one path are settled: the file is read once the
       path has been quiet for `settle_ms` (default 50ms, `:settle_ms`
-      option / `:reconcile_settle_ms` app env), so a burst for one write reconciles once
-      and a non-atomic write is not read half-done. A write that outlasts the quiet
-      period is still adopted in pieces, each undoable, never silently lost. The
-      change is recorded as **one `replace` per changed hunk** (`Geex.Edit.LineDiff`),
-      dispatched as one atomic group stamped with a shared group id and the sha256 of
-      the disk bytes read (ADR-0032). geex's *own* writes — a `save/1`, or a `Geex.Session.rename_file/2`
-      whose re-keyed buffer carries its baseline along — leave disk equal to that baseline,
-      so their events baseline-compare to `:ignored` with no rename-specific handling.)
+      option / `:reconcile_settle_ms` app env), so a burst for one write is read once
+      and a non-atomic write is not read half-done; what a slower one adds is read when the
+      path is quiet again. geex's *own* writes, a save or a `Geex.Session.rename_file/2`
+      whose re-keyed buffer carries its baseline along, leave disk equal to that baseline,
+      so their events mark nothing, with no rename-specific handling.
 
   ## Honesty (ADR-0012 / ADR-0017)
 
   Out-of-band edits are tagged `:external`, never fabricated as `{:llm, _}` or
-  `:human` — a disk write is a *result* stripped of intent. The reconciled command
-  is a state-equivalent diff, so provenance is **honest but coarse**: it records
+  `:human` — a disk write is a *result* stripped of intent; only an attestation that matches
+  the exact bytes credits an agent (ADR-0032). The recorded commands are a
+  state-equivalent diff, so provenance is **honest but coarse**: they record
   *what* changed and *that it was external*, at save-granularity, not keystrokes.
-  Surfaced never silent: a reconcile logs, and the `:external` command stands in the
-  queryable history. geex-as-observer (disk is truth, geex follows) is the default;
-  conflict-aware "file changed, reload?" merge UX (geex-as-primary) is deferred — but
-  even an overwrite of unsaved edits is recorded as one `:external` command and is
-  therefore **undoable**, never silently lost.
+  Surfaced never silent: a reconcile logs, and its commands stand in the
+  queryable history as one undo step, so even a change that replaced unsaved edits (an
+  overlap, merged without git) is **undoable**, never silently lost.
 
   Reconcile targets a *specific* buffer (the one whose file changed, which may not be
-  the active one), so it uses the per-buffer dispatch primitive `Geex.Buffer.dispatch/2`
-  that `Geex.Dispatch.run/1` itself wraps — the same gather → apply → scatter → record
-  chokepoint, just without run/1's active-buffer resolution.
+  the active one), so it goes to that buffer itself (`Geex.Buffer.dispatch_group/3`): the same
+  apply → record path as `Geex.Dispatch.run/1`'s, just without run/1's active-buffer
+  resolution.
   """
 
   use GenServer

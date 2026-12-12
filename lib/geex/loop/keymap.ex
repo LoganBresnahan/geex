@@ -957,7 +957,7 @@ defmodule Geex.Loop.Keymap do
   end
 
   # Backward, an ASCII line (up to the cursor, on its line) is read byte by byte from its end, any
-  # other a chunk at a time (`from_end/1`), and only its last @bracket_graphemes × 4 bytes: the
+  # other a chunk at a time (`from_end/2`), and only its last @bracket_graphemes × 4 bytes: the
   # search ends there. Columns are counted from the end (`{:end, k}` off a line whose length isn't
   # known yet, resolved once a pair is found, `resolve_col/2`).
   defp graphemes_bwd(doc, {line, col}) do
@@ -1624,7 +1624,7 @@ defmodule Geex.Loop.Keymap do
 
   # Word motion within the line, whitespace-delimited. Forward lands on the next word's
   # start (skip the rest of this word, then the spaces); backward lands on the previous
-  # word's start. Clamped to the line ends; line-crossing is a later refinement.
+  # word's start. Neither leaves the line.
   defp word_forward({line, col}, doc) do
     with_window(doc, line, col, col, fn {gs, lo, _s, _e} = w ->
       n = tuple_size(gs)

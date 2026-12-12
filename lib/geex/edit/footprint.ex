@@ -31,10 +31,10 @@ defmodule Geex.Edit.Footprint do
       %{at: 5, removed: 1, added: 1}
 
   Used for undo/redo ([ADR-0031](../../../doc/adr/0031-undo-redo-history-operations.md)),
-  which revert/replay the document wholesale rather than running a command with a known
-  `of/2` footprint: each undo/redo step reverts exactly one contiguous command, so this
-  splice is **exact**, and the reactor shifts its overlay by it just like a forward edit —
-  so undo no longer flashes the whole region uncoloured while the re-highlight catches up.
+  which take the document from another state rather than run a command with a known
+  `of/2` footprint. The reactor shifts its overlay by this splice just like a forward edit, so an
+  undo doesn't flash uncoloured while the re-highlight catches up. A step of several commands (a
+  fast-forward's hunks) gives one splice around them all, the lines between them included.
   The footprint is expressed in `before`'s byte frame (the frame the live overlay is in).
 
   Found from the lines they share (`Geex.Buffer.Doc.shared/2`), so it costs the lines that changed,

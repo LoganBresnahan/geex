@@ -17,7 +17,7 @@ defmodule Geex.Tree do
   puts that level in. So nothing is followed on its own, a loop can't run away, and opening costs
   one directory, wherever the link points. A link that names nothing is left out. A level listed
   this way holds the key `:listed` (an atom, never a name), and a listed link `:link` too, so it
-  still reads as a link; `carry/2` keeps such levels across a reload.
+  still reads as a link; `carry/3` keeps such levels across a reload.
 
   There is no cap: a huge root is slow to list, not cut short, so the loop reads it in a process
   of its own. Both the walk and `index/1` spread their work over processes. `rows/2` is pure and

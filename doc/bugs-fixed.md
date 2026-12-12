@@ -64,7 +64,7 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 - **Status:** fixed 2026-12-12 (verification in testing.md). Found timing an undo that had run out of
   its 5 s on a starved machine. In every release: it came with the line diff of
-  [ADR-0032](adr/0032-agents-edit-natively-geex-keeps-the-ledger.md)'s step a.
+  [ADR-0032](adr/0032-listener-first-agent-integration.md)'s step a.
 - **Symptom:** a formatter, a script or an agent changes thousands of lines of a file open in geex.
   `Alt+D` then holds the editor 6.3 s for 2,000 lines changed of 4,000, and more than 10 for 4,000 of
   8,000. A save of such a file and opening one that changed while geex was closed wait as long.

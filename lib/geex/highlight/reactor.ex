@@ -25,8 +25,9 @@ defmodule Geex.Highlight.Reactor do
   `:temporary` child and it monitors the buffer, so it follows the buffer's life),
   and separation of concerns.
 
-  Whole-buffer for now; viewport-first and a debounce interval are the tuning
-  refinements ADR-0022 leaves open.
+  A pass reads the whole text, and one that a change came during is followed by the next at
+  once: there is no debounce. Reading only what changed needs the NIF to learn it (roadmap
+  item 12, ADR-0035).
   """
 
   use GenServer, restart: :temporary
@@ -66,7 +67,7 @@ defmodule Geex.Highlight.Reactor do
   The overlay to **paint**, whole: the last pass with every edit made since it applied (a recent
   edit whose exact re-highlight hasn't landed yet). Every edit — forward, undo, or redo — carries
   a byte footprint and advances the buffer's monotonic `seq`
-  ([ADR-0031](`e:doc/adr/0031-undo-redo-history-operations.md`)), so there is no special undo
+  ([ADR-0031](../../../doc/adr/0031-undo-redo-history-operations.md)), so there is no special undo
   case. The render loop asks for its window (`render/3`); use `highlights/1`/`await/3` when the
   *exact* overlay is wanted.
   """

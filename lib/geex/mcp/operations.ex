@@ -4,9 +4,10 @@ defmodule Geex.MCP.Operations do
 
   The MCP server exposes three kinds of tool:
 
-    * **edit tools** (`insert`/`delete`/`replace`) — macro-projected from the
+    * **edit tools** (`insert`/`delete`/`replace`/`edit`) — macro-projected from the
       field-spec, routed through `Geex.Dispatch.run/1` into the undo history;
-    * **read tools** — the read-only query surface (§15b);
+    * **view actions** (`line`, `goto`, and `copy` beside them) — `Geex.MCP.ViewActions`
+      and `Geex.MCP.Grid` (ADR-0030, ADR-0027);
     * **operation tools** (`open_file`/`save_file`/`create_file`/`delete_file`/
       `rename_file`/`close_file`) — *this module*: hand-written handlers that act on
       `Geex.Session` / disk and are **not** recorded as edits (you don't "undo a save";
@@ -14,7 +15,7 @@ defmodule Geex.MCP.Operations do
       **buffer lifecycle** (`open`/`save`/`close`, acting on geex's in-memory world) and
       **disk-file lifecycle** (`create`/`delete`/`rename`, acting on the file on disk and
       cleaning up any buffer). Together they complete the write surface the
-      [coverage gate](../../doc/adr/0016-external-harness-integration.md) requires
+      [coverage gate](../../../doc/adr/0016-external-harness-integration.md) requires
       (create / edit / delete / rename) so a harness's built-in writers can be denied.
 
   Operation tools are not commands: they have no `%Command{}`, never reach

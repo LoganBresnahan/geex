@@ -19,7 +19,7 @@ defmodule Geex.Ledger do
   survives a geex crash. `sync/1` fsyncs; the buffer calls it at most once a second while
   entries are pending, and on save and close.
 
-  **Loading** (`load/2`): a final line without its newline is a torn write, dropped and cut off
+  **Loading** (`load/1`): a final line without its newline is a torn write, dropped and cut off
   the file. An entry replay can't use stops it (`Geex.Ledger.Restore`); the original file is
   kept as `<key>.jsonl.corrupt-<unix time>` and the ledger is cut back to the usable prefix.
   """

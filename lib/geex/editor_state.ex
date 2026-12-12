@@ -9,8 +9,9 @@ defmodule Geex.EditorState do
 
   What is **not** here, by design:
 
-    * **cursor / selection / scroll** — view-local and ephemeral, they live on
-      `Geex.View`. A cursor-relative edit bakes resolved absolute coordinates into
+    * **cursor / selection / scroll** — view-local and ephemeral: the current tab's
+      cursor is in `Geex.Session`, the rest in the key loop's state (`Geex.Loop.State`,
+      `Geex.Loop.Panes`). A cursor-relative edit bakes resolved absolute coordinates into
       the command at dispatch, so the recorded state and `replay/2` stay pure
       (ADR-0014 §2).
     * **the clipboard** — a sibling `Geex.Clipboard` subsystem with its own ring

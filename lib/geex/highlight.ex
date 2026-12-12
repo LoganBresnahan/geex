@@ -13,10 +13,9 @@ defmodule Geex.Highlight do
 
   The compiled grammar is cached per language (`Geex.Highlight.Grammars`); the
   parse is bounded by a deadline so a pathological buffer can't pin a scheduler.
-  *When* highlighting fires — debounced, async, viewport-first off the command
-  stream — is the reactor's job
-  ([ADR-0022](../../doc/adr/0022-capability-reactor.md)), built as its own slice;
-  this is the function the reactor will call.
+  *When* highlighting runs, after each change and off the command path, is the
+  reactor's job (`Geex.Highlight.Reactor`,
+  [ADR-0022](../../doc/adr/0022-capability-reactor.md)).
   """
 
   alias Geex.Highlight.{Grammars, Ranges, Span, TypeScript}

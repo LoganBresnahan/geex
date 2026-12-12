@@ -25,11 +25,10 @@ defmodule Geex.TerminalIO do
   ## Running
 
   `:prim_tty` needs exclusive ownership of the terminal — running this
-  alongside iex's shell will conflict. Launch with:
+  alongside iex's shell will conflict. The installed `geex` starts it (`Geex.CLI`). From a
+  checkout, `Geex.run/1` does, whose doc says what each flag is for:
 
-      elixir --erl "-noshell -noinput" -S mix run -e 'Geex.run("path/to/file")'
-
-  Or use the `Geex.run/1` entry function from a release/escript later.
+      elixir --erl "-noshell -noinput +Bd" -S mix run --no-start -e 'Geex.run("path/to/file")'
   """
 
   use GenServer

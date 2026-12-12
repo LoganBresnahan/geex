@@ -117,7 +117,7 @@ One Mix app, `:geex`, under `lib/geex/`:
 
 ```sh
 mix compile --warnings-as-errors   # the bar locally, Elixir 1.20's type warnings too; ci.yml runs it and the suite on every push
-mix test                           # ~1950 tests + ~65 properties + ~230 doctests, ~60s; green TWICE is the ship bar
+mix test                           # ~2070 tests + ~105 properties + ~255 doctests, ~65s; green TWICE is the ship bar
 mix test --warnings-as-errors      # CI's form: a warning in a test file fails it too
 mix test test/geex/mcp/grid_test.exs
 GEEX_PROPERTY_RUNS=10000 mix test --only property   # a deep run of the properties (ADR-0044)
@@ -199,8 +199,9 @@ inject a stub via `Geex.Reconcile`'s `:start_watcher` option.
 - **What was verified → [doc/testing.md](doc/testing.md) verification log** —
   one dated entry per increment: what was hand-checked, the test count, what
   was *not* tested. Append-only; never rewrite past entries.
-- **What's next → [doc/roadmap.md](doc/roadmap.md).** Update the item (and
-  "Where we are") in the commit that lands it.
+- **What's next → [doc/roadmap.md](doc/roadmap.md).** Update the item in the commit that lands it,
+  and "Where we are": its test counts, and its table of what is open. What was done when goes in the
+  item, the ADR and the log, not there.
 - **What changed for users → [CHANGELOG.md](CHANGELOG.md).** A user-visible change
   adds a line under the `## Unreleased` heading above the newest release (starting
   it if there isn't one) in the commit that lands it; the release commit renames

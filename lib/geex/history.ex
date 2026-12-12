@@ -1,7 +1,7 @@
 defmodule Geex.History do
   @moduledoc """
   A buffer's history as a pure value: the document, the one undo history, and everything
-  derived from or kept in step with it ([ADR-0033](`e:doc/adr/0033-durable-ledger.md`) §3).
+  derived from or kept in step with it ([ADR-0033](../../doc/adr/0033-durable-ledger.md) §3).
 
   `Geex.Buffer` holds one of these and applies every transition through the functions here;
   the durable ledger replays a file's recorded transitions through the **same** functions, so
@@ -18,7 +18,7 @@ defmodule Geex.History do
       `commands_oldest_first/1` for callers. `count` is how many.
     * `kept` — the document and its blame as they stood after every 100th command still applied,
       newest first, so an undo replays at most the 99 after one rather than all of them
-      ([ADR-0058](`e:doc/adr/0058-the-document-in-pieces-undo-from-a-kept-state.md`) §4). A cache:
+      ([ADR-0058](../../doc/adr/0058-the-document-in-pieces-undo-from-a-kept-state.md) §4). A cache:
       a replay from `base` gives the same. Each with the bytes it takes beside the one before it,
       and only the newest, as many as fit in `keep_bytes`: one of a file that is a single long line
       takes a copy of it. An undo back past them replays from `base`, and keeps states again on the

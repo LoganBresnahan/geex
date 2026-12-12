@@ -10,12 +10,12 @@ If you read one thing, read **[vision.md](vision.md)**.
 | Document | What it's for | Read when |
 |---|---|---|
 | **[vision.md](vision.md)** | The north star — what geex is & is not, the one shared path, the world-vs-brain boundary | First. Always. |
-| **[roadmap.md](roadmap.md)** | Staged plan, v0.1 → v0.5 → beyond (editor core + AI layer) | You want to know what's next / what ships when |
+| **[roadmap.md](roadmap.md)** | What is built, what is open and what is parked, then the staged plan and the numbered items behind it. Its opening until 2026-12-12 is in [roadmap-history.md](roadmap-history.md) | You want to know what's next |
 | **[../CHANGELOG.md](../CHANGELOG.md)** | What each release changed, for someone using geex: added and fixed, with the ADR or BUG behind each ([adr/0041](adr/0041-release-without-burrito.md)'s 2026-11-23 amendment) | You're upgrading, or want to know which release has a feature or a fix |
 | **[install.md](install.md)** | Installing a release, where its files go, `geex self` (update, rollback, prune, uninstall), and registering the captAInHook payload | You're installing geex, or setting up attribution |
 | **[bugs.md](bugs.md)** | Bugs found and not yet fixed, each with its verified cause | You hit something odd, or want to know what's open |
 | **[bugs-fixed.md](bugs-fixed.md)** | Every bug fixed, with its cause and its fix | You meet a BUG number, or something looks like an old one |
-| **[mcp-ai-integration.md](mcp-ai-integration.md)** | The detailed AI-layer design: the two directions, transport layers, the MCP server, security, the extension/capability model, testing & dogfooding | You're building or changing the AI layer |
+| **[mcp-ai-integration.md](mcp-ai-integration.md)** | The AI layer as first designed: the two directions, transport layers, the MCP server, security, the extension/capability model, testing. Its Status says what is built, what is frozen and what isn't built | A `§N` sends you there, or you want the reasons behind the MCP server |
 | **[stack.md](stack.md)** | How geex, pharos and captAInHook work together: each one's role, the rules between them, the connections, the cross-repo work in order | You're changing anything that crosses into pharos or captAInHook |
 | **[stack-trial-hooks.md](stack-trial-hooks.md)** | The pharos trial's contract: the setup every run shares, and the one behaviour the compiler hook and pharos's hook both follow | You're building or running either hook, or the trial |
 | **[testing.md](testing.md)** | Test strategy (the pyramid) + the append-only **verification log** of what's been hand-checked and called "good", and when | You want the test approach, or the history of what's verified |

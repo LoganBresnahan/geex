@@ -1,10 +1,9 @@
 defmodule Geex.Settings do
   @moduledoc """
   What the settings view (`Alt+Y`) keeps across starts ([ADR-0040](../../doc/adr/0040-bare-geex-and-the-catalog.md)
-  §7): the theme, whether the mouse starts on, and whether the file tree and the edits pane
-  start shown. Stored in `$XDG_CONFIG_HOME/geex/settings.json` (default
-  `~/.config/geex/settings.json`), which geex writes itself; the hand-edited `config.toml`
-  (ADR-0025), when it exists, is to be read over it.
+  §7): the theme, and what its General tab sets (`Geex.Loop.Settings`). Stored in
+  `$XDG_CONFIG_HOME/geex/settings.json` (default `~/.config/geex/settings.json`), which geex writes
+  itself; the hand-edited `config.toml` (ADR-0025), when it exists, is to be read over it.
 
   A missing or unreadable file is no settings: geex starts with its defaults. A write goes to a
   temporary file beside it and is renamed in, so a crash leaves the old file or the new one.

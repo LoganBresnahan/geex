@@ -88,8 +88,8 @@ defmodule Geex.Session do
 
   A pure **disk** operation: it does **not** open a buffer (call `open_file/1` to edit
   through geex) and is not a recorded edit. Refuses if `path` already exists — either as
-  a file on disk *or* as an open buffer — returning `{:error, :eexist}` (use
-  `open_file` + edit + `save_file/0` to modify an existing file). Other failures surface
+  a file on disk *or* as an open buffer — returning `{:error, :eexist}` (open it, edit
+  it and save it to change an existing file). Other failures surface
   the raw posix reason (e.g. `{:error, :enoent}` when the parent directory is missing —
   parents are not created). Returns `{:ok, expanded_path}`.
   """
@@ -155,8 +155,8 @@ defmodule Geex.Session do
 
   With a `path`, closes the buffer open for it; with `nil`, closes the **active** buffer.
   Terminates the buffer process and clears the active pointer if it was active. Discarding
-  unsaved in-memory edits is reported (`discarded?`), never silent — call `save_file/0`
-  first to keep them. Returns `{:error, :no_such_buffer}` if no matching buffer is open.
+  unsaved in-memory edits is reported (`discarded?`), never silent: save it first
+  (`Geex.Reconcile.save/2`) to keep them. Returns `{:error, :no_such_buffer}` if no matching buffer is open.
   Not a recorded edit; the backing file is **not** deleted (that is `delete_file/1`).
   Returns `{:ok, {label, discarded?}}` where `label` is the buffer's path (or
   `"active buffer"` for a pathless scratch buffer).

@@ -4,13 +4,11 @@ defmodule Geex.Command.Type do
 
   This is the **one place** argument types are defined (ADR-0004). The minibuffer
   hands raw strings; an MCP tool-call hands JSON scalars; both flow through
-  `cast/2`, so the per-type parsing is shared. Adding a type (e.g. `:coord_range`
-  for `"a1-g3"`, per mcp-ai-integration.md §3a) is a new clause here plus a row in
-  the JSON-Schema mapping when that renderer is built — nothing else changes.
+  `cast/2`, so the per-type parsing is shared. Adding a type is a new clause here
+  plus one in `Geex.MCP.Schema`'s JSON-Schema mapping — nothing else changes.
 
-  v0.1 ships the scalar types the first commands need. `:edits` (the structured search/replace
-  array for the `edit` tool, ADR-0020) is the first non-scalar type — a JSON array of
-  `{search, replace}` objects. The editor coordinate types **`:coord`** (`"x5 y7"`) and
+  Most are scalars. `:edits` (the structured search/replace array for the `edit` tool, ADR-0020) is
+  a JSON array of `{search, replace}` objects. The editor coordinate types **`:coord`** (`"x5 y7"`) and
   **`:coord_range`** (`"x5 y7 - x12 y9"`) parse via `Geex.Coord` — the agent's grapheme-addressed
   half of the grid commands ([ADR-0027](../../../doc/adr/0027-grid-command-addressing.md), the
   human display-addressed half lives in the loop's `:grid` mode).

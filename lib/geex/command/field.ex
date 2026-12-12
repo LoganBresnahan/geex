@@ -5,7 +5,7 @@ defmodule Geex.Command.Field do
 
   The `Geex.Command` macro emits a list of these from its `arg` declarations.
   Renderers *project* the list to each consumer — the minibuffer parser, the
-  argument validator, and (later) the MCP `inputSchema` JSON-Schema. The macro
+  argument validator, and the MCP `inputSchema` (`Geex.MCP.Schema`). The macro
   knows nothing about JSON-Schema; this neutral term is the single source, so
   schema / parser / validator cannot drift.
 
