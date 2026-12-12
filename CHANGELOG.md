@@ -8,6 +8,10 @@ decision record (`doc/adr/`) or the bug (`doc/bugs.md`) behind it. Install or up
 
 ### Fixed
 
+- **The listener's HTTP libraries are updated past their security advisories.** geex listens on
+  127.0.0.1 for the captAInHook payload's attestations, and the versions it shipped had
+  published advisories: a program on your machine could make geex spend a great deal of memory
+  or CPU through them. Bandit, HPAX, Plug and Plug.Crypto are now past them (BUG-37).
 - **A file pane that gets shorter keeps its text where it was.** Showing the edits pane used to
   push up the pane whose cursor sat near its bottom and leave the others, and a pane scrolled
   with the mouse wheel jumped back to its cursor. Now showing the edits pane, splitting, dragging

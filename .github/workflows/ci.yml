@@ -68,3 +68,11 @@ jobs:
       - name: Test
         working-directory: geex
         run: mix test --warnings-as-errors
+
+      # A locked package with a published security advisory fails the run (BUG-37): mix deps.get
+      # only prints one, and a run that passes is a log nobody reads.
+      - name: Audit dependencies
+        working-directory: geex
+        env:
+          MIX_ENV: test
+        run: mix hex.audit

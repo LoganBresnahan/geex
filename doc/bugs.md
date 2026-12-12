@@ -7,6 +7,33 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
+## BUG-37 — The HTTP listener's libraries had published security advisories, and CI only printed them  ✅ FIXED (2026-12-11)
+
+- **Status:** fixed 2026-12-11, the day it was found (verification in testing.md), when `mix
+  deps.get` ran under the new toolchain (Elixir 1.20.5, Hex 2.8.0). The same had happened on
+  2026-10-19 (bandit 1.11.1, hpax 1.0.3), found then by reading CI's output.
+- **Symptom:** `mix deps.get` prints "VULNERABLE!" under four locked packages: bandit 1.13.1
+  (eleven high, two medium; among them HTTP/1.1 bodies of 1-byte chunks that multiply memory, a
+  huge `Content-Length` or Host port parsed in quadratic time, HTTP/2 flow control and HPACK state
+  without bounds, and requests smuggled through chunk extensions), hpax 1.1.0 (three medium),
+  plug 1.20.3 (a multipart length limit) and plug_crypto 2.2.0 (a secret key base in a stack
+  trace). CI's last run before the fix (48899650672, on 4f5549e) printed all four in its Compile
+  step and passed. Older runs' logs couldn't be fetched, so when they first showed isn't known.
+- **Cause:** the lock pinned versions from before the fixes, and nothing fails on an advisory:
+  `mix deps.get` only prints one, and a run that passes is a log nobody reads. geex's listener
+  (127.0.0.1 in every boot but the tests': `/attest`, and MCP under `mix geex.serve`) runs Bandit
+  with its defaults, so it speaks HTTP/1.1 and HTTP/2 (h2c with prior knowledge, checked live).
+  The parser advisories were reachable by any program that can connect to the port; at worst a
+  denial of service, the VM made to spend memory or CPU. Not reachable: the WebSocket ones (geex
+  never upgrades a connection), multipart (no `Plug.Parsers`), and the secret key base (geex calls
+  Plug.Crypto only for `secure_compare/2`).
+- **Fix:** `mix deps.update bandit plug hpax plug_crypto`: bandit 1.16.0, hpax 1.1.1, plug 1.20.5
+  and plug_crypto 2.2.1 (telemetry 1.4.3 and websock 0.5.4 came with bandit); `mix.exs`'s
+  requirements unchanged. CI runs `mix hex.audit` after the suite, which exits 1 on a locked
+  package with an advisory, so the next one fails the run; `/shipshape`'s deps gate runs it too.
+
+---
+
 ## BUG-36 — `long_line_loop_test.exs`'s non-ASCII check trips on a busy machine (a clock check)
 
 - **Status:** open. Seen 2026-12-11 once, in a full run under 8 CPU burners (load about 11)

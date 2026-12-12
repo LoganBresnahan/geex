@@ -172,6 +172,7 @@ resolves graphemes; `Width` only feeds paint and the display→grapheme cast.
 
 ```bash
 mix deps.unlock --check-unused        # mix.lock carries nothing mix.exs dropped
+mix hex.audit                         # a locked package with a security advisory: a finding (CI fails on it, BUG-37)
 mix hex.outdated                      # informational, not a failure
 ```
 

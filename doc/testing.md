@@ -8294,3 +8294,31 @@ made the file, so there it ran its plain path; unloaded it ran the retry (the mu
 **Not checked:** CI's runtime built with 1.20.5 (the script's hash is its cache key, so the first
 push rebuilds it, about 15 minutes a target), and a release made from that runtime (the next `v*`
 tag); macOS.
+
+### 2026-12-11 — BUG-37: the listener's libraries past their advisories; CI fails on the next one
+
+- **Found:** under Hex 2.8.0, `mix deps.get` reported advisories on bandit 1.13.1, hpax 1.1.0,
+  plug 1.20.3 and plug_crypto 2.2.0. CI's run on 4f5549e (48899650672) had printed the same four
+  and passed. **A correction to the entry above** (Elixir 1.20.5's): it says the Hex before 2.8.0
+  never showed these. That was never asked locally, and CI, already on Hex 2.8.0, printed them on
+  that push; older runs' logs couldn't be fetched.
+- **The update:** `mix deps.update bandit plug hpax plug_crypto`: bandit 1.16.0, hpax 1.1.1, plug
+  1.20.5, plug_crypto 2.2.1, with telemetry 1.4.3 and websock 0.5.4. Then `mix deps.get` reports
+  nothing, `mix hex.audit` exits 0, `mix deps.unlock --check-unused` is clean, and `mix
+  hex.outdated` shows everything current. bandit's changelog from 1.14.1 to 1.16.0 read: nothing
+  geex sets changes (1.16.0 raises the default header limit and lowers gzip's level; 1.15.0
+  hibernates an idle connection). bandit 1.16.0 came out the same day.
+- **`mix hex.audit` on the old lock** (the scratch clone): exit 1, "Found packages with security
+  advisories", nothing compiled. CI runs it after the suite.
+- **Live** (`mix geex.serve`, scratch `XDG_STATE_HOME` and `XDG_RUNTIME_DIR`, stopped by its own
+  pid): MCP `initialize` 200 (geex 0.9.0), `notifications/initialized` 202, `tools/list` 13
+  tools; `open_file`, then an `insert` after a wide glyph, `x中!yz hello`; `tools/list` over
+  HTTP/2 with prior knowledge 200, and with a chunked body 200; `Origin: http://localhost.evil.com`
+  403, a GET 405. `/attest`: no token 401, an `Origin` 403, the token and `{}` 400 (over HTTP/2
+  too), 2 MB 413. On the TERM the discovery file went, and the log had no error or warning.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`; `mix test
+  --warnings-as-errors` 1953 tests + 68 properties + 230 doctests, 0 failures, twice before the
+  docs and once after.
+
+**Not checked:** the advisories' attacks (no denial of service was tried); CI's audit step on a
+real run (the next push).
