@@ -7,10 +7,37 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
-## BUG-39 — An insert costs the buffer work that grows with the file's lines
+## BUG-40 — Each frame measures every line of the file for the horizontal scroll bar
 
-- **Status:** open. Found 2026-12-11 tracing BUG-35's buffer half. Pre-existing: the buffer's
-  text is a list of lines (`Geex.Buffer.Doc`), and an insert walks it.
+- **Status:** open. Found 2026-12-11 measuring BUG-39's fix. Pre-existing: ADR-0035's first
+  2026-12-11 amendment noted the loop's bookkeeping over the file's lines as left.
+- **Symptom:** on a big file every frame takes longer the more lines the file has, whatever the
+  screen shows. On `frame_cost_test.exs`'s 900 KB Elixir file a repaint takes about 23 ms and a
+  typed character's frame about 40 ms (medians of 21, the machine idle); on a 20 KB file a repaint
+  takes about 4 ms.
+- **Cause (verified: counted and timed on that file):** `Loop.max_line_width/2`, the widest
+  line's display width that sizes the horizontal scroll bar, runs on the whole text for each pane
+  on each frame. It lists every newline and every tab (`:binary.matches/2`), builds a span for
+  each line and sorts them all by their byte length before measuring the longest: 693,679
+  reductions and 10.8 ms (the median of 21), more than half of a repaint's work in the loop
+  (about 1.2 million reductions). A split of the same file pays it twice. A mouse event's hit test
+  (`ScrollBar.layout/4`) and a scroll's clamp call it too.
+- **Recommended fix:** keep it per buffer, its change clock (`seq`) and the tab size, so a frame
+  that changed nothing (a repaint, a Down) reuses it; for an edit, take the edited lines' widths
+  against it, measuring the whole text again only when the widest line got narrower. Or work it
+  out off the loop (ADR-0035) and draw the bar's extent when it arrives. Then
+  `frame_cost_test.exs`'s bounds on the loop's work (3 million and 2 million) can come down.
+- **Ruled out:** the buffer (BUG-38 and BUG-39: about 35,000 reductions for a repaint and
+  125,000 for a typed character mid-file) and the highlighter (BUG-35: about 14,000).
+
+---
+
+## BUG-39 — An insert costs the buffer work that grows with the file's lines  (partly fixed 2026-12-11)
+
+- **Status:** partly fixed 2026-12-11, the day it was found: the smaller steps below
+  (ADR-0035's last 2026-12-11 amendment; verification in testing.md). Open for the rest, a tree
+  `Doc`, which needs an ADR. Found tracing BUG-35's buffer half. Pre-existing: the buffer's text
+  is a list of lines (`Geex.Buffer.Doc`), and an insert walks it.
 - **Symptom:** a key on a big file takes longer the more lines the file has, before its frame
   starts. On `frame_cost_test.exs`'s 900 KB Elixir file (23,451 lines) a typed character costs the
   buffer about 350,000 reductions, and the key alone, without its frame, takes 13–16 ms (the
@@ -22,12 +49,19 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
   every line's size to compare with the saved text (70,363); and `Blame.step/4` compares the lines
   before and after (38,237). The rest of a typed character's buffer work is its frame's snapshot
   (BUG-38) and the text a highlight pass reads (`Doc.text/1`, 38,234).
-- **Recommended fix:** a `Doc` that keeps its lines in a tree holding each part's byte size and
-  line count, so an offset, an insert and the size each walk one path. `Doc` is the pure core
-  every command runs on, so that needs an ADR. Smaller steps first: keep the byte size with the
-  `Doc`, so `differs?` compares sizes without a walk, and take the footprint's offset from the walk
-  the insert makes anyway. `frame_cost_test.exs`'s buffer bound (0.8 million on that file) is a
-  ratchet until then.
+- **Fixed so far:** an edit walks the list once, to its row, and shares the lines after it
+  (`Doc.insert/3`, `delete/3`, `replace/3`); `Doc.byte_offset/2` counts in one walk; a Doc keeps
+  its byte size (`Doc.bytes/1`), so `History.differs?/2` compares sizes without a walk;
+  `Blame.step/4` splits the blame in the walk over the lines kept above the edit and finds those
+  kept below without reversing the lists. On that file a typed character's buffer work, its frame
+  included, went from 348,155 reductions to 124,910 mid-file (187,569 to 43,863 on row 100,
+  510,057 to 203,078 on the last row). `frame_cost_test.exs` bounds it at 160,000, where one walk
+  of every line per edit again fails, and `doc_walks_test.exs` holds the new walks to the list
+  functions they replaced, on every input.
+- **Left (recommended fix):** a `Doc` that keeps its lines in a tree holding each part's byte size
+  and line count, so an offset, an insert and a read each walk one path rather than the list down
+  to their row. `Doc` is the pure core every command runs on, so that needs an ADR (not written).
+  The footprint's offset could also come from the walk the insert makes anyway, saving one walk.
 - **Ruled out:** the highlighter (BUG-35, fixed: its part of a key is about 14,000 reductions).
 
 ---

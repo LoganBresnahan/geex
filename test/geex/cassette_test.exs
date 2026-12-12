@@ -28,7 +28,10 @@ defmodule Geex.CassetteTest do
         Command.put_meta(cmd, Meta.new(entry.meta.actor, at: dt))
       end)
 
-    golden = %EditorState{doc: %Doc{lines: data.golden.lines}}
+    # The golden's byte size from its own recorded lines, never from the code under test: a Doc
+    # keeps its size beside its lines (BUG-39).
+    lines = data.golden.lines
+    golden = %EditorState{doc: %Doc{lines: lines, bytes: byte_size(Enum.join(lines, "\n"))}}
     %{initial: data.initial, commands: commands, golden: golden}
   end
 

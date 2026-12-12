@@ -34,6 +34,7 @@ defmodule Geex.History do
   """
 
   alias Geex.{Blame, Dispatch, EditorState}
+  alias Geex.Buffer.Doc
   alias Geex.Command.Meta
 
   @enforce_keys [:base, :editor, :synced, :blame]
@@ -438,11 +439,11 @@ defmodule Geex.History do
     }
   end
 
-  # Whether the editor's text differs from `synced`. The sizes first, which costs no copy: they
-  # differ for almost every keystroke, and only equal sizes join the text to compare it.
+  # Whether the editor's text differs from `synced`. The sizes first, the editor's kept with its
+  # lines (`Doc.bytes/1`, BUG-39): they differ for almost every keystroke, and only equal sizes
+  # join the text to compare it.
   defp differs?(editor, synced) do
-    size = editor |> EditorState.lines() |> Enum.reduce(-1, &(&2 + byte_size(&1) + 1))
-    size != byte_size(synced) or EditorState.text(editor) != synced
+    Doc.bytes(EditorState.doc(editor)) != byte_size(synced) or EditorState.text(editor) != synced
   end
 
   defp advance(blame, before, after_editor, command) do

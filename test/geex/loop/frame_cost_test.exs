@@ -11,8 +11,8 @@ defmodule Geex.Loop.FrameCostTest do
   # - the highlighter's work, in its process: the frame waits for it. For a repaint and a Down
   #   that is a look-up; for a typed character, the look-up shifted through the edits since the
   #   last pass (BUG-35);
-  # - for a typed character, the buffer's work. That grows with the file's lines today (BUG-39),
-  #   so its bound only keeps it from growing unseen.
+  # - for a typed character, the buffer's work: walks to the row it edits and reads, and a join
+  #   of the text once per change, but no walk of every line for the edit (BUG-39).
   #
   # And the words the messages the loop receives copy into it, and for a typed character those the
   # highlighter receives: a copy is work no reduction counts.
@@ -86,7 +86,8 @@ defmodule Geex.Loop.FrameCostTest do
   end
 
   # A repaint, a Down and a typed character, each counted. `loop_bound` bounds the loop's own
-  # work; `buffer_bound` a typed character's work in the buffer (BUG-39).
+  # work; `buffer_bound` a typed character's work in the buffer (BUG-39): set where one more walk
+  # of every line for each edit, like the ones BUG-39 took out, trips it.
   defp check(name, state, reactor, buffer, loop_bound, buffer_bound) do
     for {label, f} <- [
           repaint: fn -> repaint(state) end,
@@ -149,8 +150,9 @@ defmodule Geex.Loop.FrameCostTest do
   # Taking every span from the highlighter instead of the screen's costs about 4.8 M, and walking
   # every grapheme of the file about 13.6 M. (Measuring every line's width, about 2.4 M, is too
   # close to tell apart.) A typed character's frame waited for about 4.3 M in the highlighter and
-  # the buffer before BUG-35's fix; now the highlighter's is about 14,000 and the buffer's about
-  # 0.4 M, which grows with the file's lines (BUG-39).
+  # the buffer before BUG-35's fix; now the highlighter's is about 14,000. The buffer's was about
+  # 350,000 before BUG-39's fix, its walks of every line for each edit 40,000 to 70,000 apiece,
+  # and is about 128,000 now.
   test "a key and its frame on a big highlighted file cost the screen, not the file",
        %{path: path} do
     {:ok, pid} = Session.open_file(path)
@@ -180,7 +182,7 @@ defmodule Geex.Loop.FrameCostTest do
 
     assert MapSet.size(fgs) > 3
 
-    check("Elixir", state, reactor, pid, 3_000_000, 800_000)
+    check("Elixir", state, reactor, pid, 3_000_000, 160_000)
   end
 
   # ADR-0056: a TypeScript file whose one declaration runs through the screen and far past it.
@@ -190,8 +192,9 @@ defmodule Geex.Loop.FrameCostTest do
   # Measured 2026-12-11 on this file (444 KB, 108,000 spans): the loop's own work about 0.74 M
   # reductions a frame; taking every span from the highlighter instead, about 3.1 M, and walking
   # every grapheme, about 6.7 M. A typed character's frame waited for about 2.6 M in the
-  # highlighter and the buffer before BUG-35's fix; now the highlighter's is about 5,300 and the
-  # buffer's about 0.17 M (BUG-39).
+  # highlighter and the buffer before BUG-35's fix; now the highlighter's is about 5,300. The
+  # buffer's was about 137,000 before BUG-39's fix, its walks of every line 20,000 to 30,000
+  # apiece, and is about 48,000 now.
   test "a big TypeScript file inside a long declaration costs the screen, not the file" do
     dir = Path.join(System.tmp_dir!(), "geex_frame_cost_ts_#{Geex.Fixtures.uniq()}")
     File.mkdir_p!(dir)
@@ -225,6 +228,6 @@ defmodule Geex.Loop.FrameCostTest do
     assert ts == {:rgb, 0x36, 0x36, 0x42}
     assert Enum.any?(0..(screen.w - 1), &(Screen.get_cell(screen, &1, 5).bg == ts))
 
-    check("TypeScript", state, reactor, pid, 2_000_000, 400_000)
+    check("TypeScript", state, reactor, pid, 2_000_000, 62_000)
   end
 end

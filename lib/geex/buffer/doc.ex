@@ -14,20 +14,34 @@ defmodule Geex.Buffer.Doc do
   v0.1 edits are single-line for `delete`; multi-line `insert` is supported
   (inserted text may contain newlines). Multi-line delete lands with range
   commands.
+
+  A Doc keeps its byte size beside the lines (`bytes/1`), and an edit walks the list once, to
+  the row it changes, sharing the lines after it (BUG-39): a whole-list walk per edit grew with
+  the file's lines.
   """
 
-  defstruct lines: [""]
+  defstruct lines: [""], bytes: 0
 
-  @type t :: %__MODULE__{lines: [String.t()]}
+  @type t :: %__MODULE__{lines: [String.t()], bytes: non_neg_integer()}
   @type pos :: {non_neg_integer(), non_neg_integer()}
 
   @doc "Build a Doc from text, splitting on newlines. Empty text is one empty line."
   @spec new(String.t()) :: t()
-  def new(text \\ "") when is_binary(text), do: %__MODULE__{lines: String.split(text, "\n")}
+  def new(text \\ "") when is_binary(text),
+    do: %__MODULE__{lines: String.split(text, "\n"), bytes: byte_size(text)}
 
   @doc "Render the Doc back to a single string."
   @spec text(t()) :: String.t()
   def text(%__MODULE__{lines: lines}), do: Enum.join(lines, "\n")
+
+  @doc """
+  The byte size of `text/1`, kept with the lines: no walk.
+
+      iex> Geex.Buffer.Doc.new("é\\nab") |> Geex.Buffer.Doc.bytes()
+      5
+  """
+  @spec bytes(t()) :: non_neg_integer()
+  def bytes(%__MODULE__{bytes: bytes}), do: bytes
 
   @doc "Number of lines."
   @spec line_count(t()) :: non_neg_integer()
@@ -67,32 +81,31 @@ defmodule Geex.Buffer.Doc do
   """
   @spec byte_offset(t(), pos()) :: non_neg_integer()
   def byte_offset(%__MODULE__{lines: lines}, {row, col}) do
-    row = row |> max(0) |> min(length(lines) - 1)
-    prefix = lines |> Enum.take(row) |> Enum.reduce(0, fn l, acc -> acc + byte_size(l) + 1 end)
-
-    {pre, _post} = lines |> Enum.at(row, "") |> split_col(max(col, 0))
+    {prefix, line} = offset_walk(lines, max(row, 0), 0)
+    {pre, _post} = split_col(line, max(col, 0))
     prefix + byte_size(pre)
   end
+
+  # The bytes before line `row` and that line, or the last line's when the document is shorter:
+  # one walk.
+  defp offset_walk([], _row, bytes), do: {bytes, ""}
+  defp offset_walk([line], _row, bytes), do: {bytes, line}
+  defp offset_walk([line | _], 0, bytes), do: {bytes, line}
+
+  defp offset_walk([line | rest], row, bytes),
+    do: offset_walk(rest, row - 1, bytes + byte_size(line) + 1)
 
   @doc """
   Insert `text` at `{row, col}`. `text` may contain newlines, which split the
   line. Returns `{:ok, doc}` or `{:error, :row_out_of_range | :col_out_of_range}`.
   """
   @spec insert(t(), pos(), String.t()) :: {:ok, t()} | {:error, atom()}
-  def insert(%__MODULE__{lines: lines} = doc, {row, col}, text)
+  def insert(%__MODULE__{lines: lines, bytes: bytes} = doc, {row, col}, text)
       when is_integer(row) and is_integer(col) and is_binary(text) do
-    with {:ok, line} <- fetch_line(lines, row),
+    with {:ok, before, line, rest} <- take_row(lines, row),
          {:ok, pre, post} <- split_at_col(line, col) do
-      new_lines = splice(String.split(text, "\n"), pre, post)
-
-      replaced =
-        lines
-        |> List.replace_at(row, new_lines)
-        |> List.flatten()
-
-      {:ok, %__MODULE__{doc | lines: replaced}}
-    else
-      {:error, _} = e -> e
+      lines = :lists.reverse(before, splice(String.split(text, "\n"), pre, post) ++ rest)
+      {:ok, %__MODULE__{doc | lines: lines, bytes: bytes + byte_size(text)}}
     end
   end
 
@@ -101,15 +114,13 @@ defmodule Geex.Buffer.Doc do
   (clamped to the line end). Returns `{:ok, doc}` or `{:error, reason}`.
   """
   @spec delete(t(), pos(), non_neg_integer()) :: {:ok, t()} | {:error, atom()}
-  def delete(%__MODULE__{lines: lines} = doc, {row, col}, count)
+  def delete(%__MODULE__{lines: lines, bytes: bytes} = doc, {row, col}, count)
       when is_integer(row) and is_integer(col) and is_integer(count) and count >= 0 do
-    with {:ok, line} <- fetch_line(lines, row),
-         {:ok, pre, rest} <- split_at_col(line, col) do
-      {_gone, kept} = split_col(rest, count)
-      new_line = pre <> kept
-      {:ok, %__MODULE__{doc | lines: List.replace_at(lines, row, new_line)}}
-    else
-      {:error, _} = e -> e
+    with {:ok, before, line, rest} <- take_row(lines, row),
+         {:ok, pre, after_col} <- split_at_col(line, col) do
+      {gone, kept} = split_col(after_col, count)
+      lines = :lists.reverse(before, [pre <> kept | rest])
+      {:ok, %__MODULE__{doc | lines: lines, bytes: bytes - byte_size(gone)}}
     end
   end
 
@@ -121,6 +132,29 @@ defmodule Geex.Buffer.Doc do
   :row_out_of_range | :col_out_of_range}`.
   """
   @spec replace(t(), {pos(), pos()}, String.t()) :: {:ok, t()} | {:error, atom()}
+  def replace(
+        %__MODULE__{lines: lines, bytes: bytes} = doc,
+        {{r1, c1} = from, {r2, c2} = to},
+        text
+      )
+      when is_integer(r1) and is_integer(c1) and is_integer(r2) and is_integer(c2) and
+             is_binary(text) and r1 >= 0 and r2 >= 0 do
+    with :ok <- ordered(from, to),
+         {:ok, before, start_line, rest} <- take_row(lines, r1),
+         {:ok, between, end_line, after_end} <- take_row([start_line | rest], r2 - r1),
+         {:ok, prefix, _} <- split_at_col(start_line, c1),
+         {:ok, _, suffix} <- split_at_col(end_line, c2) do
+      middle = splice(String.split(text, "\n"), prefix, suffix)
+      # The range's bytes: its lines' (with the newlines between them) but the kept ends.
+      removed = span_bytes([end_line | between]) - byte_size(prefix) - byte_size(suffix)
+      lines = :lists.reverse(before, middle ++ after_end)
+      {:ok, %__MODULE__{doc | lines: lines, bytes: bytes - removed + byte_size(text)}}
+    end
+  end
+
+  # A negative row: what the list functions made of it before BUG-39's walks, which `Enum.take/2`
+  # and `Enum.drop/2` read from the end. Nothing documents it; a recorded command could hold it,
+  # and replay must rebuild what it made (invariant 3).
   def replace(%__MODULE__{lines: lines} = doc, {{r1, c1} = from, {r2, c2} = to}, text)
       when is_integer(r1) and is_integer(c1) and is_integer(r2) and is_integer(c2) and
              is_binary(text) do
@@ -131,9 +165,7 @@ defmodule Geex.Buffer.Doc do
          {:ok, _, suffix} <- split_at_col(end_line, c2) do
       middle = splice(String.split(text, "\n"), prefix, suffix)
       replaced = Enum.take(lines, r1) ++ middle ++ Enum.drop(lines, r2 + 1)
-      {:ok, %__MODULE__{doc | lines: replaced}}
-    else
-      {:error, _} = e -> e
+      {:ok, %__MODULE__{doc | lines: replaced, bytes: span_bytes(replaced)}}
     end
   end
 
@@ -177,6 +209,26 @@ defmodule Geex.Buffer.Doc do
       line when is_binary(line) -> {:ok, line}
     end
   end
+
+  # The lines before `row` (nearest first), the line at `row` and the lines after it: one walk to
+  # the row, the lines after it shared, not copied (BUG-39). A negative `row` counts from the
+  # end, as `Enum.at/2` and `List.replace_at/3` did here before: nothing documents it, but a
+  # recorded command could hold one, and replay must rebuild what it made (invariant 3).
+  defp take_row(lines, row) when row < 0 do
+    case length(lines) + row do
+      from_start when from_start >= 0 -> take_row(lines, from_start, [])
+      _ -> {:error, :row_out_of_range}
+    end
+  end
+
+  defp take_row(lines, row), do: take_row(lines, row, [])
+
+  defp take_row([line | rest], 0, before), do: {:ok, before, line, rest}
+  defp take_row([line | rest], row, before), do: take_row(rest, row - 1, [line | before])
+  defp take_row([], _row, _before), do: {:error, :row_out_of_range}
+
+  # The byte size of `lines` (never none) joined by newlines.
+  defp span_bytes(lines), do: Enum.reduce(lines, -1, &(&2 + byte_size(&1) + 1))
 
   # `line`'s first `col` graphemes and the rest, `{:ok, pre, post}`, or
   # `{:error, :col_out_of_range}` when `col` is negative or past the line's end.

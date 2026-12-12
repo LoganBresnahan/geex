@@ -57,11 +57,12 @@ defmodule Geex.Blame do
   """
   @spec step(t(), [String.t()], [String.t()], writer()) :: t()
   def step(blame, before, after_lines, writer) do
-    {prefix, old_rest, new_rest} = split_common_prefix(before, after_lines, 0)
-    suffix = common_suffix_length(old_rest, new_rest)
-    old_mid = length(old_rest) - suffix
-    new_mid = length(new_rest) - suffix
-    {head, rest} = Enum.split(blame, prefix)
+    {old_rest, new_rest, head, rest} = split_common_prefix(before, after_lines, blame, [])
+    old_count = length(old_rest)
+    new_count = length(new_rest)
+    suffix = common_suffix_length(old_rest, old_count, new_rest, new_count)
+    old_mid = old_count - suffix
+    new_mid = new_count - suffix
 
     middle =
       if old_mid == new_mid do
@@ -72,7 +73,9 @@ defmodule Geex.Blame do
         List.duplicate(writer, new_mid)
       end
 
-    head ++ middle ++ Enum.take(rest, -suffix)
+    # The blame's last `suffix` entries, shared rather than copied (BUG-39).
+    tail = Enum.drop(rest, max(length(rest) - suffix, 0))
+    :lists.reverse(head, middle ++ tail)
   end
 
   @doc """
@@ -115,16 +118,45 @@ defmodule Geex.Blame do
   defp group(%Meta{reconcile: %{group: group}}), do: group
   defp group(_meta), do: nil
 
-  defp split_common_prefix([line | before], [line | after_lines], n),
-    do: split_common_prefix(before, after_lines, n + 1)
+  # The lines after the common prefix on both sides, and the blame split there: its entries for
+  # the prefix (nearest first, for the caller to build once) and the rest, as `Enum.split/2`
+  # makes them, all in one walk (BUG-39).
+  defp split_common_prefix([line | before], [line | after_lines], [entry | blame], head),
+    do: split_common_prefix(before, after_lines, blame, [entry | head])
 
-  defp split_common_prefix(before, after_lines, n), do: {n, before, after_lines}
+  defp split_common_prefix([line | before], [line | after_lines], [], head),
+    do: split_common_prefix(before, after_lines, [], head)
 
-  defp common_suffix_length(before, after_lines),
-    do: count_equal(Enum.reverse(before), Enum.reverse(after_lines), 0)
+  defp split_common_prefix(before, after_lines, blame, head),
+    do: {before, after_lines, head, blame}
 
-  defp count_equal([line | before], [line | after_lines], n),
-    do: count_equal(before, after_lines, n + 1)
+  # The longest common suffix of two lists of `a` and `b` lines: the longer one's extra lines
+  # dropped from its front, so the two end together, then the run of equal pairs that ends them
+  # (BUG-39: two reversed copies walked it before).
+  defp common_suffix_length(before, a, after_lines, b) do
+    m = min(a, b)
+    trailing_equal(Enum.drop(before, a - m), Enum.drop(after_lines, b - m), m)
+  end
 
-  defp count_equal(_before, _after_lines, n), do: n
+  # The run of equal pairs that ends two lists of `left` lines each. Where a run starts, the
+  # lists after it are compared whole: equal, the run ends the lists, a look that costs nothing
+  # when they are the same list (the lines after an edit are the ones it was given,
+  # `Geex.Buffer.Doc`); not, the look stopped at the pair where the run does, and the walk goes
+  # on from there, so it stays linear. Reaching the end, the last pair differed.
+  defp trailing_equal([], [], _left), do: 0
+
+  defp trailing_equal([line | before], [line | after_lines], left) do
+    if before === after_lines,
+      do: left,
+      else: past_run(before, after_lines, left - 1)
+  end
+
+  defp trailing_equal([_ | before], [_ | after_lines], left),
+    do: trailing_equal(before, after_lines, left - 1)
+
+  # The rest of a run that doesn't end the lists, up to the pair that differs.
+  defp past_run([line | before], [line | after_lines], left),
+    do: past_run(before, after_lines, left - 1)
+
+  defp past_run(before, after_lines, left), do: trailing_equal(before, after_lines, left)
 end

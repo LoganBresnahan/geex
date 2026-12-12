@@ -8509,3 +8509,59 @@ real run (the next push).
   them through the loop's own frames);
 - the TypeScript file live (the guard covers it);
 - macOS, and a loaded machine on the clock (the counts are the checks).
+
+### 2026-12-11 — BUG-39 (partly): an edit walks to its row, not the file (ADR-0035)
+
+- **Measured first** (`frame_cost_test.exs`'s 900 KB Elixir file, a one-character insert
+  mid-file, each piece's reductions the least of five): `Doc.byte_offset/2` 71,854;
+  `Doc.insert/3` 82,138; `History.dispatch/2` 190,758 (the insert, the dirty check's sum of every
+  line's size, 70,366, and `Blame.step/4`, 38,239). A typed character's work in the buffer, its
+  frame's reads included: about 350,000 reductions.
+- **After:** `byte_offset/2` 11,743; `insert/3` 11,955; `History.dispatch/2` 26,169;
+  `Blame.step/4` 14,193 (25,921 before its two walks over the lines kept above the edit became
+  one). A typed character's buffer work on row 100, mid-file and the last row: 43,863, 124,910
+  and 203,078 (187,569, 348,155 and 510,057 before); on the TypeScript file 47,649 (137,087).
+- **On the clock** (medians of 21): a typed character's frame with the highlighter caught up,
+  41.4 ms before and 37.5–40.4 after. The key alone doesn't compare on the clock: each key starts
+  a highlight pass over the file, and the passes compete with the next key for the machine.
+- **Tests:** `doc_walks_test.exs` (new) holds `Doc.insert/3`, `delete/3`, `replace/3`,
+  `byte_offset/2` and `Blame.step/4` to the list functions they replaced, kept in the test as they
+  were at 342b7ba, on every input: negative and past-the-end rows, reversed ranges, blames of the
+  wrong length. A property: a Doc's bytes is its text's size after any chain of edits. Examples:
+  `byte_offset/2` on a row past the end, `Blame.step/4` on six blames of the wrong length, and an
+  edit sharing the lines after it (`:erts_debug.same/2`). `GEEX_PROPERTY_RUNS=10000` over
+  `doc_walks_test.exs`, `blame_test.exs` and `history_test.exs`: green. The cassette's golden
+  takes its byte size from its own recorded lines; the golden is unchanged.
+- **The guard:** `frame_cost_test.exs`'s bounds on the buffer's work, 800,000 → 160,000 on the
+  Elixir file and 400,000 → 62,000 on the TypeScript one. Two mutations that walk every line for
+  each edit again fail both: the dirty check's sum (199,923 and 76,396) and `List.flatten/1` in
+  `insert/3` (170,349 and 68,192).
+- **Mutations**, thirteen, each put back and checked identical with `cmp`: negative rows out of
+  range (N1); the bytes of an insert, a delete, a replace (N2–N4); a row past the end reading no
+  line (N5); a range's end walked from after its start (N6); the lines after an edit copied (N7,
+  the sharing test alone); the whole-tail look one short (N8); a run walked past without looking
+  again (N9); the blame's tail taken by the old middle (N10); the prefix walk stopping when the
+  blame runs out (N11, the example alone); the dirty check needing both differences (N12); the
+  end counting a run (N13). Each fails. A first round had three survivors: N5 and N11, rare in the
+  generators, now pinned by examples and wider row buckets; and a run counter no input could
+  change the answer of, removed.
+- **Live** (`/dogfood`, the TUI through tmux on a scratch git repo with the 900 KB file, scratch
+  XDG_STATE_HOME and XDG_RUNTIME_DIR): at line 11700, `abc` typed (`[+]`, `11700:4`), then three
+  Backspaces: clean again at `11700:1`, the dirty check comparing the text when the sizes match.
+  Four Rights and Enter: the line split, `[+]`; `Alt+z`: whole and clean; `Alt+Z`: split, `[+]`;
+  `Alt+z`: clean. A line appended to the file outside geex: "behind disk"; `Alt+D`: the line at
+  23452, "caught up with the disk", the log's reconcile line. `zz` typed at line 11700, `Ctrl-O`:
+  the file on disk was byte for byte the original with `zz` and the appended line (899,980
+  bytes), the buffer clean. `Ctrl-X` quit in 1.2 s, leaving no VM and no discovery file; the log
+  held its lifecycle lines and the reconcile one.
+- **Found:** BUG-40, each frame measuring every line for the horizontal scroll bar
+  (`Loop.max_line_width/2`: 693,679 reductions and 10.8 ms per pane per frame on that file),
+  filed.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 1982
+  tests + 77 properties + 234 doctests, 0 failures, three times (once before this entry, then
+  twice after it, the second with `--warnings-as-errors`).
+
+**Not checked:**
+- a tree `Doc` (not built; it needs an ADR);
+- an agent's edit through MCP live (frozen; the reconcile path was live);
+- macOS, and a loaded machine on the clock.

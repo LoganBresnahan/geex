@@ -560,3 +560,40 @@ them, scrolled, in both panes.
 asked for: about 35,000 reductions in the buffer for a repaint mid-file on that file, the list
 BUG-39 is about. And the frame's own bookkeeping over the file's lines (`max_line_width/2`, about
 0.7 million reductions), which the first 2026-12-11 amendment noted.
+
+## Amendment (2026-12-11, last): an edit walks to its row, not the file (BUG-39)
+
+**An edit walks the list of lines once, to the row it changes, and shares the lines after it.**
+`Doc.insert/3`, `delete/3` and `replace/3` take the lines before the row in one walk and put them
+back in front of the edited lines and the old list's tail, where they had found the row with
+`Enum.at/2` and rebuilt the whole list with `List.replace_at/3` and `List.flatten/1`.
+`Doc.byte_offset/2`, the edit's footprint for the highlighter, counts its bytes in the same one
+walk. A Doc keeps its byte size beside its lines (`Doc.bytes/1`), so `History`'s dirty check
+compares sizes without summing every line's. `Blame.step/4` splits the blame in the walk that
+finds the lines the edit kept above it, and finds the ones it kept below by aligning the two
+lists' ends, where it had reversed both: where a run of equal lines starts, it compares the rest
+of the two lists whole, which costs nothing when they are the same list, as an edit's tail now
+is. Negative rows, which nothing documents but a recorded command could hold, make what they
+made: replay rebuilds the same state (invariant 3).
+
+**Measured** on `frame_cost_test.exs`'s 900 KB Elixir file, a typed character's work in the
+buffer, its frame's reads included, before and after: 187,569 and 43,863 reductions on row 100,
+348,155 and 124,910 mid-file, 510,057 and 203,078 on the last row. Mid-file, the insert's pieces:
+`Doc.byte_offset/2` 71,854 and 11,743, `Doc.insert/3` 82,138 and 11,955, `History.dispatch/2`
+190,758 and 26,169, `Blame.step/4` 38,239 and 14,193. On the TypeScript file, 137,087 and
+47,649. On the clock it is a few milliseconds of a 40 ms frame there: the frame is the loop's.
+
+**The guard** (`frame_cost_test.exs`) bounds that work at 160,000 reductions on the Elixir file
+and 62,000 on the TypeScript one, where it was 800,000 and 400,000, a ratchet: one walk of every
+line for each edit again, `History`'s sum (+70,000 there) or `List.flatten/1` (+42,000), fails
+both. `doc_walks_test.exs` holds the edits, `byte_offset/2` and `Blame.step/4` to the list
+functions they replaced, kept in the test as they were, on every input, negative and
+out-of-range rows and blames of the wrong length included, and checks that an edit shares the
+lines after it.
+
+**Left.** An edit still walks to its row, and a read to the rows it reads: a list of lines can't
+be entered in the middle. A `Doc` whose lines sit in a tree holding each part's size and line
+count would walk one path; it changes the pure core every command runs on and needs an ADR of its
+own, not written. And the loop's bookkeeping over every line each frame, which the first
+2026-12-11 amendment noted, is BUG-40 now: `max_line_width/2` alone is 10.8 ms of a 23 ms
+repaint on that file.
