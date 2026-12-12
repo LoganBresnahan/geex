@@ -8,7 +8,8 @@
   write that hangs; SIGTERM, SIGHUP and the terminal closing let a save finish for up to 30 s);
   amended 2026-11-18 (the user's files without OTP's file server; a FIFO is never opened: BUG-22);
   amended five times 2026-12-11 (what a frame and a typed character wait for on a big file: BUG-32,
-  BUG-35, BUG-38, BUG-39, BUG-40).
+  BUG-35, BUG-38, BUG-39, BUG-40); amended 2026-12-12 (the highlighter keeps no file on its heap,
+  and the edits since its last pass as one move: BUG-45).
   First instance built: the file tree's reader (`6a6e3df`,
   [ADR-0034](0034-panes-tree-edits-hold.md)'s 2026-10-16 amendment).
 - **Date:** 2026-10-16
@@ -487,7 +488,8 @@ landed pass kept its old base until a pass caught up with the typing, so a comme
 passes ran stayed uncoloured until the typing paused. Now each pass's colours show when it lands,
 shifted across the edits made since.
 
-**Bounded.** Each edit kept costs a frame the screen's spans once more: on the 900 KB Elixir file
+**Bounded.** (Until 2026-12-12: the last amendment ends this bound.) Each edit kept costs a frame
+the screen's spans once more: on the 900 KB Elixir file
 about 4,400 reductions an edit, against a look-up's 1,700. A pass over that file takes about half
 a second, so typing leaves a few edits outstanding. Past 32, each further edit applies the oldest
 to every span (the cost before the fix, less its sort, since a shift keeps the order), and a pass
@@ -630,3 +632,63 @@ in it. [ADR-0058](0058-the-document-in-pieces-undo-from-a-kept-state.md)'s piece
 piece they are in. (2026-12-12: built, that ADR's third amendment, and the keys after it, its
 fourth. A key and its frame cost about the same in a file of 1,000 lines and in one of 100,000, and
 `size_cost_test.exs` holds them to that.)
+
+## Amendment (2026-12-12): the highlighter keeps no file on its heap, and the edits as one move (BUG-45)
+
+**A frame waits for everything the highlighter's process does, its garbage collections
+included.** It kept a pass's spans as terms: 176,000 of them on `frame_cost_test.exs`'s 900 KB
+Elixir file, 1.5 million on a 100,000-line one, where a collection that walked them took up to
+0.18 s. And the first 2026-12-11 amendment's bound was too low for what it is for. A pass over the
+900 KB file takes about a second and a held key sends 30 characters in it, so a frame soon found
+more than 32 edits outstanding, and each one past that moved every span in the file again.
+
+**The spans and the ranges are packed into binaries** (`SpanIndex.build/1`, 12 bytes a span;
+`Ranges.index/1`, 10 bytes a range), in the pass's own process. A binary that size lives outside
+every process's heap: a collection doesn't walk it, and a message hands it over without a copy. A
+frame's look-up is the same binary search, and unpacks only what it finds.
+
+**The edits since a pass are one move** (`Geex.Edit.Shift`), however many there are. One edit's rule
+for where a span starts, and its rule for where one ends, each cut the old text into stretches
+whose bytes all move by the same amount or all land on one byte. One rule after another does that
+too, so a run of edits is two lists of stretches. An edit adds two at most, and none when it
+carries on from the last, as typing and deleting do. The spans a frame finds are moved once by
+that, not once an edit, and the window to find them in is the same move taken backwards. So no
+edit is ever applied to every span, and the bound and its slow path are gone. It moves a span
+exactly as the edits do one after another, which a property holds it to
+(`test/geex/edit/shift_test.exs`, against `Geex.ShiftReference`, the rule written out).
+
+**A pass's edits are kept from its start.** `Optimistic` keeps the edits since the last pass's
+text, and apart from them those since the text of the pass that is running, which become the
+overlay's when it lands. That replaces each edit's version. It holds for a file's first pass as
+well: what was typed while that ran used to put its colours out of line until the second one
+landed.
+
+**Subscribing answers `:ok`.** It answered the overlay, every span of it, which the loop threw away
+each time it showed a file that had been highlighted before.
+
+**Measured**, a key and its frame in milliseconds, the median and the slowest of 60 to 150, before
+and after:
+
+| | 900 KB, before | after | 3.2 MB, before | after |
+|---|---|---|---|---|
+| typed, 10 a second | 5.4, 61 | 5.0, 13 | 10.6, 576 | 7.5, 30 |
+| a key held | 36, 102 | 2.9, 6.8 | 147, 316 | 5.0, 17 |
+| `Alt+2` held | 23, 101 | 9.0, 21 | 180, 357 | 11, 28 |
+| `Alt+Z` held | 15, 121 | 6.1, 15 | 140, 351 | 12, 27 |
+
+On a 29 KB file a held key's frame takes 2.4. The highlighter's process held 290 MB for the first
+file and 1.1 GB for the second, and now 0.4 MB with a binary of 5 and 18 MB beside it.
+
+**The guard** (`frame_cost_test.exs`): the highlighter's work for a repaint, a Down, a typed
+character and each of 100 characters of a held key is under 20,000 reductions (5,000 to 6,300;
+the held key's was 1.5 million a character); what a typed character and the pass it starts copy
+into it is under 1,000 words, the pass's result included (about 200, and 3.1 million); and its
+heap is under 100,000 words (11,000, and 15 million).
+
+**Left.** A pass still reads and walks the whole file, about a second for 900 KB, nine tenths of it
+in tree-sitter. Nobody waits for it: until it lands, what was typed has no colour of its own. Parsing only
+what changed is the engine's to offer (`../tree_sitter_wasm`).
+
+**See** `lib/geex/edit/shift.ex`, `lib/geex/highlight/optimistic.ex`,
+`lib/geex/highlight/span_index.ex`, `test/geex/highlight/optimistic_test.exs`,
+[bugs-fixed.md](../bugs-fixed.md) BUG-45.

@@ -1,6 +1,6 @@
 defmodule Geex.Highlight.RangesTest do
-  # The background ranges (ADR-0056 §3): merged from a query's captures, shifted across an edit,
-  # windowed for a frame. Pure, so properties (ADR-0044).
+  # The background ranges (ADR-0056 §3): merged from a query's captures and windowed for a frame.
+  # Pure, so properties (ADR-0044). What an edit does to them is `Geex.Edit.ShiftTest`'s.
   use ExUnit.Case, async: true
   use ExUnitProperties
 
@@ -55,67 +55,20 @@ defmodule Geex.Highlight.RangesTest do
     end
   end
 
-  property "shift: still sorted and none overlapping; bytes typed at a range's edge aren't in it" do
-    check all(
-            {text, ranges} <- text_and_ranges(),
-            at <- integer(0..byte_size(text)),
-            removed <- integer(0..(byte_size(text) - at)),
-            added <- integer(0..6)
-          ) do
-      merged = Ranges.merge(ranges, text)
-      shifted = Ranges.shift(merged, %{at: at, removed: removed, added: added})
-
-      for {s, e} <- shifted, do: assert(s < e)
-
-      for [{_, e1}, {s2, _}] <- Enum.chunk_every(shifted, 2, 1, :discard),
-          do: assert(e1 <= s2)
-
-      # Bytes inserted (nothing removed) are in a range only if the edit was inside one: typed at
-      # a range's edge, they inherit neither neighbour.
-      if removed == 0 do
-        typed = MapSet.new(at..(at + added - 1)//1)
-        inside? = Enum.any?(merged, fn {s, e} -> s < at and at < e end)
-        assert MapSet.disjoint?(typed, covered(shifted)) == (not inside? or added == 0)
-      end
-    end
-  end
-
   property "window: the ranges overlapping [from, to), as a scan of them all gives" do
     check all(
             {text, ranges} <- text_and_ranges(),
-            from <- integer(0..(byte_size(text) + 2)),
-            len <- integer(0..20),
-            at <- integer(0..byte_size(text)),
-            removed <- integer(0..(byte_size(text) - at)),
-            added <- integer(0..6)
+            from <- integer(-2..(byte_size(text) + 2)),
+            len <- integer(0..20)
           ) do
       merged = Ranges.merge(ranges, text)
-      # The reactor windows shifted ranges too, which may touch (ts-verifier's N2 on 3f0c970).
-      shifted = Ranges.shift(merged, %{at: at, removed: removed, added: added})
+      index = Ranges.index(merged)
       to = from + len
 
-      for rs <- [merged, shifted] do
-        expected = Enum.filter(rs, fn {s, e} -> e > from and s < to end)
-        assert Ranges.window(Ranges.index(rs), from, to) == expected
-      end
-    end
-  end
+      assert Ranges.window(index, from, to) ==
+               Enum.filter(merged, fn {s, e} -> e > from and s < to end)
 
-  describe "shift" do
-    # The shift property's first, wrong law shrank to this: bytes replaced at a range's start
-    # stay inside it, as Span.shift_all/2 keeps a span over bytes replaced within it.
-    test "a replacement at a range's start stays inside it" do
-      assert Ranges.shift([{0, 2}], %{at: 0, removed: 1, added: 1}) == [{0, 2}]
-    end
-
-    test "text typed at either edge is outside, typed inside is in" do
-      assert Ranges.shift([{2, 4}], %{at: 2, removed: 0, added: 1}) == [{3, 5}]
-      assert Ranges.shift([{2, 4}], %{at: 4, removed: 0, added: 1}) == [{2, 4}]
-      assert Ranges.shift([{2, 4}], %{at: 3, removed: 0, added: 1}) == [{2, 5}]
-    end
-
-    test "a range wholly deleted is dropped" do
-      assert Ranges.shift([{2, 4}, {6, 8}], %{at: 1, removed: 4, added: 0}) == [{2, 4}]
+      assert Ranges.to_list(index) == merged
     end
   end
 

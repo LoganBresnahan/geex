@@ -97,7 +97,7 @@ defmodule Geex.Loop.FrameReadsTest do
 
   # Both panes' reads, the current one's through Session and the other's from the buffer itself:
   # measured 2026-12-11, a frame copies about 400 words into the loop, where one snapshot of this
-  # file's buffer is about 15,000 (`Geex.Cost.words_received/3`).
+  # file's buffer is about 15,000 (`Geex.Cost.words_received/2`).
   test "a split's frame copies into the loop the rows it draws, not the file", %{state: state} do
     Session.set_cursor({150, 0})
     state = key(state, {:alt, ?=})

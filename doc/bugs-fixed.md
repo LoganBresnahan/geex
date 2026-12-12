@@ -8,6 +8,32 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-45 — A key held down in a big highlighted file falls behind  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12, the day it was found
+  ([ADR-0035](adr/0035-the-loop-never-waits.md)'s amendment; verification in testing.md). Found
+  timing real keys in a 100,000-line file, to check what the roadmap says of one. Older than
+  BUG-35's fix, which left both causes.
+- **Symptom:** in a highlighted file of 900 KB, holding a key down takes 36 ms a frame where a small
+  file takes 2, and up to 0.1 s; in one of 3 MB, 147 ms and up to 0.3 s. Typed slowly there, a
+  character now and then shows half a second late. geex uses 290 MB for the first file's colours
+  and 1.1 GB for the second's.
+- **Cause (verified, with a trace of the highlighter's garbage collections and a count of its
+  work):** a frame asks the highlighter's process for the colours on screen, and waits for whatever
+  it is doing. It kept every coloured span of the file on its heap, so each collection walked them
+  all, up to 0.18 s for 1.5 million. And past 32 edits since its last pass, each further one moved
+  every span in the file. A pass takes about a second on the first file and four on the second, so
+  a held key passes 32 in both, and ordinary typing does in the second.
+- **Fix:** the spans are packed in a binary, which no collection walks and no message copies, and
+  the edits since a pass are kept as one move (`Geex.Edit.Shift`), however many there are. So
+  nothing the highlighter does between passes grows with the file.
+- **Found with it:** what was typed while a file's first pass ran put its colours out of line until
+  the next pass landed; they are in line now. And each time the loop came to a file that was
+  already highlighted, every span was copied into it for an answer it threw away.
+- **Ruled out:** the pass itself, which runs in a process of its own, and nothing waits for it.
+
+---
+
 ## BUG-44 — Taking back a change the ledger compacted away says it already reads as it did  ✅ FIXED (2026-12-12)
 
 - **Status:** fixed 2026-12-12 (verification in testing.md). Found building undo from a kept state

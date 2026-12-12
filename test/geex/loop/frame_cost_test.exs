@@ -8,14 +8,14 @@ defmodule Geex.Loop.FrameCostTest do
   # take in the highlighter's work for the run before):
   #
   # - the loop's own work, in this process;
-  # - the highlighter's work, in its process: the frame waits for it. For a repaint and a Down
-  #   that is a look-up; for a typed character, the look-up shifted through the edits since the
-  #   last pass (BUG-35);
+  # - the highlighter's work, in its process: the frame waits for it. It is a look-up, the spans
+  #   found moved by the edits since the last pass (BUG-35), however many there are (BUG-45);
   # - for a typed character, the buffer's work: the piece of the text it edits, and the pieces
   #   joined once per change, but no walk of every line (BUG-39, ADR-0058).
   #
   # And the words the messages the loop receives copy into it, and for a typed character those the
-  # highlighter receives: a copy is work no reduction counts.
+  # highlighter receives: a copy is work no reduction counts. Last, what the highlighter keeps on
+  # its heap: a frame that asks while it collects its garbage waits until it has walked that.
   #
   # Uses the global Session and Renderer, so not async.
   use ExUnit.Case, async: false
@@ -23,23 +23,23 @@ defmodule Geex.Loop.FrameCostTest do
   alias Geex.{Loop, Screen, Session}
   alias Geex.Highlight.Reactor
 
-  # The highlighter's look-up for the rows shown, measured 2026-12-11: about 1,000 reductions
-  # on the TypeScript file below, 1,800 on the Elixir one. Taking every span instead costs about
-  # 280,000 and 440,000; the TypeScript file's long declaration widening every look-up (its
-  # ranges indexed with the spans), about 90,000.
-  @look_up_bound 20_000
+  # The highlighter's work for a repaint, a Down or a typed character, measured 2026-12-12: 5,000
+  # to 6,300 reductions on both files below. Taking every span instead costs 1.8 M on the
+  # TypeScript file and 3.0 M on the Elixir one; a look-up from the file's first span, as the
+  # TypeScript file's long declaration would make it were its ranges indexed with the spans, 41,000
+  # and 97,000. For a key held down, the same a character. Past 32 characters since the last pass
+  # each moved every span before BUG-45's fix: 0.3 M and 1.5 M a character.
+  @highlighter_bound 20_000
 
-  # A typed character's work in the highlighter, measured 2026-12-11 with BUG-35 fixed: about
-  # 14,000 reductions on the Elixir file below and 5,300 on the TypeScript one with one edit made
-  # since the last pass, and about 4,400 and 2,400 more for each further edit (a pass over the
-  # Elixir file takes about half a second). Before the fix it shifted every span (1.4 M on the
-  # Elixir file) and indexed them all again (2.5 M).
-  @typing_bound 60_000
+  # The words its messages copy into the highlighter for a typed character and the pass it
+  # starts: about 200, the pass's spans being a binary. As terms they were 1.8 M and 3.1 M
+  # (BUG-45); the snapshot of the whole buffer it took to start each pass, before BUG-35's fix,
+  # about 230,000.
+  @highlighter_words_bound 1_000
 
-  # And the words its messages copy into the highlighter: about 50, a pass's result aside (it
-  # lands when the pass ends, not for the key). A full snapshot of the Elixir file's buffer, which
-  # the highlighter took for each pass before BUG-35's fix, is about 230,000.
-  @typing_words_bound 1_000
+  # The words of its heap once that pass is in: 11,000 to 18,000, most of it room to work in. With
+  # the spans there as terms, 3 M and 15 M, which each collection walked (BUG-45).
+  @highlighter_heap_bound 100_000
 
   # The words a frame's messages copy into the loop, measured 2026-12-12: about 11,000 for a
   # repaint and 21,000 for a typed character on the Elixir file below. About 6,000 of them are the
@@ -106,35 +106,54 @@ defmodule Geex.Loop.FrameCostTest do
              "#{name} #{label}: #{loop_words} words copied into the loop " <>
                "(bound #{@frame_words_bound}, BUG-38)"
 
-      if label == :typing do
-        assert highlighter < @typing_bound,
-               "#{name} typing: the highlighter's work, #{highlighter} reductions " <>
-                 "(bound #{@typing_bound}, BUG-35)"
+      assert highlighter < @highlighter_bound,
+             "#{name} #{label}: the highlighter's work, #{highlighter} reductions " <>
+               "(bound #{@highlighter_bound}, BUG-35)"
 
+      if label == :typing do
         assert buf < buffer_bound,
                "#{name} typing: the buffer's work, #{buf} reductions " <>
                  "(bound #{buffer_bound}, BUG-39)"
 
-        # Once the highlighter has caught up, so the character starts a pass.
-        {seq, _text} = Geex.Buffer.seq_text(buffer)
-        {:ok, _} = Reactor.await(reactor, seq, 30_000)
-        words = words_received(reactor, f)
+        # A key held down, so that many edits come while one pass runs.
+        {_, [held], _} = Geex.Cost.reductions(fn -> for _ <- 1..100, do: f.() end, [reactor])
 
-        assert words < @typing_words_bound,
+        assert held < 100 * @highlighter_bound,
+               "#{name} a key held: the highlighter's work, #{held} reductions for 100 characters " <>
+                 "(bound #{100 * @highlighter_bound}, BUG-45)"
+
+        # Once the highlighter has caught up, so the character starts a pass, and to its end.
+        caught_up(buffer)
+
+        words =
+          words_received(reactor, fn ->
+            f.()
+            caught_up(buffer)
+          end)
+
+        assert words < @highlighter_words_bound,
                "#{name} typing: #{words} words copied into the highlighter " <>
-                 "(bound #{@typing_words_bound}, BUG-35)"
-      else
-        assert highlighter < @look_up_bound,
-               "#{name} #{label}: the highlighter's look-up, #{highlighter} reductions " <>
-                 "(bound #{@look_up_bound})"
+                 "(bound #{@highlighter_words_bound}, BUG-35, BUG-45)"
+
+        {:total_heap_size, heap} = Process.info(reactor, :total_heap_size)
+
+        assert heap < @highlighter_heap_bound,
+               "#{name}: #{heap} words on the highlighter's heap " <>
+                 "(bound #{@highlighter_heap_bound}, BUG-45)"
       end
     end
   end
 
-  # The words the messages `pid` receives while `f` runs copy into it (`Geex.Cost`), a highlight
-  # pass's result aside: it lands when the pass ends, not for the key.
+  # Wait until a pass over the buffer's text as it is has landed. This process is the loop, so the
+  # highlighter tells it, where asking (`Reactor.await/3`) would add to what is counted.
+  defp caught_up(buffer) do
+    {seq, _text} = Geex.Buffer.seq_text(buffer)
+    assert_receive {:geex_highlights, ^buffer, ^seq}, 30_000
+  end
+
+  # The words the messages `pid` receives while `f` runs copy into it (`Geex.Cost`).
   defp words_received(pid, f) do
-    {words, _} = Geex.Cost.words_received(pid, f, &match?({:pass_result, _, _, _}, &1))
+    {words, _} = Geex.Cost.words_received(pid, f)
     words
   end
 
@@ -151,7 +170,7 @@ defmodule Geex.Loop.FrameCostTest do
   # length besides, made a repaint about 1.1 M.
   # Taking every span from the highlighter instead of the screen's costs about 3.6 M more, and
   # walking every grapheme of the file about 12 M. A typed character's frame waited for about 4.3 M
-  # in the highlighter and the buffer before BUG-35's fix; now the highlighter's is about 14,000.
+  # in the highlighter and the buffer before BUG-35's fix; now the highlighter's is about 6,000.
   # The buffer's was about 350,000 before BUG-39's fix and 128,000 with the text in a list of
   # lines; in pieces (ADR-0058), it is about 9,100.
   test "a key and its frame on a big highlighted file cost the screen, not the file",
@@ -188,13 +207,13 @@ defmodule Geex.Loop.FrameCostTest do
 
   # ADR-0056: a TypeScript file whose one declaration runs through the screen and far past it.
   # Its range is drawn, and the frame still costs the screen: the ranges are indexed apart from
-  # the spans, so the long range doesn't widen the spans' look-up (`@look_up_bound`).
+  # the spans, so the long range doesn't widen the spans' look-up (`@highlighter_bound`).
   #
   # Measured 2026-12-12 on this file (444 KB, 10,000 lines, 108,000 spans): the loop's own work
   # about 0.41 M reductions a frame and 0.46 M for a Down or a typed character; taking every span from the
   # highlighter instead, about 2.4 M more, and walking every grapheme, about 6 M. A typed
   # character's frame waited for about 2.6 M in the highlighter and the buffer before BUG-35's fix;
-  # now the highlighter's is about 5,300. The buffer's was about 137,000 before BUG-39's fix and
+  # now the highlighter's is about 6,000. The buffer's was about 137,000 before BUG-39's fix and
   # 48,000 with the text in a list of lines; in pieces (ADR-0058), it is about 5,400.
   test "a big TypeScript file inside a long declaration costs the screen, not the file" do
     dir = Path.join(System.tmp_dir!(), "geex_frame_cost_ts_#{Geex.Fixtures.uniq()}")

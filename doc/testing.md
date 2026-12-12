@@ -8925,3 +8925,28 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
   moduledocs of `lib/geex/mcp/` are a folder short, from before this, and are next.
 - `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2034
   tests + 93 properties + 251 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+
+### 2026-12-12 — A key held in a big highlighted file (BUG-45; ADR-0035's amendment)
+
+- **Found** typing into a 100,000-line Elixir file in tmux, to check what the roadmap says of one:
+  most keys showed in 18 ms, some in 200 to 290. A trace of the highlighter's garbage collections
+  put 41 of 58 slow frames across one; the rest came past the 32nd edit since a pass.
+- **Tests.** `Geex.Edit.Shift` has the law that it moves a span as the edits do one after another
+  (two properties, against `Geex.ShiftReference`), and `Optimistic` the same for its windows and for
+  a pass that starts, lands or fails with edits before, during and after. 10,000 runs of each.
+  `frame_cost_test.exs` counts a held key, the pass's result and the highlighter's heap: the code
+  before costs it 146 million reductions for 100 characters where the bound is 2 million, 3.1
+  million words where it is 1,000, and 15 million where it is 100,000.
+- **A test of mine failed one run in five**, and the cause was the test: it sent the highlighter a
+  change its buffer never made, so the next pass read a text older than the last edit heard, which
+  a buffer can't do. Five tests did that. They make real edits now, and ask while the highlighter is
+  held, so the answer can't depend on when a pass lands. Eighteen runs of the highlighter's tests beside ten
+  busy loops passed.
+- **Mutations**, in a scratch copy: 38, one survived, which changes nothing (what it lets through is
+  dropped by the filter after it).
+- **Timed** in the loop: ADR-0035's amendment has the table.
+- **Live** in tmux, the same file, 60 characters as fast as a held key sends them: the last was on
+  screen 3.5 s after it was sent, and is now in 2 ms. Read 14 times on the way, the line's colours
+  were on their words. The scripted session's 56 screens are the same as before, three runs over.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2031
+  tests + 94 properties + 251 doctests, 0 failures, twice, the second with `--warnings-as-errors`.

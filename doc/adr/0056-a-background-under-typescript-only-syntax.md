@@ -167,6 +167,9 @@ Built 2026-12-07 on `typescript-backgrounds`, in six steps, each verified by a s
   bytes that replace bytes inside a range, or at its start, stay in it; bytes typed at either
   edge stay out. That holds only until the exact pass lands. A shift can leave two ranges
   touching; they stay sorted and disjoint, so the window's binary search on their ends holds.
+  (2026-12-12: `shift/2` is gone. An edit moves the ranges and the colours alike through
+  `Geex.Edit.Shift`, by the same rule, and the index stays the pass's own:
+  [ADR-0035](0035-the-loop-never-waits.md)'s amendment of that day.)
 - `Paint.to_screen/11` takes the highlight as spans or `%{spans, ranges}`. The loop's window
   fetch gets both from the reactor in the same calls as before, and leaves the ranges out when
   the setting is off.

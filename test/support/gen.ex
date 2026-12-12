@@ -257,6 +257,38 @@ defmodule Geex.Gen do
     ])
   end
 
+  @doc """
+  The footprints of up to `max` edits, one after another, on a text of `size` bytes: each a splice
+  within the text as the ones before it leave it (`Geex.Edit.Footprint`). Some carry on from the
+  edit before, as typing and Backspace do.
+  """
+  @spec footprints(non_neg_integer(), pos_integer()) :: StreamData.t([Geex.Edit.Footprint.t()])
+  def footprints(size, max) do
+    gen all(
+          raw <-
+            list_of(
+              {member_of([:anywhere, :anywhere, :typed, :backspace]), integer(0..1_000),
+               integer(0..12), integer(0..12)},
+              max_length: max
+            )
+        ) do
+      {footprints, _} =
+        Enum.map_reduce(raw, {size, 0}, fn {how, at, removed, added}, {size, caret} ->
+          {at, removed, added} =
+            case how do
+              :anywhere -> {rem(at, size + 1), removed, added}
+              :typed -> {caret, 0, added}
+              :backspace -> {max(caret - removed, 0), min(removed, caret), 0}
+            end
+
+          removed = min(removed, size - at)
+          {%{at: at, removed: removed, added: added}, {size - removed + added, at + added}}
+        end)
+
+      footprints
+    end
+  end
+
   @doc "Who wrote a command (`Geex.Command.Meta.actor()`): a person, the disk, or an agent."
   @spec actor() :: StreamData.t(Geex.Command.Meta.actor())
   def actor do

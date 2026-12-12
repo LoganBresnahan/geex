@@ -23,6 +23,7 @@ defmodule Geex.PurityTest do
     Geex.Edit.LineDiff,
     Geex.Edit.Merge,
     Geex.Edit.Resolve,
+    Geex.Edit.Shift,
     Geex.Highlight.Optimistic,
     Geex.Highlight.Ranges,
     Geex.Highlight.SpanIndex,
@@ -113,9 +114,9 @@ defmodule Geex.PurityTest do
   # aren't calls in the compiled form, apart from a few.
   @bifs ~w(
     ++ -- - atom_to_binary binary_part binary_to_atom binary_to_integer byte_size element error
-    float_to_binary hd integer_to_binary iolist_to_binary is_atom is_binary is_boolean is_float
-    is_function is_integer is_list is_map is_map_key is_tuple length list_to_tuple map_get
-    map_size max min phash2 round tl trunc tuple_size tuple_to_list
+    float_to_binary hd integer_to_binary iolist_to_binary is_atom is_binary is_bitstring is_boolean
+    is_float is_function is_integer is_list is_map is_map_key is_tuple length list_to_bitstring
+    list_to_tuple map_get map_size max min phash2 round tl trunc tuple_size tuple_to_list
   )a
 
   # What one module alone may do: keep a constant compiled, the same whenever it is read

@@ -8,6 +8,13 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 
 ### Fixed
 
+- **Holding a key down in a big highlighted file keeps up.** Each frame waited for the highlighter,
+  which went through every coloured word of the file again for each character once you had typed 32
+  since it last caught up. In a 900 KB Elixir file a held key's frame took 36 ms and now takes 3,
+  as in a small file; in a 3 MB one, 147 and now 5, and single characters that took up to half a
+  second now take at most 30 ms. Its memory goes with it: 290 MB for that first file, now 6. And
+  what you type while a file is being highlighted for the first time no longer leaves its colours
+  out of line (BUG-45, ADR-0035).
 - **`Alt+R` on a change a compacted ledger no longer holds says so.** After `mix geex.ledger
   compact`, taking back an older change answered that it already read as it did before, which it
   didn't (BUG-44).

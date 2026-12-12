@@ -9,7 +9,7 @@ defmodule Geex.Edit.Footprint do
   before the async re-highlight lands — so the tail of an edited line stays colour-
   aligned and doesn't flicker ([ADR-0022](../../../doc/adr/0022-capability-reactor.md)).
   The buffer computes it at dispatch (it has the pre-edit `Doc` + the command) and
-  carries it on the change event; `Geex.Highlight.Span.shift_all/2` applies it.
+  carries it on the change event; `Geex.Edit.Shift` puts a run of them together.
 
   `:unknown` for any command whose byte footprint isn't a single contiguous splice
   (today: the multi-block `edit` tool) — the consumer then falls back to re-highlight

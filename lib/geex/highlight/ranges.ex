@@ -7,17 +7,19 @@ defmodule Geex.Highlight.Ranges do
   from the colours (`index/1`, `window/3`): one long declaration among the spans would widen every
   frame's look-up of them, since `Geex.Highlight.SpanIndex` searches back by the longest span
   (ADR-0035). Sorted and disjoint, their ends are sorted too, so a window is found by binary
-  search however long a range is. `shift/2` moves them across an edit, as
-  `Geex.Highlight.Span.shift_all/2` moves the colours, until the next pass lands.
+  search however long a range is. They are packed into a binary, as the spans are and for the same
+  reason. Until the next pass lands, the edits move them as they move the colours
+  (`Geex.Highlight.Optimistic`).
   """
 
-  alias Geex.Highlight.Span
+  # A range is 10 bytes: its start and its end, 40 bits each.
+  @size 10
 
   @typedoc "A range of bytes, `[start, end)`."
   @type range :: {non_neg_integer(), non_neg_integer()}
 
   @typedoc "Ranges indexed for a frame's look-up: `index/1`."
-  @type index :: tuple()
+  @type index :: binary()
 
   @doc """
   The captured byte `ranges` of `text` as sorted ranges that don't overlap: overlapping and
@@ -59,29 +61,13 @@ defmodule Geex.Highlight.Ranges do
   defp blank?(<<c, rest::binary>>) when c in [?\s, ?\t], do: blank?(rest)
   defp blank?(_), do: false
 
-  @doc """
-  Shift `ranges` across an edit's byte `footprint` (`%{at, removed, added}`), as
-  `Geex.Highlight.Span.shift_all/2` shifts the colours: bytes typed at a range's end aren't in
-  it, a range wholly deleted is dropped. Order is kept and no two overlap after.
-
-      iex> Geex.Highlight.Ranges.shift([{0, 3}, {5, 8}], %{at: 4, removed: 0, added: 2})
-      [{0, 3}, {7, 10}]
-  """
-  @spec shift([range()], %{
-          at: non_neg_integer(),
-          removed: non_neg_integer(),
-          added: non_neg_integer()
-        }) :: [range()]
-  def shift(ranges, footprint) do
-    ranges
-    |> Enum.map(fn {s, e} -> %Span{start_byte: s, end_byte: e, capture: nil} end)
-    |> Span.shift_all(footprint)
-    |> Enum.map(&{&1.start_byte, &1.end_byte})
-  end
-
   @doc "Index sorted, disjoint `ranges` for `window/3`."
   @spec index([range()]) :: index()
-  def index(ranges), do: List.to_tuple(ranges)
+  def index(ranges), do: for({from, to} <- ranges, into: <<>>, do: <<from::40, to::40>>)
+
+  @doc "The indexed ranges, in order."
+  @spec to_list(index()) :: [range()]
+  def to_list(index), do: for(<<from::40, to::40 <- index>>, do: {from, to})
 
   @doc """
   The ranges that overlap bytes `[from, to)`, in order.
@@ -93,30 +79,28 @@ defmodule Geex.Highlight.Ranges do
       iex> Ranges.window(index, 300, 310)
       []
   """
-  @spec window(index(), non_neg_integer(), non_neg_integer()) :: [range()]
+  @spec window(index(), integer(), integer()) :: [range()]
   def window(index, from, to) do
-    first = search(index, from, 0, tuple_size(index))
-    take(index, first, to, [])
+    before = search(index, from, 0, div(byte_size(index), @size)) * @size
+    index |> binary_part(before, byte_size(index) - before) |> take(to)
   end
 
-  # The index of the first range ending past `from` (ends are sorted, the ranges being sorted and
+  # How many ranges end at `from` or before it (ends are sorted, the ranges being sorted and
   # disjoint).
   defp search(_index, _from, lo, hi) when lo >= hi, do: lo
 
   defp search(index, from, lo, hi) do
     mid = div(lo + hi, 2)
+    before = mid * @size
+    <<_::binary-size(^before), _start::40, last::40, _::binary>> = index
 
-    if elem(elem(index, mid), 1) <= from,
+    if last <= from,
       do: search(index, from, mid + 1, hi),
       else: search(index, from, lo, mid)
   end
 
-  defp take(index, i, to, acc) when i < tuple_size(index) do
-    case elem(index, i) do
-      {s, _e} = range when s < to -> take(index, i + 1, to, [range | acc])
-      _ -> Enum.reverse(acc)
-    end
-  end
+  defp take(<<from::40, last::40, rest::binary>>, to) when from < to,
+    do: [{from, last} | take(rest, to)]
 
-  defp take(_index, _i, _to, acc), do: Enum.reverse(acc)
+  defp take(_index, _to), do: []
 end
