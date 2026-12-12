@@ -57,6 +57,7 @@ defmodule Geex.Buffer do
   use GenServer, restart: :temporary
 
   alias Geex.{EditorState, History, Ledger, Reconcile, Revert}
+  alias Geex.Buffer.Doc
   alias Geex.Ledger.{Restore, Spool}
   alias Geex.Edit.{Footprint, Merge}
 
@@ -210,14 +211,13 @@ defmodule Geex.Buffer do
   With `expect_seq: n`, apply it only if the buffer's change clock (`snapshot.seq`) still equals
   `n`, else `{:error, :stale}` and nothing changes: for a caller that worked the command out from
   a snapshot off the key loop (`replace-all`, 2026-11-13), as `dispatch_group/3`'s option is for
-  reconcile.
+  reconcile. With `reply: :view`, the answer is `view/2`'s map rather than a snapshot: what the
+  key loop reads after its own edit, without copying the lines, blame and history (BUG-38).
   """
   @spec dispatch(GenServer.server(), struct(), keyword()) :: {:ok, map()} | {:error, term()}
   def dispatch(server, command, opts \\ []) when is_struct(command) do
-    case Keyword.fetch(opts, :expect_seq) do
-      {:ok, seq} -> GenServer.call(server, {:dispatch, command, seq})
-      :error -> GenServer.call(server, {:dispatch, command})
-    end
+    reply = Keyword.get(opts, :reply, :snapshot)
+    GenServer.call(server, {:dispatch, command, Keyword.get(opts, :expect_seq), reply})
   end
 
   @doc """
@@ -296,10 +296,11 @@ defmodule Geex.Buffer do
   @doc """
   Read-only snapshot: text, lines, version (`length(history)`), the monotonic change `seq`
   (ADR-0031), dirty, path, the `synced` disk baseline (what reconcile compares against), and
-  command history.
+  command history. With a `cursor`, `:cursor` too: that cursor clamped to the text
+  (`Geex.Buffer.Doc.clamp/2`), how `Geex.Session.snapshot/0` reads it.
   """
-  @spec snapshot(GenServer.server()) :: map()
-  def snapshot(server), do: GenServer.call(server, :snapshot)
+  @spec snapshot(GenServer.server(), Doc.pos() | nil) :: map()
+  def snapshot(server, cursor \\ nil), do: GenServer.call(server, {:snapshot, cursor})
 
   @doc """
   The cheap status: `%{path, dirty, behind, synced, kept, saving}`, without the text or history
@@ -331,6 +332,30 @@ defmodule Geex.Buffer do
   """
   @spec seq_text(GenServer.server()) :: {non_neg_integer(), String.t()}
   def seq_text(server), do: GenServer.call(server, :seq_text)
+
+  @doc """
+  What a frame draws of the buffer and what a key reads: the text and its change clock (`seq`,
+  ADR-0031), the path, `dirty` and `behind`, and with a `cursor`, `:cursor`: that cursor clamped
+  to the text (`Geex.Buffer.Doc.clamp/2`). Unlike `snapshot/1` it copies no lines, blame or
+  history, which grow with the file and the session: on a 900 KB file a snapshot is about
+  230,000 words to copy, this a few dozen, the text's bytes shared rather than copied (BUG-38).
+  """
+  @spec view(GenServer.server(), Doc.pos() | nil) :: %{
+          required(:path) => String.t() | nil,
+          required(:text) => String.t(),
+          required(:seq) => non_neg_integer(),
+          required(:dirty) => boolean(),
+          required(:behind) => map() | nil,
+          optional(:cursor) => Doc.pos()
+        }
+  def view(server, cursor \\ nil), do: GenServer.call(server, {:view, cursor})
+
+  @doc """
+  Who last wrote each of `count` lines from line `from` (`Geex.Blame`), fewer past the end: the
+  rows a frame's gutter marks and status line draw, not the file's (BUG-38).
+  """
+  @spec blame(GenServer.server(), non_neg_integer(), non_neg_integer()) :: Geex.Blame.t()
+  def blame(server, from, count), do: GenServer.call(server, {:blame, from, count})
 
   @doc "The recorded command history, oldest first (each carrying its `meta`)."
   @spec history(GenServer.server()) :: [struct()]
@@ -450,6 +475,8 @@ defmodule Geex.Buffer do
           held: [],
           # `{synced text, its sha256}`, computed when first asked for after the baseline moves.
           synced_sha256: nil,
+          # `{editor, its text}`, joined when first asked for after the text changes (`text_of/1`).
+          text: nil,
           # `nil`, or `%{sha256, at}`: the disk differs from `synced` (ADR-0034 §1).
           behind: nil,
           # A save writing in another process (`begin_write/2` to `end_write/2`, ADR-0035's
@@ -487,23 +514,24 @@ defmodule Geex.Buffer do
   end
 
   @impl true
-  def handle_call({:dispatch, command}, _from, state) do
+  def handle_call({:dispatch, _command, seq, _reply}, _from, %{history: %{seq: now}} = state)
+      when seq != nil and seq != now,
+      do: {:reply, {:error, :stale}, state}
+
+  def handle_call({:dispatch, command, _seq, reply}, _from, state) do
     case History.dispatch(state.history, command) do
       {:ok, history} ->
         new_state = applied(state, history, command)
-        {:reply, {:ok, build_snapshot(new_state)}, new_state}
+
+        {answer, new_state} =
+          if reply == :view, do: view_of(new_state, nil), else: snapshot_of(new_state)
+
+        {:reply, {:ok, answer}, new_state}
 
       {:error, _reason} = error ->
         {:reply, error, state}
     end
   end
-
-  def handle_call({:dispatch, _command, seq}, _from, %{history: %{seq: now}} = state)
-      when seq != now,
-      do: {:reply, {:error, :stale}, state}
-
-  def handle_call({:dispatch, command, _seq}, from, state),
-    do: handle_call({:dispatch, command}, from, state)
 
   # A fast-forward reads the file: not while a save is writing it (ADR-0035's 2026-11-15 amendment).
   def handle_call({:dispatch_group, _commands, _opts}, _from, %{pending: %{}} = state),
@@ -525,7 +553,8 @@ defmodule Geex.Buffer do
   def handle_call({:revert, line, scope}, _from, state) do
     with {:ok, commands, info} <- Revert.plan(state.history, line, scope),
          {:ok, new_state} <- revert_with(commands, state) do
-      {:reply, {:ok, build_snapshot(new_state), info}, new_state}
+      {snapshot, new_state} = snapshot_of(new_state)
+      {:reply, {:ok, snapshot, info}, new_state}
     else
       {:error, _reason} = error -> {:reply, error, state}
     end
@@ -548,8 +577,12 @@ defmodule Geex.Buffer do
 
   def handle_call({:apply_revert, %{commands: commands}}, _from, state) do
     case revert_with(commands, state) do
-      {:ok, new_state} -> {:reply, {:ok, build_snapshot(new_state)}, new_state}
-      {:error, _reason} = error -> {:reply, error, state}
+      {:ok, new_state} ->
+        {snapshot, new_state} = snapshot_of(new_state)
+        {:reply, {:ok, snapshot}, new_state}
+
+      {:error, _reason} = error ->
+        {:reply, error, state}
     end
   end
 
@@ -616,7 +649,24 @@ defmodule Geex.Buffer do
     {:reply, {:ok, length(state.history.commands)}, put_in(state.subscribers[ref], pid)}
   end
 
-  def handle_call(:snapshot, _from, state), do: {:reply, build_snapshot(state), state}
+  def handle_call({:snapshot, cursor}, _from, state) do
+    {snapshot, state} = snapshot_of(state)
+
+    snapshot =
+      if cursor,
+        do: Map.put(snapshot, :cursor, Doc.clamp(EditorState.doc(state.history.editor), cursor)),
+        else: snapshot
+
+    {:reply, snapshot, state}
+  end
+
+  def handle_call({:view, cursor}, _from, state) do
+    {view, state} = view_of(state, cursor)
+    {:reply, view, state}
+  end
+
+  def handle_call({:blame, from, count}, _from, state),
+    do: {:reply, Enum.slice(state.history.blame, from, count), state}
 
   def handle_call(:status, _from, state) do
     {sha, state} = synced_sha256(state)
@@ -634,17 +684,23 @@ defmodule Geex.Buffer do
      }, state}
   end
 
-  def handle_call(:get_text, _from, state), do: {:reply, History.text(state.history), state}
+  def handle_call(:get_text, _from, state) do
+    {text, state} = text_of(state)
+    {:reply, text, state}
+  end
 
-  def handle_call(:seq_text, _from, %{history: h} = state),
-    do: {:reply, {h.seq, History.text(h)}, state}
+  def handle_call(:seq_text, _from, state) do
+    {text, state} = text_of(state)
+    {:reply, {state.history.seq, text}, state}
+  end
 
   def handle_call(:history, _from, state),
     do: {:reply, History.commands_oldest_first(state.history), state}
 
   def handle_call(:mark_synced, _from, state) do
     state = %{state | history: History.sync(state.history)} |> record_sync() |> notify_synced()
-    {:reply, build_snapshot(state), state}
+    {snapshot, state} = snapshot_of(state)
+    {:reply, snapshot, state}
   end
 
   def handle_call({:rename, new_path}, _from, state) do
@@ -978,15 +1034,16 @@ defmodule Geex.Buffer do
       {:ok, history} ->
         state = if credited?, do: drop_held(state), else: state
         state = if baseline, do: caught_up(state, baseline), else: state
+        {before, state} = text_of(state)
+        entry = group_entry(:group, history, length(commands), Keyword.get(opts, :baseline))
+        {after_text, new_state} = text_of(record(%{state | history: history}, entry))
         # One notification for the group: the byte footprint is the diff of the whole
         # transition (the same exact splice undo/redo uses), not a per-command footprint.
-        footprint = Footprint.between(History.text(state.history), History.text(history))
-        entry = group_entry(:group, history, length(commands), Keyword.get(opts, :baseline))
-        new_state = record(%{state | history: history}, entry)
-        notify_change(new_state, footprint)
+        notify_change(new_state, Footprint.between(before, after_text))
         new_state = if baseline, do: notify_synced(new_state), else: new_state
         if notice = opts[:notice], do: notify_notice(new_state, notice)
-        {:reply, {:ok, build_snapshot(new_state)}, new_state}
+        {snapshot, new_state} = snapshot_of(new_state)
+        {:reply, {:ok, snapshot}, new_state}
 
       {:error, _reason} = error ->
         {:reply, error, state}
@@ -1090,6 +1147,8 @@ defmodule Geex.Buffer do
   # step's topmost (a group's hunks run bottom up, so an earlier line's coordinates hold in the
   # text it left), for a redo its newest; and the snapshot's `step` says how many moved.
   defp history_op(state, entry, {:ok, history, commands}) do
+    {before, state} = text_of(state)
+
     new_state =
       Enum.reduce(commands, %{state | history: history}, fn _command, acc ->
         record(acc, entry)
@@ -1100,11 +1159,12 @@ defmodule Geex.Buffer do
         do: Enum.min_by(commands, &edit_start/1),
         else: List.last(commands)
 
-    after_text = History.text(history)
-    footprint = Footprint.between(History.text(state.history), after_text)
+    {after_text, new_state} = text_of(new_state)
+    footprint = Footprint.between(before, after_text)
     notify_change(new_state, footprint)
 
-    snapshot = build_snapshot(new_state) |> Map.put(:step, length(commands))
+    {snapshot, new_state} = snapshot_of(new_state)
+    snapshot = Map.put(snapshot, :step, length(commands))
 
     # Where the text changed, in the text it left, for a command with no coordinates of its own
     # (the MCP `edit` tool's search/replace blocks): the view places the cursor by it (BUG-14).
@@ -1322,12 +1382,14 @@ defmodule Geex.Buffer do
     %{state | ledger: ledger, ledger_timer: timer, opened_notice: nil}
   end
 
-  defp build_snapshot(%{history: h} = state) do
+  # The snapshot (`snapshot/2`), and the state keeping the text it joined (`text_of/1`).
+  defp snapshot_of(%{history: h} = state) do
+    {text, state} = text_of(state)
     commands = History.commands_oldest_first(h)
 
-    %{
+    snapshot = %{
       path: state.path,
-      text: History.text(h),
+      text: text,
       lines: EditorState.lines(h.editor),
       version: length(commands),
       # The monotonic change clock (ADR-0031): the reactor reads this (not `version`) so its
@@ -1341,5 +1403,31 @@ defmodule Geex.Buffer do
       # One writer per line (`Geex.Blame`): who last wrote it, for the gutter and status line.
       blame: h.blame
     }
+
+    {snapshot, state}
+  end
+
+  # What `view/2` answers, and the state keeping the text it joined (`text_of/1`).
+  defp view_of(%{history: h} = state, cursor) do
+    {text, state} = text_of(state)
+    view = %{path: state.path, text: text, seq: h.seq, dirty: h.dirty, behind: state.behind}
+
+    view =
+      if cursor,
+        do: Map.put(view, :cursor, Doc.clamp(EditorState.doc(h.editor), cursor)),
+        else: view
+
+    {view, state}
+  end
+
+  # The text, joined once per change: a key and its frame each read it, and on a 900 KB file
+  # joining the lines costs about 38,000 reductions (BUG-38). Kept with the editor it was joined
+  # from, so nothing has to forget it when the history moves: an editor left as it was is the
+  # same term, which matches at once, and one an edit changed doesn't match.
+  defp text_of(%{history: %{editor: editor}, text: {editor, text}} = state), do: {text, state}
+
+  defp text_of(%{history: %{editor: editor} = h} = state) do
+    text = History.text(h)
+    {text, %{state | text: {editor, text}}}
   end
 end

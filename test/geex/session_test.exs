@@ -1,6 +1,6 @@
 defmodule Geex.SessionTest.RenameExiter do
   @moduledoc false
-  # A stand-in registered under a path: replies to :snapshot (so dirty?/buffer_status don't
+  # A stand-in registered under a path: replies to a snapshot (so dirty?/buffer_status don't
   # crash) but EXITS on {:rename, _}, so Session.rekey_buffer's Buffer.rename hits safe_rename's
   # `catch :exit` deterministically — pinning the Session-crash guard without a registry race.
   # Started unlinked so its exit doesn't take the test process down.
@@ -13,7 +13,7 @@ defmodule Geex.SessionTest.RenameExiter do
   def init(_), do: {:ok, %{}}
 
   @impl true
-  def handle_call(:snapshot, _from, state),
+  def handle_call({:snapshot, _cursor}, _from, state),
     do:
       {:reply, %{path: nil, text: "", lines: [""], version: 0, dirty: false, history: []}, state}
 
@@ -104,6 +104,26 @@ defmodule Geex.SessionTest do
     Process.exit(buf, :kill)
     refute Process.alive?(buf)
     assert {:error, :no_active_buffer} = Session.snapshot()
+    assert {:error, :no_active_buffer} = Session.view()
+  end
+
+  # BUG-38: what the key loop reads, for a key and for a frame.
+  test "view/0 is the snapshot's text, seq, path, dirty, behind and cursor, clamped the same" do
+    {:ok, _} = Dispatch.run(insert(0, 0, "ab\r\ncd", Meta.human()))
+
+    for {cursor, clamped} <- [{{149, 7}, {1, 2}}, {{0, 9}, {0, 2}}, {{1, 1}, {1, 1}}] do
+      :ok = Session.set_cursor(cursor)
+      {:ok, snap} = Session.snapshot()
+      assert snap.cursor == clamped
+
+      assert Session.view() ==
+               {:ok, Map.take(snap, [:path, :text, :seq, :dirty, :behind, :cursor])}
+    end
+  end
+
+  test "view/0 with no active buffer is no_active_buffer" do
+    Session.set_active_buffer(nil)
+    assert {:error, :no_active_buffer} = Session.view()
   end
 
   test "set_cursor/1 updates the view-local cursor surfaced by snapshot/0" do
@@ -462,7 +482,7 @@ defmodule Geex.SessionTest do
 
     test "a buffer whose re-key call exits does not crash Session (safe_rename guard)" do
       # Deterministically exercise safe_rename/2's `catch :exit`: a stand-in registered under
-      # `from` answers :snapshot (so dirty?/buffer_status don't crash) but EXITS on {:rename, _},
+      # `from` answers a snapshot (so dirty?/buffer_status don't crash) but EXITS on {:rename, _},
       # so rekey_buffer's Buffer.rename hits the guard — no registry-cleanup race needed. Without
       # the guard this :exit would propagate out of handle_call and crash the serialized Session.
       from = tmp_path()

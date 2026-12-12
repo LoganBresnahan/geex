@@ -520,3 +520,43 @@ the buffer and again out of the Session, 5.2 ms a frame on that file, where the 
 
 **See** `lib/geex/highlight/optimistic.ex`, `test/geex/highlight/optimistic_test.exs`,
 `test/geex/loop/frame_cost_test.exs`, [bugs.md](../bugs.md) BUG-35, BUG-38 and BUG-39.
+
+## Amendment (2026-12-11, later still): a frame copies what it draws (BUG-38)
+
+**A key and a frame read a view, not a snapshot.** `Buffer.view/2` answers with the text, its
+`seq`, the path, dirty and behind, and the cursor it is given, clamped to the text by the buffer
+(`Doc.clamp/2`: the rule `Session.snapshot/0` clamped with, which now takes it from there too).
+`Session.view/0` is that for the active buffer at the view's cursor. The loop reads views for its
+keys, for its frames and for another pane's buffer, and asks its own edits to answer with one
+(`Buffer.dispatch/3`'s `reply: :view`). A frame's gutter marks and its status line's author take
+the blame of the rows they draw (`Buffer.blame/3`). A snapshot copies every line, the blame and
+the history, which grow with the file and the session: about 230,000 words on
+`frame_cost_test.exs`'s 900 KB Elixir file, out of the buffer and again out of the Session, once
+for a repaint, twice for a Down and three times for a typed character. `Session.snapshot/0`
+keeps its answer for the frozen MCP surface
+([ADR-0032](0032-listener-first-agent-integration.md)); the snapshots the first-line look-up of
+an edit (`first_line_of/2`) and reconcile take stay.
+
+**The text is joined once per change.** A view's text is the buffer's lines joined, about 38,000
+reductions on that file, and a key and its frame each read it. The buffer keeps the text with the
+editor it joined it from and serves it while the editor is the same term, which matches in a
+word; an editor a change made doesn't match, so nothing has to forget the text when the history
+moves.
+
+**Measured** on that file, 120 × 40, the cursor mid-file, before and after: the words a frame's
+messages copy into the loop, 233,635 and 6,108 for a repaint, 462,693 and 6,594 for a Down,
+692,262 and 6,866 for a typed character, nearly all of them now the highlighter's spans for the
+rows shown. On the clock (medians of 21, the machine idle): a repaint 35.5 and 22.9 ms, a Down
+46.0 and 30.4–31.9 ms, a typed character 57–63 and 39–43 ms.
+
+**The guard counts the loop's words** (`frame_cost_test.exs`): under 20,000 for a repaint, a
+Down and a typed character, on both files; a frame that reads a snapshot fails it with 229,000.
+`Geex.Cost.words_received/3` counts them in a process of its own, so the counted process can be
+the test's, the loop's. `frame_reads_test.exs` counts a split's frame on a 2,000-line file, about
+400 words where one snapshot is 15,000, and checks the marks and the author where the frame draws
+them, scrolled, in both panes.
+
+**Left.** The view's cursor clamp and the blame's rows walk the buffer's list of lines to the row
+asked for: about 35,000 reductions in the buffer for a repaint mid-file on that file, the list
+BUG-39 is about. And the frame's own bookkeeping over the file's lines (`max_line_width/2`, about
+0.7 million reductions), which the first 2026-12-11 amendment noted.

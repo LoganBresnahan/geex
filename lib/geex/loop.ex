@@ -712,7 +712,7 @@ defmodule Geex.Loop do
   # set_cursor calls are not echoed back, so this fires only for out-of-band moves.
   def handle_info({:geex_cursor, cursor}, state) do
     goal =
-      case safe_session_snapshot() do
+      case safe_session_view() do
         {:ok, %{text: text}} -> Keymap.goal_column(cursor, text)
         _ -> 0
       end
@@ -1272,7 +1272,7 @@ defmodule Geex.Loop do
     # doesn't move the cursor (Delete, Alt+S) should show where it acts.
     state = %{state | panes: Panes.update_current(state.panes, &%{&1 | hold: nil})}
 
-    case safe_session_snapshot() do
+    case safe_session_view() do
       {:ok, %{text: text, cursor: cursor} = snap} ->
         apply_key(event, cursor, text, fresh_closers(state, snap))
 
@@ -1349,7 +1349,7 @@ defmodule Geex.Loop do
   # early return fires exactly when the file's preview is current (ADR-0043 §1).
   defp show_source(state, pid) do
     cursor =
-      case safe_session_snapshot() do
+      case safe_session_view() do
         {:ok, %{cursor: cursor}} -> cursor
         _ -> {0, 0}
       end
@@ -1436,7 +1436,7 @@ defmodule Geex.Loop do
   defp leave(state) do
     with %{buffer: pid, view: :source} <- Panes.current(state.panes),
          {:ok, ^pid} <- safe_active_buffer(),
-         {:ok, %{cursor: cursor}} <- safe_session_snapshot() do
+         {:ok, %{cursor: cursor}} <- safe_session_view() do
       %{state | panes: Panes.update_current(state.panes, &%{&1 | cursor: cursor})}
     else
       _ -> state
@@ -1830,7 +1830,7 @@ defmodule Geex.Loop do
   end
 
   defp preview_action(event, state) do
-    case safe_session_snapshot() do
+    case safe_session_view() do
       {:ok, %{text: text, cursor: cursor}} -> apply_key(event, cursor, text, state)
       _ -> apply_key(event, {0, 0}, "", state)
     end
@@ -2219,7 +2219,7 @@ defmodule Geex.Loop do
 
           extend? ->
             anchor =
-              case {state.selection, safe_session_snapshot()} do
+              case {state.selection, safe_session_view()} do
                 {%Selection{anchor: anchor}, _} -> anchor
                 {nil, {:ok, %{cursor: cursor}}} -> cursor
                 _ -> pos
@@ -2318,7 +2318,7 @@ defmodule Geex.Loop do
   # or not (`Panes` `hold`), until a key moves it.
   defp hold_scroll(state, id, rect, tab, text) do
     cursor =
-      case {id == state.panes.pane, safe_active_buffer(), safe_session_snapshot()} do
+      case {id == state.panes.pane, safe_active_buffer(), safe_session_view()} do
         {true, {:ok, pid}, {:ok, %{cursor: cursor}}} when pid == tab.buffer -> cursor
         _ -> clamp_cursor(tab.cursor, text)
       end
@@ -2801,7 +2801,7 @@ defmodule Geex.Loop do
 
   defp status_press(state, x) do
     with {:ok, %{behind: behind} = snap} when behind not in [nil, false] <-
-           safe_session_snapshot(),
+           safe_session_view(),
          from =
            1 + Width.string(status_label(snap.path) <> if(snap.dirty, do: " [+]", else: "")) + 2,
          true <- x >= from and x < from + Width.string(@behind) do
@@ -2870,7 +2870,7 @@ defmodule Geex.Loop do
   # A preview has no text to place a caret in, select or scroll by lines: nil (ADR-0043 §1).
   defp pane_text(state, id) do
     with %{buffer: pid, view: :source} = tab <- Panes.shown(state.panes, id),
-         {:ok, %{text: text}} <- safe_buffer_snapshot(pid) do
+         {:ok, %{text: text}} <- safe_buffer_view(pid) do
       {tab, text}
     else
       _ -> nil
@@ -2899,9 +2899,9 @@ defmodule Geex.Loop do
     # A resize or a split's drag changes a preview tab's width: its process lays out again. A
     # search's matches follow the text and the file in view (ADR-0053).
     state = state |> ensure_tree() |> preview_widths()
-    active = safe_session_snapshot()
+    active = safe_session_view()
     {state, searched?} = refresh_search(state, active)
-    active = if searched?, do: safe_session_snapshot(), else: active
+    active = if searched?, do: safe_session_view(), else: active
     layout = layout(state)
     entries = if layout.edits && !state.output, do: edits_entries(), else: []
     state = settle_lists(state, layout, entries)
@@ -2974,10 +2974,10 @@ defmodule Geex.Loop do
     %{state | panes: panes}
   end
 
-  # What pane `id` shows: its tab and a snapshot of the tab's buffer at the tab's cursor. The
-  # current tab, while it is Session's active buffer, reads Session's snapshot (its cursor lives
-  # there); any other tab reads its buffer and keeps its own cursor, clamped to the text (another
-  # pane's edit can have shortened it).
+  # What pane `id` shows: its tab and a view of the tab's buffer at the tab's cursor. The current
+  # tab, while it is Session's active buffer, reads Session's view (its cursor lives there); any
+  # other tab reads its buffer and keeps its own cursor, which the buffer clamps to the text
+  # (another pane's edit can have shortened it).
   defp pane_view(panes, id, current?, active, active_pid) do
     case Panes.shown(panes, id) do
       nil ->
@@ -2992,8 +2992,8 @@ defmodule Geex.Loop do
             {tab, snap}
 
           _ ->
-            case safe_buffer_snapshot(pid) do
-              {:ok, snap} -> {tab, Map.put(snap, :cursor, clamp_cursor(tab.cursor, snap.text))}
+            case safe_buffer_view(pid, tab.cursor) do
+              {:ok, snap} -> {tab, snap}
               :error -> nil
             end
         end
@@ -3056,9 +3056,12 @@ defmodule Geex.Loop do
     text_w = max(tw - gw, 0)
     content_w = max_line_width(text, state.tab_size)
 
+    # Who wrote the rows shown, from the buffer: the screen's rows, not the file's (BUG-38).
+    blame = safe_blame(tab.buffer, scroll, h_text)
+
     screen =
       screen
-      |> agent_marks(snap.blame, scroll, h_text, state.theme)
+      |> agent_marks(blame, 0, h_text, state.theme)
       |> revert_marks(
         if(current?, do: revert_lines(state), else: []),
         scroll,
@@ -4611,7 +4614,7 @@ defmodule Geex.Loop do
     with false <- Geex.Shell.Text.full_screen?(cmd),
          %Selection{anchor: a, active: b} = sel when a != b <- state.selection,
          {:ok, pid} <- safe_active_buffer(),
-         {:ok, %{text: text}} <- safe_buffer_snapshot(pid),
+         {:ok, %{text: text}} <- safe_buffer_view(pid),
          range = Selection.range(sel),
          {:ok, input} <- Doc.slice(Doc.new(text), range) do
       {rpid, ref} = Shell.start(cmd, cwd: file_root(), input: input)
@@ -4727,7 +4730,7 @@ defmodule Geex.Loop do
 
     same? =
       safe_active_buffer() == {:ok, shell.buffer} and
-        match?({:ok, %{text: ^text}}, safe_buffer_snapshot(shell.buffer))
+        match?({:ok, %{text: ^text}}, safe_buffer_view(shell.buffer))
 
     if same? do
       out =
@@ -5159,7 +5162,7 @@ defmodule Geex.Loop do
         else: ""
 
     right =
-      case author_label(snap.blame, line) do
+      case author_label(safe_blame(current_buffer(state), line, 1), 0) do
         nil -> found <> position(snap.cursor)
         author -> found <> author <> "  " <> position(snap.cursor)
       end
@@ -6351,10 +6354,10 @@ defmodule Geex.Loop do
     %{state | replace: %{pid: pid, ref: ref, step: step, scope: scope}}
   end
 
-  # The open buffer's plan: from its snapshot, so the command carries the change clock it was
+  # The open buffer's plan: from its view, so the command carries the change clock it was
   # worked out at.
   defp plan_buffer(pid, path, query, text) do
-    snap = Buffer.snapshot(pid)
+    snap = Buffer.view(pid)
 
     case Geex.Replace.plan(snap.text, query, text) do
       {:ok, cmd, n} -> [%{path: path, pid: pid, seq: snap.seq, sha: nil, cmd: cmd, count: n}]
@@ -6461,7 +6464,7 @@ defmodule Geex.Loop do
 
     case Session.open_in_background(plan.path) do
       {:ok, pid} ->
-        snap = Buffer.snapshot(pid)
+        snap = Buffer.view(pid)
 
         if :crypto.hash(:sha256, snap.text) == plan.sha do
           apply_plan(%{plan | pid: pid, seq: snap.seq})
@@ -6962,7 +6965,7 @@ defmodule Geex.Loop do
   end
 
   defp safe_dispatch(cmd) do
-    Dispatch.run(Command.put_meta(cmd, Meta.human()))
+    Dispatch.run(Command.put_meta(cmd, Meta.human()), reply: :view)
   catch
     :exit, _ -> {:error, :down}
   end
@@ -6978,7 +6981,7 @@ defmodule Geex.Loop do
     state = %{state | focus: :editor} |> off_preview()
 
     with false <- preview_current?(state),
-         {:ok, %{text: text, cursor: cursor} = snap} <- safe_session_snapshot() do
+         {:ok, %{text: text, cursor: cursor} = snap} <- safe_session_view() do
       range = state.selection && Selection.range(state.selection)
       tab = Panes.current(state.panes)
 
@@ -7044,7 +7047,7 @@ defmodule Geex.Loop do
   # what is typed (Logan: it stays open); outside, of the last query, else the selection's text.
   defp next_match(%{search: %{prompt: %{}}} = state) do
     with query when query != "" <- Minibuffer.value(state.minibuffer),
-         {:ok, snap} <- safe_session_snapshot() do
+         {:ok, snap} <- safe_session_view() do
       find(state, query, {next_from(state, snap), 1}, :press, snap)
     else
       _ -> state
@@ -7080,7 +7083,7 @@ defmodule Geex.Loop do
   defp next_match(state) do
     state = %{state | focus: :editor} |> off_preview()
 
-    with {:ok, %{text: text} = snap} <- safe_session_snapshot(),
+    with {:ok, %{text: text} = snap} <- safe_session_view(),
          query when is_binary(query) and query != "" <-
            state.search.query ||
              one_line_text(state.selection && Selection.range(state.selection), text) do
@@ -7107,7 +7110,7 @@ defmodule Geex.Loop do
   # binary search; a small text is searched here; a bigger one in a process of its own, and a
   # press while it runs adds to the goal rather than starting again (R8).
   defp find(state, query, goal, how, snap \\ nil) do
-    with {:ok, %{text: text} = snap} <- if(snap, do: {:ok, snap}, else: safe_session_snapshot()),
+    with {:ok, %{text: text} = snap} <- if(snap, do: {:ok, snap}, else: safe_session_view()),
          buffer when is_pid(buffer) <- current_buffer(state) do
       key = {buffer, snap.seq, query}
 
@@ -7159,7 +7162,7 @@ defmodule Geex.Loop do
   # Whether the goal still holds: the same buffer in view, the cursor and selection untouched.
   defp goal_holds?(state, %{buffer: buffer, at: at}) do
     with ^buffer <- current_buffer(state),
-         {:ok, snap} <- safe_session_snapshot() do
+         {:ok, snap} <- safe_session_view() do
       here(state, snap) == at
     else
       _ -> false
@@ -7211,7 +7214,7 @@ defmodule Geex.Loop do
         end
 
       # Shown: what it selected is what the goal now holds, so the full answer leaves it be.
-      with {:ok, snap} <- safe_session_snapshot() do
+      with {:ok, snap} <- safe_session_view() do
         put_in(state.search.goal, %{g | shown: true, at: here(state, snap)})
       else
         _ -> put_in(state.search.goal, nil)
@@ -7281,7 +7284,7 @@ defmodule Geex.Loop do
     set_cursor(saved.cursor)
 
     fresh? =
-      case safe_session_snapshot() do
+      case safe_session_view() do
         {:ok, %{seq: seq}} -> seq == saved.seq
         _ -> false
       end
@@ -7311,7 +7314,7 @@ defmodule Geex.Loop do
         state = %{state | minibuffer: Minibuffer.open(:search, query)}
         search = %{state.search | active: true, note: nil}
 
-        with {:ok, snap} <- safe_session_snapshot() do
+        with {:ok, snap} <- safe_session_view() do
           from = next_from(state, snap)
           %{state | search: search} |> find(query, {from, 1}, :type, snap) |> close_search()
         else
@@ -7414,7 +7417,7 @@ defmodule Geex.Loop do
 
   defp open_project_search(state, mode) do
     fill =
-      case safe_session_snapshot() do
+      case safe_session_view() do
         {:ok, %{text: text}} ->
           one_line_text(state.selection && Selection.range(state.selection), text)
 
@@ -7558,7 +7561,7 @@ defmodule Geex.Loop do
   defp select_result(state, pid, line, query, wrapped?) do
     note = if wrapped?, do: "wrapped to the first result"
 
-    with {:ok, %{text: text}} <- safe_buffer_snapshot(pid),
+    with {:ok, %{text: text}} <- safe_buffer_view(pid),
          l when is_binary(l) <- nth_line(text, line),
          [{s, e} | _] <- Search.line_matches(l, query) do
       set_cursor({line, e})
@@ -7969,7 +7972,7 @@ defmodule Geex.Loop do
   defp do_grid({:cut, range}, state), do: grid_clip(range, state, :cut)
 
   defp grid_goto(coord, state) do
-    with {:ok, %{text: text}} <- safe_session_snapshot(),
+    with {:ok, %{text: text}} <- safe_session_view(),
          {:ok, cursor} <- Coord.to_caret(cast_coord(coord, text, state.tab_size), Doc.new(text)) do
       set_cursor(cursor)
       %{state | goal: Keymap.goal_column(cursor, text), selection: nil}
@@ -7979,7 +7982,7 @@ defmodule Geex.Loop do
   end
 
   defp grid_clip(range, state, op) do
-    with {:ok, %{text: text}} <- safe_session_snapshot(),
+    with {:ok, %{text: text}} <- safe_session_view(),
          {:ok, {from, to}} <-
            Coord.to_span(cast_range(range, text, state.tab_size), Doc.new(text)) do
       if from == to do
@@ -8014,7 +8017,7 @@ defmodule Geex.Loop do
   # (it is a jump, not motion — only motion extends a selection, ADR-0029).
   defp jump_to_line(n, state) do
     with {:ok, cursor} <- safe_view_line(n),
-         {:ok, %{text: text}} <- safe_session_snapshot() do
+         {:ok, %{text: text}} <- safe_session_view() do
       %{state | goal: Keymap.goal_column(cursor, text), selection: nil}
     else
       _ -> state
@@ -8105,7 +8108,7 @@ defmodule Geex.Loop do
        do: apply_action(action, {0, 0}, "", state)
 
   defp verb(action, state) do
-    case safe_session_snapshot() do
+    case safe_session_view() do
       {:ok, %{text: text, cursor: cursor}} -> apply_action(action, cursor, text, state)
       _ -> state
     end
@@ -8156,8 +8159,11 @@ defmodule Geex.Loop do
     :exit, _ -> :error
   end
 
-  defp safe_session_snapshot do
-    Session.snapshot()
+  # The active buffer as a key reads it and a frame draws it, with the cursor (`Session.view/0`):
+  # its text, not the lines, blame and history a snapshot copies, which grow with the file and
+  # the session (BUG-38).
+  defp safe_session_view do
+    Session.view()
   catch
     :exit, _ -> {:error, :down}
   end
@@ -8186,11 +8192,23 @@ defmodule Geex.Loop do
     :exit, _ -> {:error, :down}
   end
 
-  defp safe_buffer_snapshot(pid) do
-    {:ok, Buffer.snapshot(pid)}
+  # A buffer's text as `safe_session_view/0` reads the active one's (`Buffer.view/2`), with
+  # `cursor` clamped to it when one is given.
+  defp safe_buffer_view(pid, cursor \\ nil) do
+    {:ok, Buffer.view(pid, cursor)}
   catch
     :exit, _ -> :error
   end
+
+  # Who last wrote `count` lines from `from` (`Buffer.blame/3`): the rows a frame draws, `[]`
+  # when the buffer is gone.
+  defp safe_blame(pid, from, count) when is_pid(pid) do
+    Buffer.blame(pid, from, count)
+  catch
+    :exit, _ -> []
+  end
+
+  defp safe_blame(_pid, _from, _count), do: []
 
   defp safe_status(pid) do
     Buffer.status(pid)

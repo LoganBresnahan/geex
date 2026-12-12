@@ -255,6 +255,15 @@ defmodule Geex.Session do
   @spec snapshot() :: {:ok, map()} | {:error, :no_active_buffer}
   def snapshot, do: GenServer.call(__MODULE__, :snapshot)
 
+  @doc """
+  What a frame draws of the active buffer and what a key reads (`Geex.Buffer.view/2`): its text,
+  change clock, path, dirty and behind, with the view-local `:cursor` clamped as `snapshot/0`'s
+  is. None of the lines, blame and history a snapshot copies, which grow with the file and the
+  session (BUG-38). `{:error, :no_active_buffer}` if none active.
+  """
+  @spec view() :: {:ok, map()} | {:error, :no_active_buffer}
+  def view, do: GenServer.call(__MODULE__, :view)
+
   @impl true
   def init(_opts) do
     state = %{
@@ -480,30 +489,10 @@ defmodule Geex.Session do
     {:reply, state.view.buffer_pid, %{state | subscribers: Map.put(state.subscribers, ref, pid)}}
   end
 
-  def handle_call(:snapshot, _from, state) do
-    reply =
-      case state.view.buffer_pid do
-        nil ->
-          {:error, :no_active_buffer}
+  def handle_call(:snapshot, _from, state),
+    do: {:reply, read_active(state, &Buffer.snapshot/2), state}
 
-        pid ->
-          # Guarded like dirty?/buffer_status: a stale dead pid (the pointer is
-          # deliberately unmonitored) must degrade to "no active buffer", not take
-          # the Session down. The merged cursor is **clamped to the text** here — the
-          # view cursor is stored unvalidated (set_cursor can race a buffer
-          # switch/shrink, and the pointer move keeps the old cursor), so the point
-          # of *read* is where every consumer is guaranteed an in-range caret.
-          case safe_buffer_snapshot(pid) do
-            {:ok, buffer} ->
-              {:ok, Map.put(buffer, :cursor, clamp_cursor(state.view.cursor, buffer.lines))}
-
-            :error ->
-              {:error, :no_active_buffer}
-          end
-      end
-
-    {:reply, reply, state}
-  end
+  def handle_call(:view, _from, state), do: {:reply, read_active(state, &Buffer.view/2), state}
 
   @impl true
   def handle_info({:DOWN, ref, :process, _pid, _reason}, %{subscribers: subs} = state)
@@ -805,23 +794,17 @@ defmodule Geex.Session do
     :exit, _ -> {false, label || "buffer"}
   end
 
-  # The full snapshot, guarded the same way: a dead/stale active buffer reads as absent.
-  defp safe_buffer_snapshot(pid) do
-    {:ok, Buffer.snapshot(pid)}
+  # The active buffer read by `read` (`Buffer.snapshot/2` or `view/2`) with the view-local
+  # cursor, which the buffer clamps to its text: the view cursor is stored unvalidated
+  # (set_cursor can race a buffer switch/shrink, and the pointer move keeps the old cursor), so
+  # the point of *read* is where every consumer is guaranteed an in-range caret. Guarded like
+  # dirty?/buffer_status: a stale dead pid (the pointer is deliberately unmonitored) degrades to
+  # "no active buffer", never takes the Session down.
+  defp read_active(%{view: %{buffer_pid: nil}}, _read), do: {:error, :no_active_buffer}
+
+  defp read_active(%{view: view}, read) do
+    {:ok, read.(view.buffer_pid, view.cursor)}
   catch
-    :exit, _ -> :error
-  end
-
-  # Clamp a stored {line, col} to a valid caret in `lines` — the stored view cursor can be
-  # out of range (a set_cursor racing a shrink; a buffer switch keeping the old position).
-  defp clamp_cursor({line, col}, lines) do
-    line = line |> max(0) |> min(length(lines) - 1)
-    # A CRLF line's trailing `\r` is its end: the caret goes before it, never after.
-    col =
-      col
-      |> max(0)
-      |> min(lines |> Enum.at(line, "") |> String.replace_suffix("\r", "") |> Geex.Text.length())
-
-    {line, col}
+    :exit, _ -> {:error, :no_active_buffer}
   end
 end

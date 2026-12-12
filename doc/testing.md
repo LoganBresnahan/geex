@@ -8458,3 +8458,54 @@ real run (the next push).
 - the TypeScript file live (its ranges shift the same way; the guard and the reactor's tests
   cover them);
 - macOS, and a loaded machine on the clock (the counts are the checks).
+
+### 2026-12-11 — BUG-38: a key and a frame read a view of the buffer, not its snapshot (ADR-0035)
+
+- **Measured first** (a probe on `frame_cost_test.exs`'s 900 KB Elixir file, 120 × 40, the
+  cursor mid-file; each message the loop received traced and its words counted, each process's
+  reductions the least of five runs): a repaint copied 233,635 words into the loop, one snapshot
+  through the Session (228,870); a Down 462,693, two; a typed character 692,262, three (the key's
+  read before acting, its dispatch's answer, the frame's). Each read cost the buffer a join of the
+  text: 43,087 reductions for a repaint, `Doc.text/1` 38,234 of them.
+- **After:** a repaint copies 6,108 words, a Down 6,594, a typed character 6,866, of which the
+  highlighter's spans for the rows shown are 5,876–6,145. `Buffer.get_text/1` costs the buffer 22
+  reductions once the text is joined (38,696 before). The buffer's part of a repaint is 35,397
+  reductions: the cursor's clamp and the two blame reads, each a walk of the list to its row
+  (BUG-39's list).
+- **On the clock**, the same file, medians of 21, the machine idle, two runs: a repaint 35.5 ms
+  before and 22.9–23.0 after; a Down 46.0 and 30.4–31.9; a typed character 57.1–63.3 and
+  39.2–43.1. `Session.snapshot/0`, which only MCP calls now, still takes 4.5–5.8 ms.
+- **Tests:** `Buffer.view/2`, `snapshot/2` and `blame/3`, a dispatch's `reply: :view`, `Doc.clamp/2`
+  (examples and its doctest, which no test ran before: `doctest Geex.Buffer.Doc` is new),
+  `Session.view/0` against `snapshot/0`'s cursor. A property: whatever edits, undos, redos, groups
+  and syncs a buffer goes through, the text it serves (`get_text/1`, `view/2`, `seq_text/1`) is its
+  lines joined. `frame_reads_test.exs` (new): scrolled to line 150 of 2,000, the agent's mark is on
+  the row the frame draws it on and the status line names the agent; split, both panes mark it;
+  a split's frame copies 407 words into the loop, where one snapshot of that buffer is 15,152.
+  `frame_cost_test.exs` bounds the words a frame copies into the loop at 20,000 on both files.
+  `Geex.Cost.words_received/3` is the counter, moved out of `frame_cost_test.exs`.
+- **Mutations**, eleven, each put back and checked identical with `cmp`: the loop reading
+  Session's snapshot (M1: fails the guard on both files and the split's count), another pane's
+  buffer read as a snapshot (M2: the split's count), its dispatch answered with a snapshot (M3:
+  the guard's typed character, both files), the blame read from the file's top (M4) or shifted by
+  the scroll twice (M5: the scrolled and split frames), the status line's author from line 0 (M6),
+  a stale text served from the buffer's cache (M7: the property and 18 tests), `Doc.clamp/2`
+  without the CRLF rule (M8) or without clamping a negative row (M11), the dispatch's `reply`
+  ignored (M9), a view's cursor not clamped (M10). Each fails.
+- **Live** (`/dogfood`, the TUI through tmux on a scratch git repo with the 900 KB file and a CRLF
+  file, scratch XDG_STATE_HOME and XDG_RUNTIME_DIR): `line 11700`, then `abc` typed: the text, the
+  hardware cursor (37,25 → 40,25) and the status line (`11700:4`, `[+]`) agreed. `Alt+=` and a
+  `d`: both panes showed `abcd` on that line, the other pane through its own view, the status and
+  cursor on the current one. `open crlf.txt` from line 11700: the new tab at `1:1`. Down and
+  `Alt+;` on `beta gamma\r`: `2:11`, before the `\r`, and a typed `!` went there. The log held only
+  its two lifecycle lines; the first Ctrl-X named both unsaved files and the second quit, leaving
+  no VM and no discovery file.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 1979
+  tests + 71 properties + 233 doctests, 0 failures, three times (once before this entry, then twice
+  after it, the second with `--warnings-as-errors`).
+
+**Not checked:**
+- an agent's marks live (an attested write needs the captAInHook payload; the frame test checks
+  them through the loop's own frames);
+- the TypeScript file live (the guard covers it);
+- macOS, and a loaded machine on the clock (the counts are the checks).

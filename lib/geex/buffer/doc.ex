@@ -38,6 +38,26 @@ defmodule Geex.Buffer.Doc do
   def line(%__MODULE__{lines: lines}, row), do: Enum.at(lines, row)
 
   @doc """
+  The caret nearest `{row, col}`: the row clamped to the document, the column to its line's
+  graphemes. A CRLF line's trailing `\\r` is its end: the caret goes before it, never after.
+
+      iex> Geex.Buffer.Doc.new("ab\\r\\ncd") |> Geex.Buffer.Doc.clamp({0, 9})
+      {0, 2}
+      iex> Geex.Buffer.Doc.new("ab\\ncd") |> Geex.Buffer.Doc.clamp({7, -1})
+      {1, 0}
+  """
+  @spec clamp(t(), {integer(), integer()}) :: pos()
+  def clamp(%__MODULE__{lines: lines}, {row, col}) do
+    {row, line} = nth_or_last(lines, max(row, 0), 0)
+    {row, col |> max(0) |> min(line |> String.replace_suffix("\r", "") |> Geex.Text.length())}
+  end
+
+  # The line at `row` and its index, or the last line's when the document is shorter: one walk.
+  defp nth_or_last([line | _], 0, i), do: {i, line}
+  defp nth_or_last([line], _row, i), do: {i, line}
+  defp nth_or_last([_ | rest], row, i), do: nth_or_last(rest, row - 1, i + 1)
+
+  @doc """
   The **byte** offset of the caret at grapheme position `{row, col}` — the number of
   bytes in `text/1` that precede it. The dual of the grapheme `{row, col}` the cursor
   and commands use; tree-sitter / `Geex.Highlight.Span` are byte-oriented, so this is

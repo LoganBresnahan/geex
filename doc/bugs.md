@@ -32,9 +32,10 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
-## BUG-38 — Each frame copies the buffer's whole snapshot, twice
+## BUG-38 — Each frame copies the buffer's whole snapshot, twice  ✅ FIXED (2026-12-11)
 
-- **Status:** open. Found 2026-12-11 measuring BUG-35's fix. Pre-existing.
+- **Status:** fixed 2026-12-11, the day it was found (ADR-0035's third 2026-12-11 amendment;
+  verification in testing.md). Found measuring BUG-35's fix. Pre-existing.
 - **Symptom:** nothing on screen by itself; on a big file each frame spends time copying what it
   doesn't draw. On `frame_cost_test.exs`'s 900 KB Elixir file a repaint takes 46–52 ms, and
   `Session.snapshot/0`, which every frame calls, takes 5.2 ms of it, where the text alone takes
@@ -45,10 +46,20 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
   from the Session to the loop. A copy is work no reduction counts, so `frame_cost_test.exs`
   doesn't see it: a repaint counts about 41,000 reductions in the buffer, most of them joining the
   text. A repaint's calls to the buffer, traced: `:snapshot`, `:status`, `:status`.
-- **Recommended fix:** a frame takes from the buffer what it draws: the text, and the rows' lines
-  and blame on screen; the history only when a pane that shows it is open. Then
-  `frame_cost_test.exs` counts the words a frame receives, as it does the highlighter's since
-  BUG-35's fix.
+- **Also (traced fixing it):** a key read the same snapshot through the Session before acting
+  (`source_key/2`), and its edit's dispatch answered with another, so a Down copied two and a
+  typed character three: 462,693 and 692,262 words into the loop. Each read joined the text
+  again, about 38,000 reductions on that file.
+- **Fix:** a key and a frame read a view: `Buffer.view/2`'s text, `seq`, path, dirty and behind,
+  and the cursor clamped to the text by the buffer (`Doc.clamp/2`, the rule Session's snapshot
+  clamped with); `Session.view/0` for the active buffer. The loop's own edits answer with one
+  (`reply: :view`), and the gutter marks and the status line's author take the blame of the rows
+  drawn (`Buffer.blame/3`). The buffer joins the text once per change, keeping it with the editor
+  it came from. On that file a frame's messages now copy about 6,100 words into the loop (6,900
+  for a typed character), nearly all of them the highlighter's spans for the rows shown; a repaint
+  takes 23 ms and a typed character 39–43 ms (they took 35.5 and 57–63). `frame_cost_test.exs`
+  bounds the loop's words at 20,000, and `frame_reads_test.exs` a split's frame on a 2,000-line
+  file at 4,000. `Session.snapshot/0` keeps its answer for the MCP surface.
 - **Ruled out:** the highlighter, which took a full snapshot for each pass until BUG-35's fix and
   now reads `Buffer.seq_text/1`.
 

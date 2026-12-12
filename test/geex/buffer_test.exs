@@ -6,8 +6,10 @@ end
 
 defmodule Geex.BufferTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
   alias Geex.Buffer
+  alias Geex.Gen
   alias Geex.Command
   alias Geex.Command.Meta
   alias Geex.Commands.{Delete, Insert}
@@ -108,6 +110,104 @@ defmodule Geex.BufferTest do
     assert {seq, ""} = Buffer.seq_text(buf)
     assert seq > snap.seq
   end
+
+  # BUG-38: what a key reads and a frame draws, without the lines, blame and history a snapshot
+  # copies.
+  describe "view/2, blame/3 and a dispatch's view (BUG-38)" do
+    test "view/2 is the snapshot's text, seq, path, dirty and behind", %{buf: buf} do
+      {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "ab\r\ncd"))
+      snap = Buffer.snapshot(buf)
+      assert Buffer.view(buf) == Map.take(snap, [:path, :text, :seq, :dirty, :behind])
+    end
+
+    test "with a cursor, view/2 and snapshot/2 clamp it to the text, before a CRLF line's \\r",
+         %{buf: buf} do
+      {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "ab\r\ncd"))
+
+      for {cursor, want} <- [
+            {{0, 9}, {0, 2}},
+            {{7, 1}, {1, 1}},
+            {{-3, -1}, {0, 0}},
+            {{1, 2}, {1, 2}}
+          ] do
+        assert Buffer.view(buf, cursor).cursor == want
+        assert Buffer.snapshot(buf, cursor).cursor == want
+      end
+
+      refute Map.has_key?(Buffer.view(buf), :cursor)
+      refute Map.has_key?(Buffer.snapshot(buf), :cursor)
+    end
+
+    test "dispatch/3 with reply: :view answers with the view; expect_seq still holds",
+         %{buf: buf} do
+      {:ok, view} = Buffer.dispatch(buf, insert(0, 0, "data"), reply: :view)
+      assert view == Buffer.view(buf)
+      assert view.text == "data"
+
+      assert {:error, :stale} =
+               Buffer.dispatch(buf, insert(0, 0, "x"), reply: :view, expect_seq: view.seq - 1)
+
+      assert {:ok, %{text: "xdata"}} =
+               Buffer.dispatch(buf, insert(0, 0, "x"), reply: :view, expect_seq: view.seq)
+    end
+
+    test "blame/3 is the snapshot's blame for the rows asked, fewer past the end", %{buf: buf} do
+      {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "a\nb\nc"))
+      {:ok, _} = Buffer.dispatch(buf, insert(1, 0, "agent ") |> Command.put_meta(Meta.llm("m")))
+      blame = Buffer.snapshot(buf).blame
+
+      assert [{{:llm, "m"}, nil}, _] = Buffer.blame(buf, 1, 2)
+      assert Buffer.blame(buf, 1, 2) == Enum.slice(blame, 1, 2)
+      assert Buffer.blame(buf, 2, 10) == Enum.slice(blame, 2, 10)
+      assert Buffer.blame(buf, 9, 3) == []
+    end
+  end
+
+  # BUG-38: the text a buffer serves is joined once per change and kept with the editor it was
+  # joined from. Whatever the history goes through, it is the buffer's lines joined.
+  property "the text a buffer serves is its lines, across edits, undo, redo, groups and saves" do
+    check all(
+            base <- Gen.text(max_lines: 4),
+            ops <- list_of(buffer_op(), max_length: 12)
+          ) do
+      {:ok, buf} = Buffer.start_link(text: base)
+
+      for op <- ops do
+        run_buffer_op(buf, op)
+        joined = Enum.join(Buffer.snapshot(buf).lines, "\n")
+        assert Buffer.get_text(buf) == joined
+        assert Buffer.view(buf).text == joined
+        assert elem(Buffer.seq_text(buf), 1) == joined
+      end
+
+      GenServer.stop(buf)
+    end
+  end
+
+  defp buffer_op do
+    frequency([
+      {3, tuple({constant(:insert), non_negative_integer(), Gen.insertion()})},
+      {1, constant(:undo)},
+      {1, constant(:redo)},
+      {1, tuple({constant(:group), Gen.insertion()})},
+      {1, constant(:sync)}
+    ])
+  end
+
+  # An insert at the start of a line the seed picks, answered with a view or a snapshot by its
+  # parity; a group of two; undo, redo and a save's sync.
+  defp run_buffer_op(buf, {:insert, seed, text}) do
+    line = rem(seed, length(Buffer.snapshot(buf).lines))
+    reply = if rem(seed, 2) == 0, do: :view, else: :snapshot
+    {:ok, _} = Buffer.dispatch(buf, insert(line, 0, text), reply: reply)
+  end
+
+  defp run_buffer_op(buf, {:group, text}),
+    do: {:ok, _} = Buffer.dispatch_group(buf, [insert(0, 0, text), insert(0, 0, text)])
+
+  defp run_buffer_op(buf, :undo), do: Buffer.undo(buf)
+  defp run_buffer_op(buf, :redo), do: Buffer.redo(buf)
+  defp run_buffer_op(buf, :sync), do: Buffer.mark_synced(buf)
 
   test "a Replace command edits a multi-line range through the dispatcher", %{buf: buf} do
     {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "one\ntwo\nthree"))

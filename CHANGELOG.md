@@ -15,6 +15,11 @@ decision record (`doc/adr/`) or the bug (`doc/bugs.md`) behind it. Install or up
   does. Colours also catch up while you keep typing: a comment typed while highlighting runs is
   coloured as soon as a pass over it ends, where before it waited for the typing to pause (BUG-35,
   ADR-0035).
+- **Keys and frames on a big file copy less.** Each frame, and each key before it acted, copied
+  the whole open file between geex's processes: every line, who wrote each one and the undo
+  history, three times over for a typed character. Now they take the text and who wrote the rows
+  on screen. On a 900 KB file a repaint went from 35 ms to 23 and a typed character from about
+  60 ms to 40 (BUG-38, ADR-0035).
 - **The listener's HTTP libraries are updated past their security advisories.** geex listens on
   127.0.0.1 for the captAInHook payload's attestations, and the versions it shipped had
   published advisories: a program on your machine could make geex spend a great deal of memory

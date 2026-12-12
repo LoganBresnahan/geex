@@ -10,7 +10,8 @@ defmodule Geex.Cost do
   counted there by `reductions/2`, for a process that does nothing else meanwhile. A NIF's, a
   BIF's (`:binary.match` compiling a pattern inside the call) or an outside program's work isn't
   in any count: check that by what it did, or on the clock with room to spare (ADR-0057 §2 and
-  its amendments). Reductions are OTP's own accounting and can shift between releases, so a
+  its amendments). Nor is a message's copy into the process that receives it: `words_received/3`
+  counts that. Reductions are OTP's own accounting and can shift between releases, so a
   bound sits far from both the measured cost and the regression's, each noted beside it.
   """
 
@@ -41,5 +42,59 @@ defmodule Geex.Cost do
   defp count(pid) do
     {:reductions, n} = Process.info(pid, :reductions)
     n
+  end
+
+  @doc """
+  The words the messages `pid` receives while `fun` runs copy into it, those `skip?` matches
+  aside, and what `fun` returned: `{words, result}`. A copy is work no reduction counts
+  (ADR-0057 §2's 2026-12-11 amendment), so it is counted by what came in: each message's size as
+  `:erts_debug.flat_size/1` gives it, the bytes of a binary over 64 bytes shared rather than
+  copied. Collected by a process of its own, so `pid` can be this one.
+  """
+  @spec words_received(pid(), (-> result), (term() -> boolean())) :: {non_neg_integer(), result}
+        when result: term()
+  def words_received(pid, fun, skip? \\ fn _message -> false end) when is_function(fun, 0) do
+    collector = spawn_link(fn -> collect_words(pid, skip?, 0) end)
+    1 = :erlang.trace(pid, true, [:receive, {:tracer, collector}])
+
+    result =
+      try do
+        fun.()
+      after
+        :erlang.trace(pid, false, [:receive])
+      end
+
+    # Every trace message sent so far is in the collector's queue before this answer comes.
+    ref = :erlang.trace_delivered(pid)
+    await({:trace_delivered, pid, ref})
+    send(collector, {:total, self()})
+    {await({:words, collector}), result}
+  end
+
+  defp await({:trace_delivered, pid, ref}) do
+    receive do
+      {:trace_delivered, ^pid, ^ref} -> :ok
+    after
+      10_000 -> raise "the trace of #{inspect(pid)} was not delivered"
+    end
+  end
+
+  defp await({:words, collector}) do
+    receive do
+      {:words, ^collector, words} -> words
+    after
+      10_000 -> raise "no count of the words received"
+    end
+  end
+
+  defp collect_words(pid, skip?, words) do
+    receive do
+      {:trace, ^pid, :receive, message} ->
+        words = if skip?.(message), do: words, else: words + :erts_debug.flat_size(message)
+        collect_words(pid, skip?, words)
+
+      {:total, from} ->
+        send(from, {:words, self(), words})
+    end
   end
 end

@@ -3,6 +3,29 @@ defmodule Geex.Buffer.DocTest do
 
   alias Geex.Buffer.Doc
 
+  doctest Geex.Buffer.Doc
+
+  # The caret a read clamps a stored cursor to (BUG-38: the buffer clamps it, for Session's view
+  # and snapshot and for a pane's own tab).
+  describe "clamp/2" do
+    test "a row past the end lands on the last line, its column on the line's end" do
+      assert Doc.clamp(Doc.new("one\ntwo"), {5, 9}) == {1, 3}
+      assert Doc.clamp(Doc.new(""), {3, 3}) == {0, 0}
+    end
+
+    test "columns count graphemes, and a CRLF line ends before its \\r" do
+      doc = Doc.new("e\u0301t\u00e9\r\nx")
+      assert Doc.clamp(doc, {0, 2}) == {0, 2}
+      assert Doc.clamp(doc, {0, 4}) == {0, 3}
+      assert Doc.clamp(doc, {1, 0}) == {1, 0}
+    end
+
+    test "negative coordinates clamp to the start" do
+      assert Doc.clamp(Doc.new("ab\ncd"), {-1, -4}) == {0, 0}
+      assert Doc.clamp(Doc.new("ab\ncd"), {1, -4}) == {1, 0}
+    end
+  end
+
   describe "new/1 and text/1" do
     test "round-trips text through lines" do
       assert Doc.new("a\nb\nc") |> Doc.text() == "a\nb\nc"

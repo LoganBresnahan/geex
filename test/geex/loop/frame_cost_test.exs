@@ -14,8 +14,8 @@ defmodule Geex.Loop.FrameCostTest do
   # - for a typed character, the buffer's work. That grows with the file's lines today (BUG-39),
   #   so its bound only keeps it from growing unseen.
   #
-  # And for a typed character, the words the messages the highlighter receives copy into it: a
-  # copy is work no reduction counts.
+  # And the words the messages the loop receives copy into it, and for a typed character those the
+  # highlighter receives: a copy is work no reduction counts.
   #
   # Uses the global Session and Renderer, so not async.
   use ExUnit.Case, async: false
@@ -40,6 +40,13 @@ defmodule Geex.Loop.FrameCostTest do
   # lands when the pass ends, not for the key). A full snapshot of the Elixir file's buffer, which
   # the highlighter took for each pass before BUG-35's fix, is about 230,000.
   @typing_words_bound 1_000
+
+  # The words a frame's messages copy into the loop, measured 2026-12-11 with BUG-38 fixed: about
+  # 6,100 for a repaint and 6,900 for a typed character on the Elixir file below, nearly all of
+  # them the highlighter's spans for the rows shown. Before the fix the loop took the buffer's
+  # whole snapshot through Session for each frame and each key, and as a dispatch's answer: about
+  # 230,000 words each, 690,000 for a typed character.
+  @frame_words_bound 20_000
 
   setup do
     dir = Path.join(System.tmp_dir!(), "geex_frame_cost_#{Geex.Fixtures.uniq()}")
@@ -91,6 +98,12 @@ defmodule Geex.Loop.FrameCostTest do
       assert loop < loop_bound,
              "#{name} #{label}: the loop's work, #{loop} reductions (bound #{loop_bound})"
 
+      loop_words = words_received(self(), f)
+
+      assert loop_words < @frame_words_bound,
+             "#{name} #{label}: #{loop_words} words copied into the loop " <>
+               "(bound #{@frame_words_bound}, BUG-38)"
+
       if label == :typing do
         assert highlighter < @typing_bound,
                "#{name} typing: the highlighter's work, #{highlighter} reductions " <>
@@ -116,25 +129,11 @@ defmodule Geex.Loop.FrameCostTest do
     end
   end
 
-  # The words the messages `pid` receives while `f` runs copy into it, a highlight pass's result
-  # aside. A copy is work no reduction counts (ADR-0057's 2026-12-11 amendment), so it is counted
-  # by what came in.
+  # The words the messages `pid` receives while `f` runs copy into it (`Geex.Cost`), a highlight
+  # pass's result aside: it lands when the pass ends, not for the key.
   defp words_received(pid, f) do
-    1 = :erlang.trace(pid, true, [:receive])
-    f.()
-    1 = :erlang.trace(pid, false, [:receive])
-    ref = :erlang.trace_delivered(pid)
-    assert_receive {:trace_delivered, ^pid, ^ref}
-    count_words(pid, 0)
-  end
-
-  defp count_words(pid, words) do
-    receive do
-      {:trace, ^pid, :receive, {:pass_result, _, _, _}} -> count_words(pid, words)
-      {:trace, ^pid, :receive, msg} -> count_words(pid, words + :erts_debug.flat_size(msg))
-    after
-      0 -> words
-    end
+    {words, _} = Geex.Cost.words_received(pid, f, &match?({:pass_result, _, _, _}, &1))
+    words
   end
 
   # `[this process, others…]`: the least each one's count came to over five runs of `f`.
