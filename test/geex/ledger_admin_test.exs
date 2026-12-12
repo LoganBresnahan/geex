@@ -6,7 +6,7 @@ defmodule Geex.LedgerAdminTest do
 
   import ExUnit.CaptureIO
 
-  alias Geex.{Buffer, Command, History, Ledger, Reconcile}
+  alias Geex.{Blame, Buffer, Command, History, Ledger, Reconcile}
   alias Geex.Command.Meta
   alias Geex.Commands.Insert
   alias Geex.Ledger.{Codec, Restore, Spool}
@@ -80,7 +80,7 @@ defmodule Geex.LedgerAdminTest do
       assert h.blame == before.blame
       assert h.synced == before.synced
       assert Buffer.snapshot(buf).dirty
-      assert [{{:agent, %{session: "s1"}}, 1} | _] = Enum.drop(h.blame, 1)
+      assert [{{:agent, %{session: "s1"}}, 1}] = Blame.entries(h.blame, 1, 1)
 
       {:ok, _, _} = Buffer.undo(buf)
       {:ok, _, _} = Buffer.undo(buf)

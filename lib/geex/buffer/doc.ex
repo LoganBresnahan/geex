@@ -1,9 +1,9 @@
 defmodule Geex.Buffer.Doc do
   @moduledoc """
-  The pure text model of a buffer: lines of text, and pure operations over them.
+  The pure text model of a buffer, and pure operations over it.
 
   This is the **replay-able unit** (ADR-0002, mcp-ai-integration.md §15c). It has
-  no process, no I/O — `insert/3` and `delete/3` are pure functions returning a new
+  no process, no I/O: `insert/3`, `delete/3` and `replace/3` are pure functions returning a new
   `Doc`. A `Geex.Buffer` process holds a `Doc` plus an undo history of the
   commands applied to it; replaying that command list through `Geex.Runner`
   reproduces the `Doc` exactly. Keeping the data model pure is what makes the
@@ -11,31 +11,53 @@ defmodule Geex.Buffer.Doc do
 
   Coordinates are `{row, col}`, both 0-based, `col` counted in **graphemes** (so
   UTF-8 is handled correctly, matching `Geex.Input.Parser`'s grapheme handling).
-  v0.1 edits are single-line for `delete`; multi-line `insert` is supported
-  (inserted text may contain newlines). Multi-line delete lands with range
-  commands.
 
-  A Doc keeps its byte size beside the lines (`bytes/1`), and an edit walks the list once, to
-  the row it changes, sharing the lines after it (BUG-39): a whole-list walk per edit grew with
-  the file's lines.
+  **The text is kept in pieces** ([ADR-0058](../../../doc/adr/0058-the-document-in-pieces-undo-from-a-kept-state.md)):
+  runs of whole lines, each one binary with its count of lines, with a newline between one piece
+  and the next. A row is found by the counts; an edit rebuilds the piece it is in and shares the
+  others; the text is the pieces joined. So an edit costs a piece, whatever the file's size, where
+  a list of lines cost every line before it (BUG-39).
+
+  Only this module knows of the pieces. Everything else asks for a line (`line/2`), some of them
+  (`lines/3`), all of them (`lines/1`) or the text (`text/1`). How a text is cut follows from the
+  text it was loaded from and the edits since, so replaying the same commands makes an equal
+  `Doc`. Two that hold the same text may still be cut differently: compare their texts.
   """
 
-  defstruct lines: [""], bytes: 0
+  # A new piece has as many whole lines as fit in both, and at least one. An edit may take a piece
+  # to twice either before it is cut again.
+  @lines 64
+  @bytes 8_192
 
-  @type t :: %__MODULE__{lines: [String.t()], bytes: non_neg_integer()}
+  defstruct pieces: [{1, ""}], count: 1, bytes: 0
+
+  @typep piece :: {lines :: pos_integer(), text :: String.t()}
+
+  @opaque t :: %__MODULE__{
+            pieces: [piece(), ...],
+            count: pos_integer(),
+            bytes: non_neg_integer()
+          }
+
   @type pos :: {non_neg_integer(), non_neg_integer()}
 
   @doc "Build a Doc from text, splitting on newlines. Empty text is one empty line."
   @spec new(String.t()) :: t()
-  def new(text \\ "") when is_binary(text),
-    do: %__MODULE__{lines: String.split(text, "\n"), bytes: byte_size(text)}
+  def new(text \\ "") when is_binary(text) do
+    pieces = cut(text)
+    count = Enum.reduce(pieces, 0, fn {lines, _text}, count -> count + lines end)
+    %__MODULE__{pieces: pieces, count: count, bytes: byte_size(text)}
+  end
 
   @doc "Render the Doc back to a single string."
   @spec text(t()) :: String.t()
-  def text(%__MODULE__{lines: lines}), do: Enum.join(lines, "\n")
+  def text(%__MODULE__{pieces: [{_lines, text}]}), do: text
+
+  def text(%__MODULE__{pieces: pieces}),
+    do: pieces |> Enum.map_intersperse("\n", &elem(&1, 1)) |> IO.iodata_to_binary()
 
   @doc """
-  The byte size of `text/1`, kept with the lines: no walk.
+  The byte size of `text/1`, kept with the pieces: no walk.
 
       iex> Geex.Buffer.Doc.new("é\\nab") |> Geex.Buffer.Doc.bytes()
       5
@@ -43,13 +65,50 @@ defmodule Geex.Buffer.Doc do
   @spec bytes(t()) :: non_neg_integer()
   def bytes(%__MODULE__{bytes: bytes}), do: bytes
 
-  @doc "Number of lines."
-  @spec line_count(t()) :: non_neg_integer()
-  def line_count(%__MODULE__{lines: lines}), do: length(lines)
+  @doc "Number of lines, kept with the pieces: no walk."
+  @spec line_count(t()) :: pos_integer()
+  def line_count(%__MODULE__{count: count}), do: count
 
-  @doc "The line at `row`, or `nil` if out of range."
-  @spec line(t(), non_neg_integer()) :: String.t() | nil
-  def line(%__MODULE__{lines: lines}, row), do: Enum.at(lines, row)
+  @doc """
+  The line at `row`, or `nil` if out of range. A negative row counts from the end.
+
+      iex> doc = Geex.Buffer.Doc.new("a\\nb\\nc")
+      iex> Enum.map([0, 2, 3, -1, -4], &Geex.Buffer.Doc.line(doc, &1))
+      ["a", "c", nil, "c", nil]
+  """
+  @spec line(t(), integer()) :: String.t() | nil
+  def line(%__MODULE__{} = doc, row) do
+    case find(doc, from_start(doc, row)) do
+      {:ok, at} -> line_of(at)
+      {:error, :row_out_of_range} -> nil
+    end
+  end
+
+  @doc "Every line, in a list made for the call."
+  @spec lines(t()) :: [String.t(), ...]
+  def lines(%__MODULE__{pieces: pieces}), do: Enum.flat_map(pieces, &split/1)
+
+  @doc """
+  The `n` lines from row `from` on, fewer past the end.
+
+      iex> doc = Geex.Buffer.Doc.new("a\\nb\\nc")
+      iex> for {from, n} <- [{1, 1}, {1, 9}, {3, 1}], do: Geex.Buffer.Doc.lines(doc, from, n)
+      [["b"], ["b", "c"], []]
+  """
+  @spec lines(t(), non_neg_integer(), non_neg_integer()) :: [String.t()]
+  def lines(%__MODULE__{pieces: pieces}, from, n) when from >= 0 and n >= 0,
+    do: take_lines(pieces, from, n)
+
+  defp take_lines([], _skip, _n), do: []
+  defp take_lines(_pieces, _skip, 0), do: []
+
+  defp take_lines([{lines, _text} | rest], skip, n) when skip >= lines,
+    do: take_lines(rest, skip - lines, n)
+
+  defp take_lines([{lines, _text} = piece | rest], skip, n) do
+    here = min(lines - skip, n)
+    (piece |> split() |> Enum.slice(skip, here)) ++ take_lines(rest, 0, n - here)
+  end
 
   @doc """
   The caret nearest `{row, col}`: the row clamped to the document, the column to its line's
@@ -61,15 +120,11 @@ defmodule Geex.Buffer.Doc do
       {1, 0}
   """
   @spec clamp(t(), {integer(), integer()}) :: pos()
-  def clamp(%__MODULE__{lines: lines}, {row, col}) do
-    {row, line} = nth_or_last(lines, max(row, 0), 0)
-    {row, col |> max(0) |> min(line |> String.replace_suffix("\r", "") |> Geex.Text.length())}
+  def clamp(%__MODULE__{} = doc, {row, col}) do
+    row = nearest_row(doc, row)
+    line = doc |> line(row) |> String.replace_suffix("\r", "")
+    {row, col |> max(0) |> min(Geex.Text.length(line))}
   end
-
-  # The line at `row` and its index, or the last line's when the document is shorter: one walk.
-  defp nth_or_last([line | _], 0, i), do: {i, line}
-  defp nth_or_last([line], _row, i), do: {i, line}
-  defp nth_or_last([_ | rest], row, i), do: nth_or_last(rest, row - 1, i + 1)
 
   @doc """
   The **byte** offset of the caret at grapheme position `{row, col}` — the number of
@@ -79,33 +134,24 @@ defmodule Geex.Buffer.Doc do
 
   `row`/`col` are clamped to the document, and a `\\n` counts as one byte between lines.
   """
-  @spec byte_offset(t(), pos()) :: non_neg_integer()
-  def byte_offset(%__MODULE__{lines: lines}, {row, col}) do
-    {prefix, line} = offset_walk(lines, max(row, 0), 0)
-    {pre, _post} = split_col(line, max(col, 0))
-    prefix + byte_size(pre)
+  @spec byte_offset(t(), {integer(), integer()}) :: non_neg_integer()
+  def byte_offset(%__MODULE__{} = doc, {row, col}) do
+    {:ok, at} = find(doc, nearest_row(doc, row))
+    {pre, _post} = at |> line_of() |> split_col(max(col, 0))
+    at.offset + at.from + byte_size(pre)
   end
-
-  # The bytes before line `row` and that line, or the last line's when the document is shorter:
-  # one walk.
-  defp offset_walk([], _row, bytes), do: {bytes, ""}
-  defp offset_walk([line], _row, bytes), do: {bytes, line}
-  defp offset_walk([line | _], 0, bytes), do: {bytes, line}
-
-  defp offset_walk([line | rest], row, bytes),
-    do: offset_walk(rest, row - 1, bytes + byte_size(line) + 1)
 
   @doc """
   Insert `text` at `{row, col}`. `text` may contain newlines, which split the
   line. Returns `{:ok, doc}` or `{:error, :row_out_of_range | :col_out_of_range}`.
   """
   @spec insert(t(), pos(), String.t()) :: {:ok, t()} | {:error, atom()}
-  def insert(%__MODULE__{lines: lines, bytes: bytes} = doc, {row, col}, text)
+  def insert(%__MODULE__{} = doc, {row, col}, text)
       when is_integer(row) and is_integer(col) and is_binary(text) do
-    with {:ok, before, line, rest} <- take_row(lines, row),
-         {:ok, pre, post} <- split_at_col(line, col) do
-      lines = :lists.reverse(before, splice(String.split(text, "\n"), pre, post) ++ rest)
-      {:ok, %__MODULE__{doc | lines: lines, bytes: bytes + byte_size(text)}}
+    with {:ok, at} <- find(doc, from_start(doc, row)),
+         {:ok, pre, _post} <- at |> line_of() |> split_at_col(col) do
+      byte = at.from + byte_size(pre)
+      {:ok, splice(doc, {at, byte}, {at, byte}, text)}
     end
   end
 
@@ -114,13 +160,13 @@ defmodule Geex.Buffer.Doc do
   (clamped to the line end). Returns `{:ok, doc}` or `{:error, reason}`.
   """
   @spec delete(t(), pos(), non_neg_integer()) :: {:ok, t()} | {:error, atom()}
-  def delete(%__MODULE__{lines: lines, bytes: bytes} = doc, {row, col}, count)
+  def delete(%__MODULE__{} = doc, {row, col}, count)
       when is_integer(row) and is_integer(col) and is_integer(count) and count >= 0 do
-    with {:ok, before, line, rest} <- take_row(lines, row),
-         {:ok, pre, after_col} <- split_at_col(line, col) do
-      {gone, kept} = split_col(after_col, count)
-      lines = :lists.reverse(before, [pre <> kept | rest])
-      {:ok, %__MODULE__{doc | lines: lines, bytes: bytes - byte_size(gone)}}
+    with {:ok, at} <- find(doc, from_start(doc, row)),
+         {:ok, pre, post} <- at |> line_of() |> split_at_col(col) do
+      {gone, _kept} = split_col(post, count)
+      byte = at.from + byte_size(pre)
+      {:ok, splice(doc, {at, byte}, {at, byte + byte_size(gone)}, "")}
     end
   end
 
@@ -132,40 +178,33 @@ defmodule Geex.Buffer.Doc do
   :row_out_of_range | :col_out_of_range}`.
   """
   @spec replace(t(), {pos(), pos()}, String.t()) :: {:ok, t()} | {:error, atom()}
-  def replace(
-        %__MODULE__{lines: lines, bytes: bytes} = doc,
-        {{r1, c1} = from, {r2, c2} = to},
-        text
-      )
+  def replace(%__MODULE__{} = doc, {{r1, c1} = from, {r2, c2} = to}, text)
       when is_integer(r1) and is_integer(c1) and is_integer(r2) and is_integer(c2) and
              is_binary(text) and r1 >= 0 and r2 >= 0 do
     with :ok <- ordered(from, to),
-         {:ok, before, start_line, rest} <- take_row(lines, r1),
-         {:ok, between, end_line, after_end} <- take_row([start_line | rest], r2 - r1),
-         {:ok, prefix, _} <- split_at_col(start_line, c1),
-         {:ok, _, suffix} <- split_at_col(end_line, c2) do
-      middle = splice(String.split(text, "\n"), prefix, suffix)
-      # The range's bytes: its lines' (with the newlines between them) but the kept ends.
-      removed = span_bytes([end_line | between]) - byte_size(prefix) - byte_size(suffix)
-      lines = :lists.reverse(before, middle ++ after_end)
-      {:ok, %__MODULE__{doc | lines: lines, bytes: bytes - removed + byte_size(text)}}
+         {:ok, first} <- find(doc, r1),
+         {:ok, last} <- if(r2 == r1, do: {:ok, first}, else: find(doc, r2)),
+         {:ok, pre, _} <- first |> line_of() |> split_at_col(c1),
+         {:ok, upto, _} <- last |> line_of() |> split_at_col(c2) do
+      first = {first, first.from + byte_size(pre)}
+      {:ok, splice(doc, first, {last, last.from + byte_size(upto)}, text)}
     end
   end
 
-  # A negative row: what the list functions made of it before BUG-39's walks, which `Enum.take/2`
-  # and `Enum.drop/2` read from the end. Nothing documents it; a recorded command could hold it,
-  # and replay must rebuild what it made (invariant 3).
-  def replace(%__MODULE__{lines: lines} = doc, {{r1, c1} = from, {r2, c2} = to}, text)
+  # A negative row: what the list functions made of it before BUG-39, which `Enum.take/2` and
+  # `Enum.drop/2` read from the end. Nothing documents it; a recorded command could hold it, and
+  # replay must rebuild what it made (invariant 3).
+  def replace(%__MODULE__{} = doc, {{r1, c1} = from, {r2, c2} = to}, text)
       when is_integer(r1) and is_integer(c1) and is_integer(r2) and is_integer(c2) and
              is_binary(text) do
     with :ok <- ordered(from, to),
-         {:ok, start_line} <- fetch_line(lines, r1),
-         {:ok, end_line} <- fetch_line(lines, r2),
-         {:ok, prefix, _} <- split_at_col(start_line, c1),
-         {:ok, _, suffix} <- split_at_col(end_line, c2) do
-      middle = splice(String.split(text, "\n"), prefix, suffix)
-      replaced = Enum.take(lines, r1) ++ middle ++ Enum.drop(lines, r2 + 1)
-      {:ok, %__MODULE__{doc | lines: replaced, bytes: span_bytes(replaced)}}
+         {:ok, first} <- find(doc, from_start(doc, r1)),
+         {:ok, last} <- find(doc, from_start(doc, r2)),
+         {:ok, pre, _} <- first |> line_of() |> split_at_col(c1),
+         {:ok, _, post} <- last |> line_of() |> split_at_col(c2) do
+      lines = lines(doc)
+      made = Enum.take(lines, r1) ++ [pre <> text <> post] ++ Enum.drop(lines, r2 + 1)
+      {:ok, made |> Enum.join("\n") |> new()}
     end
   end
 
@@ -177,58 +216,189 @@ defmodule Geex.Buffer.Doc do
   `replace/3`. This is what `copy`/`cut` read ([ADR-0029](../../../doc/adr/0029-selection-primitive.md)).
   """
   @spec slice(t(), {pos(), pos()}) :: {:ok, String.t()} | {:error, atom()}
-  def slice(%__MODULE__{lines: lines}, {{r1, c1} = from, {r2, c2} = to})
+  def slice(%__MODULE__{} = doc, {{r1, c1} = from, {r2, c2} = to})
       when is_integer(r1) and is_integer(c1) and is_integer(r2) and is_integer(c2) do
     with :ok <- ordered(from, to),
-         {:ok, start_line} <- fetch_line(lines, r1),
-         {:ok, end_line} <- fetch_line(lines, r2),
-         {:ok, _, first} <- split_at_col(start_line, c1),
-         {:ok, last, _} <- split_at_col(end_line, c2) do
-      text =
-        if r1 == r2 do
-          first |> split_col(c2 - c1) |> elem(0)
-        else
-          middle = Enum.slice(lines, r1 + 1, r2 - r1 - 1)
-          Enum.join([first | middle] ++ [last], "\n")
-        end
-
-      {:ok, text}
-    else
-      {:error, _} = e -> e
+         {:ok, first} <- find(doc, r1),
+         {:ok, last} <- find(doc, r2),
+         {:ok, _, post} <- first |> line_of() |> split_at_col(c1),
+         {:ok, upto, _} <- last |> line_of() |> split_at_col(c2) do
+      if r1 == r2 do
+        {text, _} = split_col(post, c2 - c1)
+        {:ok, text}
+      else
+        {:ok, Enum.join([post | lines(doc, r1 + 1, r2 - r1 - 1)] ++ [upto], "\n")}
+      end
     end
   end
 
-  # --- helpers ---
+  @doc """
+  How many lines `a` and `b` both start with, then how many they both end with, none counted
+  twice: `{first, last}`. The lines between are what differs, the ones `Geex.Blame` gives to the
+  command that made `b` of `a`.
+
+      iex> doc = Geex.Buffer.Doc.new("a\\nb\\nc\\nd")
+      iex> Geex.Buffer.Doc.shared(doc, Geex.Buffer.Doc.new("a\\nB\\nc\\nd"))
+      {1, 2}
+      iex> # The line added is the second "b": both documents start with the first.
+      iex> Geex.Buffer.Doc.shared(doc, Geex.Buffer.Doc.new("a\\nb\\nb\\nc\\nd"))
+      {2, 2}
+  """
+  @spec shared(t(), t()) :: {non_neg_integer(), non_neg_integer()}
+  def shared(%__MODULE__{} = a, %__MODULE__{} = b) do
+    first = shared_first(a.pieces, b.pieces, 0)
+
+    case min(a.count, b.count) - first do
+      0 -> {first, 0}
+      left -> {first, min(left, shared_last(Enum.reverse(a.pieces), Enum.reverse(b.pieces), 0))}
+    end
+  end
+
+  # The walk from the start. A piece in both is passed over whole (the pieces an edit left are the
+  # same terms), and the bytes two others share are found natively. The pieces of two documents
+  # needn't end together: one that is all in the other, up to a line end there, is passed over too.
+  defp shared_first([piece | a], [piece | b], n), do: shared_first(a, b, n + elem(piece, 0))
+
+  # One line each, and not the same one. It can be a long one.
+  defp shared_first([{1, _} | _], [{1, _} | _], n), do: n
+
+  defp shared_first([{lines, text} | a], [{others, other} | b], n) do
+    same = :binary.longest_common_prefix([text, other])
+
+    cond do
+      same == byte_size(text) and :binary.at(other, same) == ?\n ->
+        shared_first(a, [{others - lines, after_line(other, same)} | b], n + lines)
+
+      same == byte_size(other) and :binary.at(text, same) == ?\n ->
+        shared_first([{lines - others, after_line(text, same)} | a], b, n + others)
+
+      true ->
+        n + newlines(binary_part(text, 0, same))
+    end
+  end
+
+  defp shared_first(_a, _b, n), do: n
+
+  # The walk from the end, over the pieces reversed.
+  defp shared_last([piece | a], [piece | b], n), do: shared_last(a, b, n + elem(piece, 0))
+  defp shared_last([{1, _} | _], [{1, _} | _], n), do: n
+
+  defp shared_last([{lines, text} | a], [{others, other} | b], n) do
+    same = :binary.longest_common_suffix([text, other])
+
+    cond do
+      same == byte_size(text) and :binary.at(other, byte_size(other) - same - 1) == ?\n ->
+        shared_last(a, [{others - lines, before_line(other, same)} | b], n + lines)
+
+      same == byte_size(other) and :binary.at(text, byte_size(text) - same - 1) == ?\n ->
+        shared_last([{lines - others, before_line(text, same)} | a], b, n + others)
+
+      true ->
+        n + newlines(binary_part(text, byte_size(text), -same))
+    end
+  end
+
+  defp shared_last(_a, _b, n), do: n
+
+  # `text` after the newline at byte `at`, and `text` before the newline its last `n` bytes follow.
+  defp after_line(text, at), do: binary_part(text, at + 1, byte_size(text) - at - 1)
+  defp before_line(text, n), do: binary_part(text, 0, byte_size(text) - n - 1)
+
+  # --- pieces ---
+
+  # `text` cut at line ends, each piece as many lines as fit.
+  defp cut(text) do
+    ends = for({at, 1} <- :binary.matches(text, "\n"), do: at) ++ [byte_size(text)]
+    cut(ends, text, 0, 0, 0)
+  end
+
+  # The piece being filled starts at byte `from`, and has `lines` lines up to byte `upto`.
+  defp cut([stop | ends], text, from, _upto, lines)
+       when lines == 0 or (lines < @lines and stop - from <= @bytes),
+       do: cut(ends, text, from, stop, lines + 1)
+
+  defp cut(ends, text, from, upto, lines) do
+    piece = {lines, binary_part(text, from, upto - from)}
+    if ends == [], do: [piece], else: [piece | cut(ends, text, upto + 1, upto + 1, 0)]
+  end
+
+  # A piece's lines, and where its newlines are. One line alone can be a long one, with no newline
+  # in it to look for.
+  defp split({1, text}), do: [text]
+  defp split({_lines, text}), do: String.split(text, "\n")
+
+  defp ends({1, _text}), do: []
+  defp ends({_lines, text}), do: :binary.matches(text, "\n")
+
+  # Where line `row` is: its piece (`lines`, `text`), the pieces before that (nearest first) and
+  # after it, the byte of the document it starts at (`offset`), which of its lines the row is
+  # (`nth`), and where in the piece the line starts (`from`) and its bytes (`size`).
+  defp find(%__MODULE__{pieces: pieces, count: count}, row) when row >= 0 and row < count,
+    do: {:ok, pieces |> find(row, [], 0) |> Map.put(:row, row)}
+
+  defp find(_doc, _row), do: {:error, :row_out_of_range}
+
+  defp find([{lines, text} = piece | rest], nth, before, offset) when nth >= lines,
+    do: find(rest, nth - lines, [piece | before], offset + byte_size(text) + 1)
+
+  defp find([{lines, text} = piece | rest], nth, before, offset) do
+    {from, size} = piece |> ends() |> span(nth, 0, byte_size(text))
+
+    %{
+      before: before,
+      rest: rest,
+      lines: lines,
+      text: text,
+      offset: offset,
+      nth: nth,
+      from: from,
+      size: size
+    }
+  end
+
+  # Where line `nth` starts, and its bytes, in a text of `bytes` with these newlines.
+  defp span([{stop, 1} | _], 0, from, _bytes), do: {from, stop - from}
+  defp span([], 0, from, bytes), do: {from, bytes - from}
+  defp span([{stop, 1} | ends], nth, _from, bytes), do: span(ends, nth - 1, stop + 1, bytes)
+
+  defp line_of(%{text: text, from: from, size: size}), do: binary_part(text, from, size)
+
+  # `text` in place of everything from byte `a` of `first`'s piece up to byte `b` of `last`'s. What
+  # that leaves of the two pieces becomes one with it, the pieces between them go, and those before
+  # and after are shared.
+  defp splice(%__MODULE__{} = doc, {first, a}, {last, b}, text) do
+    stop = binary_part(last.text, b, byte_size(last.text) - b)
+    piece = IO.iodata_to_binary([binary_part(first.text, 0, a), text, stop])
+    added = newlines(text)
+    lines = first.nth + added + last.lines - last.nth
+
+    %__MODULE__{
+      pieces: :lists.reverse(first.before, recut(lines, piece, last.rest)),
+      count: doc.count + added - (last.row - first.row),
+      bytes: doc.bytes + byte_size(text) - (last.offset + b - first.offset - a)
+    }
+  end
+
+  # An edited piece in front of the pieces after it, cut again when it grew past twice a new one.
+  defp recut(lines, text, rest)
+       when lines == 1 or (lines <= 2 * @lines and byte_size(text) <= 2 * @bytes),
+       do: [{lines, text} | rest]
+
+  defp recut(_lines, text, rest), do: cut(text) ++ rest
+
+  defp newlines(text), do: text |> :binary.matches("\n") |> length()
+
+  # --- rows and columns ---
 
   defp ordered(from, to) when from <= to, do: :ok
   defp ordered(_from, _to), do: {:error, :range_reversed}
 
-  defp fetch_line(lines, row) do
-    case Enum.at(lines, row) do
-      nil -> {:error, :row_out_of_range}
-      line when is_binary(line) -> {:ok, line}
-    end
-  end
+  # A negative row counts from the end, as `Enum.at/2` has it: nothing documents that of an edit,
+  # but a recorded command could hold one, and replay must rebuild what it made (invariant 3).
+  defp from_start(%__MODULE__{count: count}, row) when row < 0, do: count + row
+  defp from_start(_doc, row), do: row
 
-  # The lines before `row` (nearest first), the line at `row` and the lines after it: one walk to
-  # the row, the lines after it shared, not copied (BUG-39). A negative `row` counts from the
-  # end, as `Enum.at/2` and `List.replace_at/3` did here before: nothing documents it, but a
-  # recorded command could hold one, and replay must rebuild what it made (invariant 3).
-  defp take_row(lines, row) when row < 0 do
-    case length(lines) + row do
-      from_start when from_start >= 0 -> take_row(lines, from_start, [])
-      _ -> {:error, :row_out_of_range}
-    end
-  end
-
-  defp take_row(lines, row), do: take_row(lines, row, [])
-
-  defp take_row([line | rest], 0, before), do: {:ok, before, line, rest}
-  defp take_row([line | rest], row, before), do: take_row(rest, row - 1, [line | before])
-  defp take_row([], _row, _before), do: {:error, :row_out_of_range}
-
-  # The byte size of `lines` (never none) joined by newlines.
-  defp span_bytes(lines), do: Enum.reduce(lines, -1, &(&2 + byte_size(&1) + 1))
+  defp nearest_row(%__MODULE__{count: count}, row), do: row |> max(0) |> min(count - 1)
 
   # `line`'s first `col` graphemes and the rest, `{:ok, pre, post}`, or
   # `{:error, :col_out_of_range}` when `col` is negative or past the line's end.
@@ -247,18 +417,8 @@ defmodule Geex.Buffer.Doc do
   # byte at `col` ASCII too, so no combining mark there belongs to the grapheme before it), any
   # other walked by `String.split_at/2`.
   defp split_col(line, col) do
-    if col <= byte_size(line) and ascii_prefix?(line, col + 1),
+    if col <= byte_size(line) and Geex.Ascii.prefix?(line, col + 1),
       do: {binary_part(line, 0, col), binary_part(line, col, byte_size(line) - col)},
       else: Geex.Text.split_at(line, col)
-  end
-
-  defp ascii_prefix?(line, k), do: Geex.Ascii.prefix?(line, k)
-
-  # Splice inserted parts between the `pre` and `post` halves of the split line.
-  defp splice([only], pre, post), do: [pre <> only <> post]
-
-  defp splice([first | rest], pre, post) do
-    {mids, [last]} = Enum.split(rest, length(rest) - 1)
-    [pre <> first | mids] ++ [last <> post]
   end
 end

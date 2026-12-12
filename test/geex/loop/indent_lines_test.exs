@@ -82,7 +82,7 @@ defmodule Geex.Loop.IndentLinesTest do
       state = select(state, [{:alt, ?k}, {:alt, ?k}, {:alt, ?l}])
       _ = key(state, {:key, :tab})
       assert Buffer.get_text(buf) == "  one\n\n  two\n"
-      blame = :sys.get_state(buf).history.blame
+      blame = Buffer.snapshot(buf).blame
       assert Enum.map(blame, &(&1 != nil)) == [true, false, true, false]
     end
 

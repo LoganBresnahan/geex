@@ -598,7 +598,9 @@ be entered in the middle. A `Doc` whose lines sit in a tree holding each part's 
 count would walk one path; it changes the pure core every command runs on and needs an ADR of its
 own, not written. And the loop's bookkeeping over every line each frame, which the first
 2026-12-11 amendment noted, is BUG-40 now: `max_line_width/2` alone is 10.8 ms of a 23 ms
-repaint on that file.
+repaint on that file. (2026-12-12: that ADR is
+[0058](0058-the-document-in-pieces-undo-from-a-kept-state.md), and it is built: an edit rebuilds
+the piece of the text it is in, and the walks this section describes are gone.)
 
 ## Amendment (2026-12-11, after the drawing moved): a text is measured once per change (BUG-40)
 

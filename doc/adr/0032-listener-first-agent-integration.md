@@ -5,7 +5,8 @@
   commands too, and can match the newest write's group when fully undone; 2026-11-12: a command
   that keeps the line count marks only the lines it changed; 2026-11-13: each agent session's
   marks and edits rows in its own colour; 2026-11-18, accepted and built 2026-11-19: an agent's
-  Bash changes credited "while"). For open
+  Bash changes credited "while"; 2026-12-12 by
+  [ADR-0058](0058-the-document-in-pieces-undo-from-a-kept-state.md): the blame is kept in runs). For open
   buffers, step b's disk-wins merge and the pending table are superseded by
   [ADR-0034](0034-panes-tree-edits-hold.md) (buffers hold; `git merge-file`; held attestations)
 - **Date:** 2026-10-14

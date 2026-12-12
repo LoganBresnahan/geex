@@ -27,11 +27,7 @@ defmodule Geex.CassetteTest do
         Command.put_meta(cmd, Meta.new(entry.meta.actor, at: dt))
       end)
 
-    # The golden's byte size from its own recorded lines, never from the code under test: a Doc
-    # keeps its size beside its lines (BUG-39).
-    lines = data.golden.lines
-    golden = %EditorState{doc: %Doc{lines: lines, bytes: byte_size(Enum.join(lines, "\n"))}}
-    %{initial: data.initial, commands: commands, golden: golden}
+    %{initial: data.initial, commands: commands, golden: data.golden}
   end
 
   test "a recorded command sequence replays to the independently-authored golden state" do
@@ -39,9 +35,15 @@ defmodule Geex.CassetteTest do
 
     assert {:ok, final} = Runner.replay(EditorState.new(initial), commands)
 
-    # Diff against the golden the cassette recorded — NOT a state this replay made.
-    assert final == golden
-    assert EditorState.text(final) == "world"
+    # Diff against the golden the cassette recorded — NOT a state this replay made. What a Doc
+    # keeps of its text, its lines and its bytes (ADR-0058), is worked out from the golden's lines
+    # here, never by the code under test.
+    text = Enum.join(golden.lines, "\n")
+    doc = EditorState.doc(final)
+    assert Doc.lines(doc) == golden.lines
+    assert {Doc.text(doc), Doc.bytes(doc)} == {text, byte_size(text)}
+    assert Doc.line_count(doc) == length(golden.lines)
+    assert text == "world"
   end
 
   test "replay is deterministic — the same cassette yields the identical state twice" do

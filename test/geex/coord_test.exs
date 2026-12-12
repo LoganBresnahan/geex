@@ -66,7 +66,13 @@ defmodule Geex.CoordTest do
     end
 
     test "y past EOF is a hard error" do
-      assert Coord.to_caret(%Coord{x: 1, y: 9}, doc("a\nb")) == {:error, :line_out_of_range}
+      assert Coord.to_caret(%Coord{x: 1, y: 2}, doc("a\nb")) == {:ok, {1, 0}}
+
+      for y <- [3, 9],
+          do:
+            assert(
+              Coord.to_caret(%Coord{x: 1, y: y}, doc("a\nb")) == {:error, :line_out_of_range}
+            )
     end
   end
 

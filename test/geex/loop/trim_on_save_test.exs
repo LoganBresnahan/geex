@@ -66,7 +66,7 @@ defmodule Geex.Loop.TrimOnSaveTest do
   } do
     {state, buf, _path} = open_file(state, dir, "b.txt", "trim  \nkeep\nkeep\ntrim \nkeep\n")
     _ = save(state)
-    blame = :sys.get_state(buf).history.blame
+    blame = Buffer.snapshot(buf).blame
     assert Enum.map(blame, &(&1 != nil)) == [true, false, false, true, false, false]
   end
 

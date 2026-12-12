@@ -106,7 +106,7 @@ defmodule Geex.Loop.StatusLine do
   end
 
   @doc """
-  The status-line author of `line`, from the buffer's blame (`Geex.Blame`): who last wrote
+  The status-line author of `line`, from who wrote each line (`Geex.Blame`): who last wrote
   it, when that was an agent. An attested write reads `✎ <harness>/<session>`, the session
   cut to 8 characters (the tag captAInHook writes into shell history), then the turn cut
   to 4. A credit by time adds ` · while <program>` (or the tool, with no program): the line
@@ -114,7 +114,7 @@ defmodule Geex.Loop.StatusLine do
   amendment). An MCP edit reads `✎ llm/<model>`. `nil` for your own lines, lines as loaded, and
   unattested out-of-band writes (ADR-0032).
   """
-  @spec author(Geex.Blame.t(), non_neg_integer()) :: String.t() | nil
+  @spec author([Geex.Blame.entry()], non_neg_integer()) :: String.t() | nil
   def author(blame, line) do
     case Enum.at(blame, line) do
       {{:agent, %{harness: harness, session: session} = who}, _group} ->

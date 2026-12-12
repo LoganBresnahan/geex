@@ -132,7 +132,7 @@ defmodule Geex.HistoryTest do
       h = History.attest(h, 1, agent)
 
       assert Enum.map(History.commands_oldest_first(h), & &1.meta.actor) == [agent, :external]
-      assert [{^agent, 1}, {:external, 2}, nil] = h.blame
+      assert Blame.entries(h.blame) == [{agent, 1}, {:external, 2}, nil]
       refute History.unattested?(h, 1)
       assert History.unattested?(h, 2)
     end
@@ -149,7 +149,7 @@ defmodule Geex.HistoryTest do
       group = Enum.filter(h.commands, &match?(%{meta: %{reconcile: %{group: 2}}}, &1))
       assert Enum.map(group, & &1.meta.actor) == [agent, agent]
       # "\na\n": group 2 wrote the empty lines around group 1's "a"
-      assert h.blame == [{agent, 2}, {:external, 1}, {agent, 2}]
+      assert Blame.entries(h.blame) == [{agent, 2}, {:external, 1}, {agent, 2}]
       refute History.unattested?(h, 2)
     end
 
@@ -162,13 +162,27 @@ defmodule Geex.HistoryTest do
       {:ok, h} = History.dispatch(h, replace(1, "B", :external, 7))
       agent = {:agent, %{harness: "claude-code", session: "s1"}}
       h = History.attest(h, 7, agent)
-      assert h.blame == [{agent, 7}, {agent, 7}]
+      assert h.blame == [{2, {agent, 7}}]
 
       {:ok, h} = History.dispatch(h, insert(1, 1, "!"))
       {:ok, h, _} = History.undo(h)
-      assert h.blame == [{agent, 7}, {agent, 7}]
-      assert h.base_blame == [{agent, 7}, {agent, 7}]
+      assert h.blame == [{2, {agent, 7}}]
+      assert h.base_blame == [{2, {agent, 7}}]
       refute History.unattested?(h, 7)
+    end
+
+    # A ledger geex wrote always has one entry per line; one edited by hand, or cut short, may not.
+    test "a checkpoint's blame is brought to its text's lines" do
+      you = {:human, nil}
+
+      for {entries, blame} <- [
+            {[you], [{1, you}, {2, nil}]},
+            {[you, you, you, nil, nil], [{3, you}]}
+          ] do
+        h = History.from_checkpoint("a\nb\nc", entries, "a\nb\nc", 1)
+        assert h.blame == blame
+        assert h.base_blame == blame
+      end
     end
 
     test "a group with no reconcile stamp leaves the counter alone" do
@@ -190,7 +204,7 @@ defmodule Geex.HistoryTest do
       assert EditorState.text(via_runner) == History.text(final)
       assert editor == final.editor
       assert blame == final.blame
-      assert length(final.blame) == length(EditorState.lines(final.editor))
+      assert length(Blame.entries(final.blame)) == EditorState.line_count(final.editor)
     end
   end
 
@@ -202,7 +216,7 @@ defmodule Geex.HistoryTest do
       final = Enum.reduce(ops, History.new(base), &run_op/2)
       writers = MapSet.new(final.commands, &Blame.writer/1)
 
-      for writer <- final.blame,
+      for {_lines, writer} <- final.blame,
           writer != nil,
           do: assert(writer in writers, "#{inspect(writer)} wrote no recorded command")
 
@@ -256,7 +270,7 @@ defmodule Geex.HistoryTest do
       assert ours != []
       assert Enum.all?(ours, &(&1.meta.actor == agent))
       refute History.unattested?(h, group)
-      for {_actor, ^group} = writer <- h.blame, do: assert(writer == {agent, group})
+      for {_lines, {_actor, ^group} = writer} <- h.blame, do: assert(writer == {agent, group})
     end
   end
 
@@ -316,7 +330,7 @@ defmodule Geex.HistoryTest do
         h = Enum.reduce(steps, History.attest(restored, group, agent), &run_op/2)
 
         assert h == History.attest(Enum.reduce(steps, restored, &run_op/2), group, agent)
-        for {_actor, ^group} = writer <- h.blame, do: assert(writer == {agent, group})
+        for {_lines, {_actor, ^group} = writer} <- h.blame, do: assert(writer == {agent, group})
         refute History.unattested?(h, group)
       end
     end

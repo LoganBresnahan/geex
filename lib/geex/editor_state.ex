@@ -42,9 +42,9 @@ defmodule Geex.EditorState do
   @spec text(t()) :: String.t()
   def text(%__MODULE__{doc: doc}), do: Doc.text(doc)
 
-  @doc "The buffer's lines."
+  @doc "The buffer's lines, in a list made for the call (`Geex.Buffer.Doc.lines/1`)."
   @spec lines(t()) :: [String.t()]
-  def lines(%__MODULE__{doc: doc}), do: doc.lines
+  def lines(%__MODULE__{doc: doc}), do: Doc.lines(doc)
 
   @doc "Number of lines in the buffer."
   @spec line_count(t()) :: non_neg_integer()

@@ -36,6 +36,8 @@ defmodule Geex.Gen do
   import StreamData
   import ExUnitProperties, only: [gen: 2]
 
+  alias Geex.Buffer.Doc
+
   @plain ~w(a b c x y)
 
   @awkward [
@@ -211,6 +213,36 @@ defmodule Geex.Gen do
       joined = Enum.join(lines, newline)
       if trailing and lines != [], do: joined <> newline, else: joined
     end
+  end
+
+  @doc """
+  A `Geex.Buffer.Doc` of a text (`text/1`'s options), cut into pieces anywhere. A new one is cut
+  every 64 lines or 8 KB (ADR-0058), which a small text never reaches, and an edit must give the
+  same answer however its text is cut.
+  """
+  @spec doc(keyword()) :: StreamData.t(Doc.t())
+  def doc(opts \\ []) do
+    gen all(
+          text <- text(opts),
+          cuts <- list_of(integer(1..4), max_length: Keyword.get(opts, :max_lines, 8))
+        ) do
+      lines = String.split(text, "\n")
+      %Doc{pieces: cut(lines, cuts), count: length(lines), bytes: byte_size(text)}
+    end
+  end
+
+  # The lines as a `Doc`'s pieces: as many in each as `cuts` says and the rest in the last, but one
+  # alone where they pass the 8 KB of a new piece (a deep run's long lines).
+  defp cut([], _cuts), do: []
+
+  defp cut(lines, cuts) do
+    {n, cuts} = List.pop_at(cuts, 0, length(lines))
+    {piece, rest} = Enum.split(lines, n)
+    text = Enum.join(piece, "\n")
+
+    if n == 1 or byte_size(text) <= 8_192,
+      do: [{length(piece), text} | cut(rest, cuts)],
+      else: cut(lines, [1 | cuts])
   end
 
   @doc "Text an edit inserts: a character, a newline, a few lines, or awkward text."

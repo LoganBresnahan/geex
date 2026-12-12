@@ -12,7 +12,7 @@ undo, replay, collab, provenance, MCP export, and the dogfood loop all fall out 
 
 ## Where we are
 
-**Current (2026-12-11):** 2010 tests + 82 properties + 241 doctests green, `--warnings-as-errors`
+**Current (2026-12-12):** 2012 tests + 86 properties + 247 doctests green, `--warnings-as-errors`
 clean, under Elixir 1.20.5; 0.9.0 is the latest release, naming the catalog's `catalog-v4`. **2026-10-18:** geex and `tree_sitter_wasm` are Apache-2.0 ([LICENSE](../LICENSE), [NOTICE](../NOTICE)). In flight: geex ships bare, with grammars and themes from a catalog (item 12 of the command-surface track, [adr/0040](adr/0040-bare-geex-and-the-catalog.md)). geex installs as a local binary: `mix geex.deploy` builds it with Burrito and links `~/.local/bin/geex` ([adr/0036](adr/0036-installed-binary.md)). **2026-10-19:** Burrito is gone; a release is a tarball per target with its own OTP, installed by `install.sh` (`curl … | sh`), and `mix geex.deploy` installs a local build the same way (item 13, [adr/0041](adr/0041-release-without-burrito.md)). Later that day: files are created, deleted and renamed from the TUI, by typed verbs and the tree's `a`/`d`/`r` (item 14); shell commands run from the minibuffer (`!`, `!!`, `|`, item 15); both ship in 0.3.4. From 0.3.5 the captAInHook payload ships in each release, linked at `~/.local/share/geex/integrations/geex-attest.sh` (ADR-0041's amendment). **2026-11-06:** a read-only markdown preview (item 16, [adr/0043](adr/0043-markdown-preview.md)): `Alt+Shift+P` opens a markdown file's rendered preview beside it, re-rendered when the file on disk changes; it needs the `markdown_inline` companion grammar, published in `catalog-v3`. Merged to main after the maintainer's look and released in 0.4.0; 1314 tests + 116 doctests green. **2026-11-09:** property tests with StreamData (item 17, [adr/0044](adr/0044-property-tests-with-stream-data.md)): slice 1 moved six seeded loops over to generated, shrinking cases; slice 2 covered the attestation path and found and fixed BUG-8 (an attestation missed a group's undone hunks); slice 3 covered addressing and the parse round-trip; a verify pass completed BUG-8's fix and strengthened three properties, and found BUG-9, fixed the same day; 1313 tests + 19 properties + 118 doctests green. Later that day, on the branch `editor-comfort`: the maintainer's editor-comfort list (item 18): typing over a selection, `[+]` that follows the text, the output pane's handle, a final newline on save, a scrolling tab bar, `Alt+Y`'s Commands tab, the tab size (fixing BUG-10), resizing from the keyboard, and the last session brought back; 1370 tests + 22 properties + 130 doctests green; merged to main after geex-d3's verify and the maintainer's OK. Then the typing assists (item 19, [adr/0045](adr/0045-typing-assists.md)): pairs closed as you type them (VS Code's rule for stepping over), Enter keeping the indent, an "Indent with" setting, bracketed paste, and BUG-11 (input deaf after a byte that isn't UTF-8) fixed; 1418 tests + 27 properties + 143 doctests green, merged after three geex-d3 passes. All three items released in 0.5.0. **2026-11-11:** keys you can move (item 20,
 [adr/0047](adr/0047-every-key-runs-a-named-command.md)), merged after three mod-verify passes: `Alt+Shift+W/A/S/D`
 stop resizing, and every key runs a named command from one table of bindings, typed in `Alt+M`.
@@ -551,8 +551,8 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
      2026-11-15, main and `save-off-loop` alike). `Session.snapshot/0` is 21 ms of it; the rest
      isn't traced yet. It is most of what a key typed during a big save waits for.
    - **Opening a file** replays its ledger in `Buffer.init/1`: 9 ms at 1,000 entries, 137 ms at
-     10,000. It grows with the file too (measured 2026-12-11: 5,000 edits take 2.1 s on a 320 KB
-     file), which ADR-0058 ends (item 26.7). `geex a b c` could also start its buffers in parallel.
+     10,000. It grew with the file too (5,000 edits took 1.4 s on a 320 KB file) until ADR-0058's
+     pieces (2026-12-12: 0.1 s). `geex a b c` could also start its buffers in parallel.
    - **Reconcile, one file at a time.** It never blocks typing; parallel would only land a big
      rewrite's "behind" marks sooner.
    Cheap on the rule, not decided: **project search** (files in parallel, results streamed into a
@@ -999,7 +999,10 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
       bars once per change, not for every frame.
    6. **What BUG-34 left** — **fixed 2026-12-11** (ADR-0034's last amendment): the user's own
       `inotifywait` path, a test's fixed sleep, and the processes a killed watch reader left.
-   7. **The tree-based `Doc`, built** (ADR-0058), fixing BUG-41 and the rest of BUG-39.
+   7. **The tree-based `Doc`, built** (ADR-0058), in three parts. The document in pieces and the
+      blame in runs — **built 2026-12-12**: an edit, an undo's replay and a reopened file's cost
+      about the same per command whatever the file's size, which ends BUG-39. Then undo from a kept
+      state (BUG-41), and the loop reading the rows it shows from the pieces (the rest of BUG-40).
    8. **The docs tidied**: fixed bugs in an archive of their own, this file's bug paragraph
       shortened.
 
@@ -1062,12 +1065,13 @@ only the spans it shows; a pass reads the text, not a snapshot; ADR-0035's amend
 way: BUG-38 (each frame copies the buffer's whole snapshot, twice) is **FIXED** (2026-12-11: a key
 and a frame read a view of the text and the blame of the rows shown, the text joined once per
 change; ADR-0035's amendment), and BUG-39 (an insert costs the buffer work that grows with the
-file's lines) is **partly fixed** (2026-12-11: an edit walks to its row, not the file, and a Doc
-keeps its byte size; ADR-0035's amendment; ADR-0058's pieces are the rest). Found measuring that:
+file's lines) is **FIXED** (2026-12-12: the text is kept in pieces, and an edit rebuilds the one
+it is in; ADR-0058). Found measuring that:
 BUG-40 (each frame measures every line of the file for the horizontal scroll bar, half a repaint
 on a 900 KB file) is **FIXED** (2026-12-11: measured once per change; ADR-0035's amendment). Found
 deciding the tree, **open**: BUG-41 (one undo
-replays every edit the file has recorded, and the key loop waits for it; ADR-0058 is the fix).
+replays every edit the file has recorded, and the key loop waits for it; ADR-0058's kept states
+are the fix, the pieces having made each edit's replay cheap).
 BUG-42 (a file name in wide characters draws over the editor's text) is **FIXED** (2026-12-11:
 names are cut and padded by display columns). Found moving the drawing out of `loop.ex`: BUG-43 (a
 line typed past the minibuffer's right edge is out of sight) is **FIXED** (2026-12-11: the row

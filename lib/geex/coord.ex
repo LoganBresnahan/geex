@@ -80,11 +80,11 @@ defmodule Geex.Coord do
   past EOF is a hard `{:error, :line_out_of_range}`.
   """
   @spec to_caret(t(), Doc.t()) :: {:ok, pos()} | {:error, :line_out_of_range}
-  def to_caret(%__MODULE__{x: x, y: y}, %Doc{lines: lines}) do
-    if y > length(lines) do
+  def to_caret(%__MODULE__{x: x, y: y}, %Doc{} = doc) do
+    if y > Doc.line_count(doc) do
       {:error, :line_out_of_range}
     else
-      {:ok, {y - 1, min(x - 1, line_len(lines, y - 1))}}
+      {:ok, {y - 1, min(x - 1, line_len(doc, y - 1))}}
     end
   end
 
@@ -95,21 +95,20 @@ defmodule Geex.Coord do
   `{:error, :line_out_of_range}`. (The range was already ordered + non-empty at parse.)
   """
   @spec to_span(Range.t(), Doc.t()) :: {:ok, {pos(), pos()}} | {:error, :line_out_of_range}
-  def to_span(%Range{from: %__MODULE__{x: x1, y: y1}, to: %__MODULE__{x: x2, y: y2}}, %Doc{
-        lines: lines
-      }) do
-    n = length(lines)
-
-    if y1 > n or y2 > n do
+  def to_span(
+        %Range{from: %__MODULE__{x: x1, y: y1}, to: %__MODULE__{x: x2, y: y2}},
+        %Doc{} = doc
+      ) do
+    if max(y1, y2) > Doc.line_count(doc) do
       {:error, :line_out_of_range}
     else
-      from = {y1 - 1, min(x1 - 1, line_len(lines, y1 - 1))}
+      from = {y1 - 1, min(x1 - 1, line_len(doc, y1 - 1))}
       # Inclusive end: the x2-th grapheme (0-based x2-1) is included, so the half-open caret
       # sits at x2 — clamped to the line end ("to end of line" when x2 overruns).
-      to = {y2 - 1, min(x2, line_len(lines, y2 - 1))}
+      to = {y2 - 1, min(x2, line_len(doc, y2 - 1))}
       {:ok, {from, to}}
     end
   end
 
-  defp line_len(lines, row), do: lines |> Enum.at(row, "") |> Geex.Text.length()
+  defp line_len(doc, row), do: doc |> Doc.line(row) |> Geex.Text.length()
 end

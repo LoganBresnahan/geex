@@ -32,11 +32,14 @@ decision record (`doc/adr/`) or the bug (`doc/bugs.md`) behind it. Install or up
   history, three times over for a typed character. Now they take the text and who wrote the rows
   on screen. On a 900 KB file a repaint went from 35 ms to 23 and a typed character from about
   60 ms to 40 (BUG-38, ADR-0035).
-- **An edit on a big file does a fraction of the work it did.** Each edit walked every line of
-  the file several times: to find its line, to rebuild the list, to check whether the file still
-  matched the saved one and to work out who wrote what. Now it walks down to the line it changes
-  and no further. On a 900 KB file a typed character's work in the buffer is about a third of
-  what it was, a few milliseconds saved a key (BUG-39, ADR-0035).
+- **An edit on a big file costs about what it does on a small one.** Each edit walked every line
+  of the file several times: to find its line, to rebuild the list, to check whether the file still
+  matched the saved one and to work out who wrote what. The text is now kept in pieces of a few
+  dozen lines, and an edit changes the one it is in: a few milliseconds saved a key on a 900 KB
+  file (BUG-39, ADR-0058).
+- **A file you have edited a lot opens quickly again.** geex replays a file's recorded edits as it
+  opens it, and the bigger the file, the longer each one took: with 5,000 of them a 320 KB file
+  took 1.4 seconds to open and a 900 KB one 4. Both now take about 0.1 (ADR-0058).
 - **The listener's HTTP libraries are updated past their security advisories.** geex listens on
   127.0.0.1 for the captAInHook payload's attestations, and the versions it shipped had
   published advisories: a program on your machine could make geex spend a great deal of memory

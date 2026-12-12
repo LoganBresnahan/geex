@@ -76,18 +76,19 @@ defmodule Geex.History do
   @spec new(String.t()) :: t()
   def new(text) when is_binary(text) do
     editor = EditorState.new(text)
-    blame = Blame.new(EditorState.lines(editor))
+    blame = Blame.new(EditorState.doc(editor))
     %__MODULE__{base: editor, base_blame: blame, editor: editor, synced: text, blame: blame}
   end
 
   @doc """
-  A history that starts from a compacted ledger's checkpoint (ADR-0033 §6): `text` with the
-  blame it had, the disk text it was synced with, and the next reconcile group id. Nothing
-  before it can be undone; who wrote each line is kept.
+  A history that starts from a compacted ledger's checkpoint (ADR-0033 §6): `text` with who wrote
+  each line of it (`Geex.Blame.from_entries/2`), the disk text it was synced with, and the next
+  reconcile group id. Nothing before it can be undone; who wrote each line is kept.
   """
-  @spec from_checkpoint(String.t(), Blame.t(), String.t(), pos_integer()) :: t()
-  def from_checkpoint(text, blame, synced, next_group) do
+  @spec from_checkpoint(String.t(), [Blame.entry()], String.t(), pos_integer()) :: t()
+  def from_checkpoint(text, entries, synced, next_group) do
     editor = EditorState.new(text)
+    blame = Blame.from_entries(entries, EditorState.line_count(editor))
 
     %__MODULE__{
       base: editor,
@@ -439,9 +440,9 @@ defmodule Geex.History do
     }
   end
 
-  # Whether the editor's text differs from `synced`. The sizes first, the editor's kept with its
-  # lines (`Doc.bytes/1`, BUG-39): they differ for almost every keystroke, and only equal sizes
-  # join the text to compare it.
+  # Whether the editor's text differs from `synced`. The sizes first, the editor's kept with it
+  # (`Doc.bytes/1`, BUG-39): they differ for almost every keystroke, and only equal sizes join
+  # the text to compare it.
   defp differs?(editor, synced) do
     Doc.bytes(EditorState.doc(editor)) != byte_size(synced) or EditorState.text(editor) != synced
   end
@@ -449,8 +450,8 @@ defmodule Geex.History do
   defp advance(blame, before, after_editor, command) do
     Blame.step(
       blame,
-      EditorState.lines(before),
-      EditorState.lines(after_editor),
+      EditorState.doc(before),
+      EditorState.doc(after_editor),
       Blame.writer(command)
     )
   end

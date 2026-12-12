@@ -56,6 +56,6 @@ defmodule Geex.Loop.Reads do
           candidates: [map()],
           now: integer(),
           spans: (pid(), [{non_neg_integer(), non_neg_integer()}] -> Paint.highlight()) | nil,
-          blame: (pid() | nil, non_neg_integer(), non_neg_integer() -> Geex.Blame.t()) | nil
+          blame: (pid() | nil, non_neg_integer(), non_neg_integer() -> [Geex.Blame.entry()]) | nil
         }
 end

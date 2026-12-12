@@ -1,9 +1,9 @@
 defmodule Geex.Buffer.DocWalksTest do
-  # BUG-39: an edit walks the list of lines once, to the row it changes, and shares the lines
-  # after it; a Doc keeps its byte size; `Geex.Blame.step/4` finds the common suffix without
-  # reversing the lists. Held here to the list functions they replaced, kept below as they were
-  # at 342b7ba, on every input: negative and out-of-range rows and columns too, since a recorded
-  # command could hold one and replay must rebuild what it made (invariant 3).
+  # A Doc keeps its text in pieces of whole lines, and a blame its lines in runs (BUG-39,
+  # ADR-0058). Held here to the functions on plain lists that they replaced, kept below as they
+  # were at 342b7ba, on every input: however the text is cut, and negative and out-of-range rows
+  # and columns too, since a recorded command could hold one and replay must rebuild what it made
+  # (invariant 3).
   use ExUnit.Case, async: true
   use ExUnitProperties
 
@@ -106,7 +106,7 @@ defmodule Geex.Buffer.DocWalksTest do
   # end in the list functions) to past the last, and a column counted from the line's start or,
   # as often, from its end, both sides of it.
   defp pos(doc) do
-    n = length(doc.lines)
+    n = Doc.line_count(doc)
 
     gen all(
           row <-
@@ -119,22 +119,37 @@ defmodule Geex.Buffer.DocWalksTest do
           col <- integer(-2..8),
           offset <- integer(-3..3)
         ) do
-      line = Enum.at(doc.lines, row) || ""
+      line = doc |> Doc.lines() |> Enum.at(row) || ""
       {row, if(from_end?, do: Geex.Text.length(line) + offset, else: col)}
     end
   end
 
-  defp doc, do: Gen.text(max_lines: 12) |> map(&Doc.new/1)
+  defp doc, do: Gen.doc(max_lines: 12)
 
-  # The edit agrees with the list functions, and the Doc it makes knows its own size.
+  # The edit agrees with the list functions, and the Doc it makes is sound.
   defp agrees(result, was) do
     case result do
-      {:ok, %Doc{lines: lines} = doc} ->
-        assert {:ok, ^lines} = was
-        assert Doc.bytes(doc) == byte_size(Doc.text(doc))
+      {:ok, doc} ->
+        assert {:ok, lines} = was
+        assert Doc.lines(doc) == lines
+        sound(doc)
 
       {:error, _} = error ->
         assert error == was
+    end
+  end
+
+  # A Doc's pieces count their own lines, joined they are its text, the counts it keeps are right,
+  # and no piece is over twice a new one's size (one line can be).
+  defp sound(doc) do
+    text = Doc.text(doc)
+    assert Enum.map_join(doc.pieces, "\n", &elem(&1, 1)) == text
+    assert Doc.bytes(doc) == byte_size(text)
+    assert Doc.line_count(doc) == length(String.split(text, "\n"))
+
+    for {lines, piece} <- doc.pieces do
+      assert lines == length(String.split(piece, "\n"))
+      assert lines == 1 or (lines <= 128 and byte_size(piece) <= 16_384)
     end
   end
 
@@ -144,7 +159,7 @@ defmodule Geex.Buffer.DocWalksTest do
             at <- pos(doc),
             text <- Gen.insertion()
           ) do
-      agrees(Doc.insert(doc, at, text), Was.insert(doc.lines, at, text))
+      agrees(Doc.insert(doc, at, text), Was.insert(Doc.lines(doc), at, text))
     end
   end
 
@@ -154,7 +169,7 @@ defmodule Geex.Buffer.DocWalksTest do
             at <- pos(doc),
             count <- integer(0..6)
           ) do
-      agrees(Doc.delete(doc, at, count), Was.delete(doc.lines, at, count))
+      agrees(Doc.delete(doc, at, count), Was.delete(Doc.lines(doc), at, count))
     end
   end
 
@@ -168,17 +183,66 @@ defmodule Geex.Buffer.DocWalksTest do
           ) do
       {first, last} = Enum.min_max([from, to])
       range = if reversed?, do: {last, first}, else: {first, last}
-      agrees(Doc.replace(doc, range, text), Was.replace(doc.lines, range, text))
+      agrees(Doc.replace(doc, range, text), Was.replace(Doc.lines(doc), range, text))
     end
   end
+
+  # Pieces as a file's are: cut by their size, and cut again by an edit that outgrows one. The lines
+  # are short (64 fill a piece) or long (8 KB does), some longer than a piece.
+  property "replace/3 makes what the list functions made, on texts of many pieces" do
+    check all(
+            unit <- list_of(member_of(["", "ab", "中文", l(300), l(9_000)]), length: 1..4),
+            [times, more] <- list_of(integer(0..150), length: 2),
+            [a, b] <- list_of(tuple({integer(0..1_000), integer(0..1_000)}), length: 2)
+          ) do
+      lines = fn n -> unit |> Stream.cycle() |> Enum.take(n) |> Enum.join("\n") end
+      doc = Doc.new(lines.(times))
+      sound(doc)
+      {first, last} = Enum.min_max([at(doc, a), at(doc, b)])
+      text = lines.(more)
+
+      agrees(
+        Doc.replace(doc, {first, last}, text),
+        Was.replace(Doc.lines(doc), {first, last}, text)
+      )
+    end
+  end
+
+  defp l(bytes), do: String.duplicate("x", bytes)
 
   property "byte_offset/2 is what the list functions counted, clamped the same" do
     check all(doc <- doc(), at <- pos(doc)) do
-      assert Doc.byte_offset(doc, at) == Was.byte_offset(doc.lines, at)
+      assert Doc.byte_offset(doc, at) == Was.byte_offset(Doc.lines(doc), at)
     end
   end
 
-  property "a Doc's bytes is its text's size after any edits" do
+  property "line/2 and lines/3 are the list's" do
+    check all(doc <- doc(), {row, _col} <- pos(doc), n <- integer(0..14)) do
+      lines = doc |> Doc.text() |> String.split("\n")
+      assert Doc.lines(doc) == lines
+      assert Doc.line(doc, row) == Enum.at(lines, row)
+      assert Doc.lines(doc, max(row, 0), n) == Enum.slice(lines, max(row, 0), n)
+    end
+  end
+
+  property "slice/2 is the text from caret to caret" do
+    check all(doc <- doc(), a <- pos(doc), b <- pos(doc)) do
+      {from, to} = Enum.min_max([a, b])
+
+      case Doc.slice(doc, {from, to}) do
+        {:ok, text} ->
+          start = Doc.byte_offset(doc, from)
+          assert text == binary_part(Doc.text(doc), start, Doc.byte_offset(doc, to) - start)
+
+        # The range a `replace/3` refuses, it refuses with the same error.
+        {:error, _} = error ->
+          {r1, _} = from
+          if r1 >= 0, do: assert(Doc.replace(doc, {from, to}, "") == error)
+      end
+    end
+  end
+
+  property "a Doc is sound after any edits" do
     check all(
             doc <- doc(),
             edits <-
@@ -198,7 +262,7 @@ defmodule Geex.Buffer.DocWalksTest do
           end
 
         assert {:ok, doc} = result
-        assert Doc.bytes(doc) == byte_size(Doc.text(doc))
+        sound(doc)
         doc
       end)
     end
@@ -206,40 +270,61 @@ defmodule Geex.Buffer.DocWalksTest do
 
   # A caret in `doc` from two seeds: its row, then a column within that line.
   defp at(doc, {row_seed, col_seed}) do
-    row = rem(row_seed, length(doc.lines))
-    {row, rem(col_seed, Geex.Text.length(Enum.at(doc.lines, row)) + 1)}
+    row = rem(row_seed, Doc.line_count(doc))
+    {row, rem(col_seed, Geex.Text.length(Doc.line(doc, row)) + 1)}
+  end
+
+  # Two documents to compare: one and what an edit made of it, which shares its other pieces; the
+  # same text cut another way; that and more; or another altogether.
+  defp two do
+    gen all(
+          before <- doc(),
+          kind <- member_of([:edit, :edit, :recut, :appended, :other]),
+          other <- doc(),
+          from <- pos(before),
+          to <- pos(before),
+          text <- Gen.insertion()
+        ) do
+      later =
+        case {kind, Doc.replace(before, Enum.min_max([from, to]), text)} do
+          {:edit, {:ok, doc}} -> doc
+          {:recut, _} -> Doc.new(Doc.text(before))
+          {:appended, _} -> Doc.new(Doc.text(before) <> "\n" <> Doc.text(other))
+          _ -> other
+        end
+
+      {before, later}
+    end
+  end
+
+  property "shared/2 is how many lines two documents start with, then end with" do
+    check all({a, b} <- two()) do
+      {first, last} = Doc.shared(a, b)
+      {a, b} = {Doc.lines(a), Doc.lines(b)}
+
+      equal = fn a, b ->
+        a |> Enum.zip(b) |> Enum.take_while(fn {x, y} -> x == y end) |> length()
+      end
+
+      assert first == equal.(a, b)
+      left = min(length(a), length(b)) - first
+      assert last == min(left, equal.(Enum.reverse(a), Enum.reverse(b)))
+    end
   end
 
   property "Blame.step/4 is what it was, after an edit and between any two documents" do
-    check all(
-            before <- doc(),
-            kind <- member_of([:edit, :other, :same, :appended]),
-            other <- doc(),
-            from <- pos(before),
-            to <- pos(before),
-            text <- Gen.insertion(),
-            # One entry per line before, as a blame has; or any length, which none should have.
-            extra <- frequency([{3, constant(0)}, {1, integer(-3..3)}]),
-            entries <- list_of(Gen.actor(), max_length: 3)
-          ) do
-      # An edit's lines share what follows the edit with the lines before it, as the buffer's do;
-      # the same lines, or lines added after them, are common all the way down.
-      after_lines =
-        case {kind, Doc.replace(before, Enum.min_max([from, to]), text)} do
-          {:edit, {:ok, doc}} -> doc.lines
-          {:same, _} -> before.lines
-          {:appended, _} -> before.lines ++ other.lines
-          _ -> other.lines
-        end
-
-      blame =
-        Stream.cycle([nil | Enum.map(entries, &{&1, nil})])
-        |> Enum.take(max(length(before.lines) + extra, 0))
-
+    check all({before, later} <- two(), writers <- list_of(Gen.actor(), max_length: 3)) do
+      lines = Doc.line_count(before)
+      entries = [nil | Enum.map(writers, &{&1, nil})] |> Stream.cycle() |> Enum.take(lines)
       writer = {:human, nil}
+      blame = entries |> Blame.from_entries(lines) |> Blame.step(before, later, writer)
 
-      assert Blame.step(blame, before.lines, after_lines, writer) ==
-               Was.step(blame, before.lines, after_lines, writer)
+      assert Blame.entries(blame) ==
+               Was.step(entries, Doc.lines(before), Doc.lines(later), writer)
+
+      # Its runs are as few as they can be: none empty, no two neighbours alike.
+      assert Enum.all?(blame, fn {lines, _} -> lines > 0 end)
+      assert blame == Enum.dedup_by(blame, &elem(&1, 1))
     end
   end
 
@@ -250,31 +335,28 @@ defmodule Geex.Buffer.DocWalksTest do
     assert Doc.byte_offset(doc, {-4, 1}) == 1
   end
 
-  # A blame should have one entry per line; one that hasn't still steps as it did.
-  test "Blame.step/4 on a blame shorter or longer than the lines is what it was" do
-    w = {:human, nil}
-    a = {:external, 1}
+  # 300 lines: five pieces.
+  test "an edit rebuilds the piece it is in and shares the others" do
+    doc = Doc.new(Enum.map_join(1..300, "\n", &"line #{&1}"))
+    assert length(doc.pieces) == 5
+    {:ok, edited} = Doc.insert(doc, {130, 2}, "x")
 
-    for {blame, before, after_lines} <- [
-          {[a], ["a", "b", "c"], ["a", "b", "c", "d"]},
-          {[a], ["a", "b", "c"], ["a", "b", "c"]},
-          {[], ["a", "b"], ["a", "X", "b"]},
-          {[a, nil, a, nil], ["a", "b"], ["a", "X", "b"]},
-          {[a, nil, a, nil], ["a", "b"], ["b"]},
-          {[a, a], ["a", "b", "c", "d"], ["a", "b", "C", "d"]}
-        ] do
-      assert Blame.step(blame, before, after_lines, w) == Was.step(blame, before, after_lines, w),
-             inspect({blame, before, after_lines})
-    end
+    same = fn a, b -> Enum.zip_with(a.pieces, b.pieces, &:erts_debug.same/2) end
+    assert same.(doc, edited) == [true, true, false, true, true]
+    # The pieces after it are the same list, too.
+    assert :erts_debug.same(Enum.drop(doc.pieces, 3), Enum.drop(edited.pieces, 3))
+
+    {:ok, joined} = Doc.replace(doc, {{60, 0}, {130, 3}}, "a\nb")
+    assert [{_, _}, _, _] = joined.pieces
+    assert :erts_debug.same(Enum.drop(doc.pieces, 3), Enum.drop(joined.pieces, 1))
   end
 
-  test "an edit shares the lines after it with the Doc it was made from" do
-    doc = Doc.new(Enum.map_join(1..50, "\n", &"line #{&1}"))
-    {:ok, edited} = Doc.insert(doc, {20, 2}, "x")
-    assert :erts_debug.same(Enum.drop(doc.lines, 21), Enum.drop(edited.lines, 21))
-    {:ok, deleted} = Doc.delete(doc, {20, 2}, 1)
-    assert :erts_debug.same(Enum.drop(doc.lines, 21), Enum.drop(deleted.lines, 21))
-    {:ok, replaced} = Doc.replace(doc, {{10, 0}, {12, 3}}, "a\nb")
-    assert :erts_debug.same(Enum.drop(doc.lines, 13), Enum.drop(replaced.lines, 12))
+  test "a line longer than a piece is one of its own, which an edit beside it shares" do
+    long = String.duplicate("x", 10_000)
+    doc = Doc.new("a\n" <> long <> "\nb")
+    assert doc.pieces == [{1, "a"}, {1, long}, {1, "b"}]
+    {:ok, edited} = Doc.insert(doc, {0, 1}, "\n!")
+    assert [{2, "a\n!"}, same, {1, "b"}] = edited.pieces
+    assert :erts_debug.same(same, Enum.at(doc.pieces, 1))
   end
 end

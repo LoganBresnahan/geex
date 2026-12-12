@@ -1,7 +1,8 @@
 # ADR-0058: The document in pieces, and undo from a kept state
 
 - **Status:** Accepted 2026-12-11 (the maintainer's go for a tree-based `Doc`, with leave to
-  accept the ADR); to be built as item 26.7 of the [roadmap](../roadmap.md)
+  accept the ADR), item 26.7 of the [roadmap](../roadmap.md). Built 2026-12-12 but for §4 and §5,
+  which are next (the amendment below)
 - **Date:** 2026-12-11
 - **Amends:** [ADR-0031](0031-undo-redo-history-operations.md) §2 (an undo replays from the base),
   [ADR-0032](0032-listener-first-agent-integration.md)'s step-e amendment (a blame is one entry per
@@ -125,3 +126,36 @@ Measured on a prototype, which gives the same text and the same blame as today's
 
 [bugs.md](../bugs.md) BUG-39 and BUG-41; `lib/geex/buffer/doc.ex`, `blame.ex`, `history.ex`;
 `test/geex/buffer/doc_walks_test.exs`.
+
+---
+
+## Amendment (2026-12-12): the pieces and the runs, as built
+
+§1 to §3 and §6, with what the decision left to the building:
+
+- **Where a text is cut.** A new piece takes as many whole lines as fit in both 64 lines and 8 KB,
+  and at least one, so a line longer than that is a piece of its own and an edit beside it doesn't
+  copy it. An edited piece is cut again past twice either. Nothing joins pieces that edits made
+  small: a piece always holds a line, so there are never more of them than lines, and only text
+  typed or pasted adds any.
+- **64 lines stays.** Pieces of 32 lines and 4 KB replay a small file's commands a third faster
+  and are no quicker on the largest file, where they are twice as many to hand to the loop for a
+  frame; 128 lines is slower for every file.
+- **The lines two documents share** are found from the bytes they share, natively (`Doc.shared/2`).
+  That takes the cost a small file would have paid: a typed character there costs what it did.
+- **A blame's runs are always as few as they can be**, so two blames with the same writers are
+  equal. `Geex.Buffer.blame/3`, a snapshot and a ledger's checkpoint give one entry per line.
+
+Measured on the code before and after, the same day (medians, mid-file, an idle machine):
+
+| | 20 KB | 320 KB | 900 KB |
+| --- | --- | --- | --- |
+| a typed character in the history | 5.2 → 4.6 µs | 100 → 5.5 µs | 290 → 9.8 µs |
+| the text joined | 11 → 0.6 µs | 230 → 10 µs | 700 → 39 µs |
+| 5,000 commands replayed | 24 → 36 ms | 490 → 40 ms | 1,950 → 52 ms |
+| a ledger of 5,000 edits reopened | 102 → 70 ms | 1,400 → 105 ms | 4,000 → 143 ms |
+| one undo after them | 67 → 35 ms | 1,050 → 62 ms | 4,800 → 104 ms |
+| the document in memory, in words | 4,076 → 129 | 65,599 → 1,741 | 185,219 → 4,887 |
+
+A typed character with its frame takes 13.5 ms on the 900 KB file, where it took 17: what is left
+there is the loop's, which still reads the text as a whole.

@@ -37,7 +37,7 @@ defmodule Geex.Ledger.Compact do
        %{
          path: path,
          text: text,
-         blame: base_blame,
+         blame: Blame.entries(base_blame),
          synced: text,
          next_group: h.next_group,
          geex: geex

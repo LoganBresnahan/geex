@@ -65,8 +65,12 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
   call's 5 s it catches the exit and changes nothing. `redo` applies one step and is quick.
 - **The same cost on opening:** `Buffer.init/1` replays the file's ledger: 5,000 edits take 0.15 s
   on a 20 KB file, 0.6 s on 100 KB, 2.1 s on 320 KB and 6.6 s on 900 KB.
-- **Recommended fix:** ADR-0058: the document in pieces and the blame in runs, so a command costs
-  about the same on any file, and a state kept every 100 commands, so an undo replays at most 99.
+- **Half the fix is in** (2026-12-12): the document in pieces and the blame in runs, so a command
+  costs about the same on any file. After 5,000 edits on the 900 KB file, what the undo replays
+  went from 4.8 s to 0.1, and opening the file again from 4.0 s to 0.14. It still grows with the
+  edits recorded.
+- **Recommended fix:** the rest of ADR-0058: a state kept every 100 commands, so an undo replays at
+  most 99.
 - **Ruled out:** the ledger's decoding (25 ms of a 5,000-edit reopening).
 
 ---
@@ -100,12 +104,13 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
 
 ---
 
-## BUG-39 — An insert costs the buffer work that grows with the file's lines  (partly fixed 2026-12-11)
+## BUG-39 — An insert costs the buffer work that grows with the file's lines  ✅ FIXED (2026-12-12)
 
-- **Status:** partly fixed 2026-12-11, the day it was found: the smaller steps below
-  (ADR-0035's last 2026-12-11 amendment; verification in testing.md). Open for the rest, decided in
-  [ADR-0058](adr/0058-the-document-in-pieces-undo-from-a-kept-state.md): a `Doc` in pieces. Found tracing BUG-35's buffer half. Pre-existing: the buffer's text
-  is a list of lines (`Geex.Buffer.Doc`), and an insert walks it.
+- **Status:** fixed in two steps (verification of each in testing.md): the walks made fewer on
+  2026-12-11, the day it was found (ADR-0035's fourth amendment of that day), and the document in
+  pieces on 2026-12-12 ([ADR-0058](adr/0058-the-document-in-pieces-undo-from-a-kept-state.md)).
+  Found tracing BUG-35's buffer half. Pre-existing: the buffer's text was a list of lines
+  (`Geex.Buffer.Doc`), and an insert walked it.
 - **Symptom:** a key on a big file takes longer the more lines the file has, before its frame
   starts. On `frame_cost_test.exs`'s 900 KB Elixir file (23,451 lines) a typed character costs the
   buffer about 350,000 reductions, and the key alone, without its frame, takes 13–16 ms (the
@@ -117,19 +122,16 @@ cause, the recommended fix, and what was ruled out. When one is fixed, move it t
   every line's size to compare with the saved text (70,363); and `Blame.step/4` compares the lines
   before and after (38,237). The rest of a typed character's buffer work is its frame's snapshot
   (BUG-38) and the text a highlight pass reads (`Doc.text/1`, 38,234).
-- **Fixed so far:** an edit walks the list once, to its row, and shares the lines after it
-  (`Doc.insert/3`, `delete/3`, `replace/3`); `Doc.byte_offset/2` counts in one walk; a Doc keeps
-  its byte size (`Doc.bytes/1`), so `History.differs?/2` compares sizes without a walk;
-  `Blame.step/4` splits the blame in the walk over the lines kept above the edit and finds those
-  kept below without reversing the lists. On that file a typed character's buffer work, its frame
-  included, went from 348,155 reductions to 124,910 mid-file (187,569 to 43,863 on row 100,
-  510,057 to 203,078 on the last row). `frame_cost_test.exs` bounds it at 160,000, where one walk
-  of every line per edit again fails, and `doc_walks_test.exs` holds the new walks to the list
-  functions they replaced, on every input.
-- **Left (recommended fix):** a `Doc` that keeps its lines in pieces, each with its line count, so
-  an offset, an insert and a read pass over whole pieces rather than the list down to their row
-  (ADR-0058, roadmap item 26.7). About 1.2 ms of a typed character on that file. The footprint's
-  offset could also come from the walk the insert makes anyway, saving one walk.
+- **The first step:** an edit walked the list once, to its row, and shared the lines after it; a
+  Doc keeps its byte size (`Doc.bytes/1`), so `History.differs?/2` compares sizes without a walk.
+  On that file a typed character's buffer work, its frame included, went from 348,155 reductions
+  to 124,910 mid-file.
+- **The fix:** a Doc keeps its text in pieces of up to 64 whole lines, each with its line count, and
+  an edit rebuilds the piece it is in; a blame is runs of lines with one writer, and the lines an
+  edit changed are found piece by piece. The same work is now about 9,100 reductions, 290 µs of
+  dispatch down to 10. `frame_cost_test.exs` bounds it at 20,000, where one walk of every line per
+  edit fails, and `doc_walks_test.exs` holds both to the list functions they replaced, on every
+  input and however the text is cut.
 - **Ruled out:** the highlighter (BUG-35, fixed: its part of a key is about 14,000 reductions).
 
 ---

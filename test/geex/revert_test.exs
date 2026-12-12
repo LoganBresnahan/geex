@@ -2,7 +2,7 @@ defmodule Geex.RevertTest do
   use ExUnit.Case, async: true
   doctest Geex.Revert
 
-  alias Geex.{Buffer, Command, History, Reconcile, Revert}
+  alias Geex.{Blame, Buffer, Command, History, Reconcile, Revert}
   alias Geex.Command.Meta
   alias Geex.Commands.Insert
   alias Geex.Ledger
@@ -53,7 +53,7 @@ defmodule Geex.RevertTest do
       end
 
       # the reverted lines are yours now: no agent mark left
-      refute Enum.any?(h.blame, &match?({{:agent, _}, _}, &1))
+      refute Enum.any?(Blame.entries(h.blame), &match?({{:agent, _}, _}, &1))
     end
 
     test "one undo step takes a revert-call back whole, one redo step does it again", %{h: h} do
@@ -71,7 +71,7 @@ defmodule Geex.RevertTest do
       {h, _commands, info} = apply_plan(h, 3, :hunk)
       assert History.text(h) == "my-1\nTWO\n3\n4\n5\n"
       assert info.hunks == 1
-      assert {{:agent, _}, 1} = Enum.at(h.blame, 1)
+      assert [{{:agent, _}, 1}] = Blame.entries(h.blame, 1, 1)
     end
 
     test "your later edit on the agent's lines refuses it, naming the lines", %{h: h} do

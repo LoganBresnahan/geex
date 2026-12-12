@@ -33,7 +33,7 @@ defmodule Geex.Buffer.DocTest do
 
     test "empty text is a single empty line" do
       doc = Doc.new("")
-      assert doc.lines == [""]
+      assert Doc.lines(doc) == [""]
       assert Doc.line_count(doc) == 1
     end
 
@@ -57,7 +57,7 @@ defmodule Geex.Buffer.DocTest do
 
     test "inserted newlines split the line" do
       assert {:ok, doc} = Doc.insert(Doc.new("ac"), {0, 1}, "b\nB")
-      assert doc.lines == ["ab", "Bc"]
+      assert Doc.lines(doc) == ["ab", "Bc"]
     end
 
     test "is UTF-8 / grapheme correct" do

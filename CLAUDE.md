@@ -44,7 +44,8 @@ One Mix app, `:geex`, under `lib/geex/`:
   public `run/1` = resolve active buffer → gather → apply → scatter → record).
 - **World** — `Geex.Buffer` (GenServer: owns the ONE undo history as a pure
   `Geex.History` value, every transition going through it (ADR-0033); `Geex.Blame`
-  derives who last wrote each line; `Buffer.Doc` is the text), `Geex.Session` (active-buffer pointer, the
+  derives who last wrote each line, in runs; `Buffer.Doc` is the text, in pieces of whole lines only
+  it knows of (ADR-0058)), `Geex.Session` (active-buffer pointer, the
   recent buffers, and each buffer's view-local cursor), `Geex.Reconcile` (file-watch marks an open buffer *behind*; a fast-forward or
   save records the change as `:external` commands, merging with `git merge-file`, ADR-0034).
 - **Projections** — `Geex.MCP.*` (Protocol is pure; HTTP is the loopback

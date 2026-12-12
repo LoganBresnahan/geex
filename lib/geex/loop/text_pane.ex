@@ -328,8 +328,13 @@ defmodule Geex.Loop.TextPane do
   cursor-line tint too. Derived from the blame on every frame, so an edit, undo or late
   attestation moves or clears it.
   """
-  @spec agent_marks(Screen.t(), Geex.Blame.t(), non_neg_integer(), non_neg_integer(), Theme.t()) ::
-          Screen.t()
+  @spec agent_marks(
+          Screen.t(),
+          [Geex.Blame.entry()],
+          non_neg_integer(),
+          non_neg_integer(),
+          Theme.t()
+        ) :: Screen.t()
   def agent_marks(screen, blame, scroll, h, %Theme{palette: pal} = theme) do
     blame
     |> Enum.slice(scroll, h)

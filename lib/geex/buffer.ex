@@ -56,7 +56,7 @@ defmodule Geex.Buffer do
 
   use GenServer, restart: :temporary
 
-  alias Geex.{EditorState, History, Ledger, Reconcile, Revert}
+  alias Geex.{Blame, EditorState, History, Ledger, Reconcile, Revert}
   alias Geex.Buffer.Doc
   alias Geex.Ledger.{Restore, Spool}
   alias Geex.Edit.{Footprint, Merge}
@@ -354,7 +354,7 @@ defmodule Geex.Buffer do
   Who last wrote each of `count` lines from line `from` (`Geex.Blame`), fewer past the end: the
   rows a frame's gutter marks and status line draw, not the file's (BUG-38).
   """
-  @spec blame(GenServer.server(), non_neg_integer(), non_neg_integer()) :: Geex.Blame.t()
+  @spec blame(GenServer.server(), non_neg_integer(), non_neg_integer()) :: [Blame.entry()]
   def blame(server, from, count), do: GenServer.call(server, {:blame, from, count})
 
   @doc "The recorded command history, oldest first (each carrying its `meta`)."
@@ -666,7 +666,7 @@ defmodule Geex.Buffer do
   end
 
   def handle_call({:blame, from, count}, _from, state),
-    do: {:reply, Enum.slice(state.history.blame, from, count), state}
+    do: {:reply, Blame.entries(state.history.blame, from, count), state}
 
   def handle_call(:status, _from, state) do
     {sha, state} = synced_sha256(state)
@@ -894,22 +894,22 @@ defmodule Geex.Buffer do
   defp newline_command(_editor, false), do: nil
 
   defp newline_command(editor, true) do
-    text = EditorState.text(editor)
+    doc = EditorState.doc(editor)
+    last = Doc.line(doc, -1)
 
-    if text != "" and not String.ends_with?(text, "\n") do
-      lines = EditorState.lines(editor)
-
+    # An empty last line is a text that ends in a line break, or an empty one.
+    if last != "" do
       eol =
         cond do
-          String.ends_with?(text, "\r") -> "\n"
-          length(lines) > 1 and String.ends_with?(Enum.at(lines, -2), "\r") -> "\r\n"
+          String.ends_with?(last, "\r") -> "\n"
+          String.ends_with?(Doc.line(doc, -2) || "", "\r") -> "\r\n"
           true -> "\n"
         end
 
       {:ok, cmd} =
         Geex.Commands.Insert.parse(%{
-          line: length(lines) - 1,
-          col: Geex.Text.length(List.last(lines)),
+          line: Doc.line_count(doc) - 1,
+          col: Geex.Text.length(last),
           text: eol
         })
 
@@ -1400,8 +1400,8 @@ defmodule Geex.Buffer do
       # `nil`, or `%{sha256, at}`: the file on disk has changed since `synced` (ADR-0034).
       behind: state.behind,
       history: commands,
-      # One writer per line (`Geex.Blame`): who last wrote it, for the gutter and status line.
-      blame: h.blame
+      # One writer per line (`Geex.Blame.entries/1`): who last wrote it.
+      blame: Blame.entries(h.blame)
     }
 
     {snapshot, state}

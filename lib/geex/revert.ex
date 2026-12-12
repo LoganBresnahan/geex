@@ -20,7 +20,7 @@ defmodule Geex.Revert do
   revert would leave text nobody wrote. Pure, but for the clock the commands' stamp is read from.
   """
 
-  alias Geex.{Command, EditorState, History, Runner}
+  alias Geex.{Blame, Command, EditorState, History, Runner}
   alias Geex.Command.Meta
   alias Geex.Commands.Replace
   alias Geex.Edit.{LineDiff, Merge}
@@ -99,8 +99,8 @@ defmodule Geex.Revert do
   end
 
   defp writer(blame, line) do
-    case Enum.at(blame, line) do
-      {actor, group} when is_integer(group) -> {:ok, actor, group}
+    case Blame.entries(blame, line, 1) do
+      [{actor, group}] when is_integer(group) -> {:ok, actor, group}
       _ -> {:error, :not_a_change}
     end
   end

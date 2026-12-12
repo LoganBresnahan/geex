@@ -4,6 +4,7 @@ defmodule Geex.BlameTest do
   doctest Geex.Blame
 
   alias Geex.{Blame, Buffer, Command, EditorState, Gen, Reconcile}
+  alias Geex.Buffer.Doc
   alias Geex.Command.Meta
   alias Geex.Commands.{Insert, Replace}
 
@@ -33,18 +34,37 @@ defmodule Geex.BlameTest do
   defp actor({actor, _group}), do: actor
 
   describe "step/4 — the changed lines take the writer" do
+    # `entries`, one per line of `before`, after the command that made `later` of it.
+    defp step(entries, before, later, writer) do
+      [before, later] = for lines <- [before, later], do: lines |> Enum.join("\n") |> Doc.new()
+
+      entries
+      |> Blame.from_entries(Doc.line_count(before))
+      |> Blame.step(before, later, writer)
+      |> Blame.entries()
+    end
+
     test "a deletion drops the deleted lines' entries" do
-      w = {:human, nil}
-      assert Blame.step([:a, :b, :c], ["a", "b", "c"], ["a", "c"], w) == [:a, :c]
+      assert step([:a, :b, :c], ~w(a b c), ~w(a c), {:human, nil}) == [:a, :c]
     end
 
     test "no change keeps everything" do
-      assert Blame.step([:a, :b], ["a", "b"], ["a", "b"], {:human, nil}) == [:a, :b]
+      assert step([:a, :b], ~w(a b), ~w(a b), {:human, nil}) == [:a, :b]
     end
 
     test "a change spanning lines marks only the rewritten middle" do
       w = {:external, 1}
-      assert Blame.step([:a, :b, :c, :d], ~w(a b c d), ~w(a X Y Z d), w) == [:a, w, w, w, :d]
+      assert step([:a, :b, :c, :d], ~w(a b c d), ~w(a X Y Z d), w) == [:a, w, w, w, :d]
+    end
+
+    test "lines the same writer wrote next to each other are one run" do
+      w = {:human, nil}
+      doc = Doc.new("a\nb\nc")
+      {:ok, later} = Doc.insert(doc, {1, 1}, "!")
+      assert Blame.step([{1, w}, {1, nil}, {1, w}], doc, later, w) == [{3, w}]
+
+      blame = [{1, {:external, 7}}, {2, {agent("s9"), 7}}, {1, {:external, 8}}]
+      assert Blame.relabel(blame, 7, agent("s9")) == [{3, {agent("s9"), 7}}, {1, {:external, 8}}]
     end
   end
 
@@ -62,8 +82,9 @@ defmodule Geex.BlameTest do
       {:ok, editor, blame} = Blame.replay(base, cmds)
 
       assert EditorState.text(editor) == EditorState.text(via_runner)
-      assert length(blame) == length(EditorState.lines(editor))
-      assert Enum.map(blame, &actor/1) == [agent("s9"), :human, nil, nil]
+      entries = Blame.entries(blame)
+      assert length(entries) == length(EditorState.lines(editor))
+      assert Enum.map(entries, &actor/1) == [agent("s9"), :human, nil, nil]
     end
   end
 

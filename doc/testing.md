@@ -8763,3 +8763,31 @@ real run (the next push).
 - both guards KILLed at once, which still leaves the shell and `inotifywait`;
 - the release's smoke check, which counts `inotifywait`s by name and wasn't changed but for its
   comment: CI runs it on a release.
+
+### 2026-12-12 — The document in pieces, the blame in runs (roadmap item 26.7, the first part; BUG-39, ADR-0058)
+
+- **Tests first:** `doc_walks_test.exs` holds every edit, `byte_offset/2`, `line/2`, `lines/3`,
+  `slice/2`, `shared/2` and `Blame.step/4` to plain lists, on texts cut into pieces anywhere
+  (`Geex.Gen.doc/1`) as well as by their size. After each edit the pieces must count their own lines, join
+  into the text and stay within twice a new one's size, and a blame's runs must be as few as they
+  can be. At 10,000 runs each (`GEEX_PROPERTY_RUNS`): the first deep run failed on the generator,
+  which drew pieces no Doc can have from a deep run's long lines. Corrected, all pass.
+- **The cassette's golden is as recorded.** The replayed Doc's lines, text and counts are held to
+  the golden's lines; nothing is rebuilt by the code under test.
+- **Measured**, the code before and after with one script (medians, an idle machine): ADR-0058's
+  amendment has the table. Piece sizes of 32, 64, 128 and 256 lines were compared; 64 and 8 KB stay.
+  Through the loop, a typed character with its frame on the 900 KB Elixir file takes 13.5 ms,
+  where it took 17; a repaint, a Down and the wheel are the same within a millisecond, and so is
+  everything at 20 and 100 KB.
+- **In reductions** (`frame_cost_test.exs`): a typed character's work in the buffer is about 9,100
+  on the Elixir file and 5,400 on the TypeScript one, where it was 128,000 and 48,000. The bounds are now
+  20,000 and 12,000, and one walk of every line, or of every line's writer, trips them.
+- **Mutations**, in a scratch copy: 41. Two survived at first: a caret one row past the end, which now
+  has its test, and a CRLF file's final newline, whose test my run had left out.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2012
+  tests + 86 properties + 247 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+- **Live:** the scripted session's screens are the same as before.
+
+**Not checked:**
+- a file of more than 900 KB, or of more than about 24,000 lines;
+- the maintainer's own ledgers, which weren't read.
