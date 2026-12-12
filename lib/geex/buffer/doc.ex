@@ -73,7 +73,6 @@ defmodule Geex.Buffer.Doc do
       {:ok, %__MODULE__{doc | lines: replaced}}
     else
       {:error, _} = e -> e
-      false -> {:error, :col_out_of_range}
     end
   end
 
@@ -91,7 +90,6 @@ defmodule Geex.Buffer.Doc do
       {:ok, %__MODULE__{doc | lines: List.replace_at(lines, row, new_line)}}
     else
       {:error, _} = e -> e
-      false -> {:error, :col_out_of_range}
     end
   end
 
@@ -116,7 +114,6 @@ defmodule Geex.Buffer.Doc do
       {:ok, %__MODULE__{doc | lines: replaced}}
     else
       {:error, _} = e -> e
-      false -> {:error, :col_out_of_range}
     end
   end
 
@@ -146,7 +143,6 @@ defmodule Geex.Buffer.Doc do
       {:ok, text}
     else
       {:error, _} = e -> e
-      false -> {:error, :col_out_of_range}
     end
   end
 

@@ -408,7 +408,7 @@ defmodule Geex.Loop.SearchLoopTest do
       {:noreply, state} = Loop.handle_info({:geex_active_buffer, b}, state)
       state = answers(state)
       assert sel(state) == nil
-      state = type(state, "Y")
+      type(state, "Y")
       assert Buffer.get_text(b) =~ "Y"
     end
 

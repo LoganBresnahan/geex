@@ -202,7 +202,7 @@ defmodule Geex.Loop.ProjectSearchTest do
       assert length(results(state)) == 3
       # The highlight moved up from the last result (where it followed the output) to the second.
       state = %{state | output: Output.move(state.output, -1)}
-      state = key(state, {:alt, ?n})
+      key(state, {:alt, ?n})
       assert Path.basename(shown_path()) == "b.txt"
     end
 
@@ -273,7 +273,7 @@ defmodule Geex.Loop.ProjectSearchTest do
 
       # Enter on the second result line in the output pane.
       state = %{state | focus: :output, output: Output.move(state.output, 1)}
-      state = key(state, {:key, :enter})
+      key(state, {:key, :enter})
       assert Path.basename(shown_path()) == "b é.txt"
       assert cursor() == {1, 10}
     end

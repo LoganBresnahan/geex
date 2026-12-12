@@ -194,7 +194,10 @@ defmodule Geex.InstallShTest do
   end
 
   test "--rollback switches back to the previous version, and back again", ctx do
-    for v <- ~w(1.0.0 2.0.0), do: package(ctx, v) && install(ctx, ["--version", v])
+    for v <- ~w(1.0.0 2.0.0) do
+      package(ctx, v)
+      install(ctx, ["--version", v])
+    end
 
     assert {out, 0} = install(ctx, ["--rollback"])
     assert out =~ "rolled back to geex 1.0.0"

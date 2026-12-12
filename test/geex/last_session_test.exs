@@ -357,12 +357,4 @@ defmodule Geex.LastSessionTest do
       assert Enum.map(Session.buffers(), & &1.path) == [Path.join(proj, "b.txt")]
     end
   end
-
-  defp wait_for(fun, tries \\ 50) do
-    cond do
-      fun.() -> true
-      tries == 0 -> false
-      true -> Process.sleep(10) && wait_for(fun, tries - 1)
-    end
-  end
 end

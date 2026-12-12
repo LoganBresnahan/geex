@@ -960,38 +960,13 @@ defmodule Geex.Loop do
   end
 
   # A level listed inside a symlinked folder (BUG-24), put in (`Tree.put_listed/3`: one level,
-  # built in the lister). The highlight stays on its row's path, or goes to what a file operation
-  # just made (`want`) once it shows.
-  def handle_info({:geex_tree_link, pid, path, level}, %{tree: %{links: links} = tree} = state)
-      when is_map_key(links, path) and elem(:erlang.map_get(path, links), 0) == pid do
-    {_pid, ref} = links[path]
-    Process.demonitor(ref, [:flush])
-    index = Tree.put_listed(tree.index || %{}, path, level)
-    rows = Tree.rows(index, tree.open)
-    wanted = tree.want && Enum.find_index(rows, &(&1.path == tree.want))
-
-    sel =
-      with nil <- wanted,
-           %{path: kept} <- Enum.at(tree.rows, tree.sel),
-           i when is_integer(i) <- Enum.find_index(rows, &(&1.path == kept)) do
-        i
-      else
-        i when is_integer(i) -> i
-        _ -> min(tree.sel, max(length(rows) - 1, 0))
-      end
-
-    want = if wanted, do: nil, else: tree.want
-
-    tree = %{
-      tree
-      | index: index,
-        rows: rows,
-        sel: sel,
-        want: want,
-        links: Map.delete(links, path)
-    }
-
-    {:noreply, schedule_repaint(list_open_levels(%{state | tree: tree}))}
+  # built in the lister). A listing the loop isn't waiting for (from a reader since replaced, or
+  # for a folder no reader lists) changes nothing.
+  def handle_info({:geex_tree_link, pid, path, level}, %{tree: %{links: links}} = state) do
+    case links do
+      %{^path => {^pid, ref}} -> {:noreply, put_link_level(state, path, level, ref)}
+      _ -> {:noreply, state}
+    end
   end
 
   # The finder's search answered (`refresh_matches/1`); an answer for an older query falls
@@ -3651,9 +3626,7 @@ defmodule Geex.Loop do
   end
 
   # The edits pane (ADR-0034 §6): a title row, then the entries, the highlighted one tinted
-  # while the pane has focus. `nil` when it isn't shown.
-  defp draw_edits_pane(screen, nil, _state, _entries), do: screen
-
+  # while the pane has focus (`draw_band/4` draws nothing when it isn't shown).
   defp draw_edits_pane(
          screen,
          %Geex.Rect{x: x, y: y, w: w, h: h},
@@ -4228,6 +4201,38 @@ defmodule Geex.Loop do
   end
 
   defp list_level(state, _path), do: state
+
+  # A reader's level put in (its `{:geex_tree_link, …}` answer). The highlight stays on its row's
+  # path, or goes to what a file operation just made (`want`) once it shows.
+  defp put_link_level(%{tree: %{links: links} = tree} = state, path, level, ref) do
+    Process.demonitor(ref, [:flush])
+    index = Tree.put_listed(tree.index || %{}, path, level)
+    rows = Tree.rows(index, tree.open)
+    wanted = tree.want && Enum.find_index(rows, &(&1.path == tree.want))
+
+    sel =
+      with nil <- wanted,
+           %{path: kept} <- Enum.at(tree.rows, tree.sel),
+           i when is_integer(i) <- Enum.find_index(rows, &(&1.path == kept)) do
+        i
+      else
+        i when is_integer(i) -> i
+        _ -> min(tree.sel, max(length(rows) - 1, 0))
+      end
+
+    want = if wanted, do: nil, else: tree.want
+
+    tree = %{
+      tree
+      | index: index,
+        rows: rows,
+        sel: sel,
+        want: want,
+        links: Map.delete(links, path)
+    }
+
+    schedule_repaint(list_open_levels(%{state | tree: tree}))
+  end
 
   # The open folders not listed yet: listed (a level that just arrived can hold one, after a
   # rename or a reload). With `again?` (after a reload), the open levels listed before are

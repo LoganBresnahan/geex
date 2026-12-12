@@ -12,7 +12,7 @@ defmodule Geex.CommandTest do
       assert %{name: :insert, module: Geex.Commands.Insert, description: desc} =
                Insert.__command__()
 
-      assert is_binary(desc) and desc != ""
+      assert <<_, _::binary>> = desc
     end
 
     test "__fields__/0 is the neutral field-spec in declaration order" do

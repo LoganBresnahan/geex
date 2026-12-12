@@ -22,7 +22,7 @@ defmodule Geex.Loop.AssistTest do
     %{dir: dir, state: %{Loop.new_state(100, 24) | tree_shown: false, edits_shown: false}}
   end
 
-  defp open(state, dir, name, text, cursor \\ {0, 0}) do
+  defp open(state, dir, name, text, cursor) do
     path = Path.join(dir, name)
     File.write!(path, text)
     {:ok, pid} = Session.open_file(path)

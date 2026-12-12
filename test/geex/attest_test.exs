@@ -350,7 +350,7 @@ defmodule Geex.AttestTest do
 
   defp one_byte_off(text, pos, byte) do
     i = rem(pos, byte_size(text))
-    <<head::binary-size(i), old, rest::binary>> = text
+    <<head::binary-size(^i), old, rest::binary>> = text
     <<head::binary, if(byte == old, do: rem(byte + 1, 256), else: byte), rest::binary>>
   end
 

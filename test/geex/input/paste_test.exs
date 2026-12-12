@@ -34,7 +34,7 @@ defmodule Geex.Input.PasteTest do
     stream = "\e[200~" <> body <> "\e[201~z"
 
     for k <- 7..(byte_size(stream) - 1) do
-      <<a::binary-size(k), b::binary>> = stream
+      <<a::binary-size(^k), b::binary>> = stream
       assert {nil, [{:paste, ^body}], "z"} = gather([a, b]), "split at #{k}"
     end
   end
@@ -61,7 +61,7 @@ defmodule Geex.Input.PasteTest do
       {reads, rest} =
         Enum.reduce(cuts, {[], stream}, fn n, {acc, rest} ->
           n = min(n, byte_size(rest))
-          <<read::binary-size(n), rest::binary>> = rest
+          <<read::binary-size(^n), rest::binary>> = rest
           {[read | acc], rest}
         end)
 
@@ -103,7 +103,12 @@ defmodule Geex.TerminalIOUnicodeTest do
 
   test "the reader's handshake is answered, and UTF-8 comes back" do
     test = self()
-    unicode = fn tty, on? -> send(test, {:unicode, on?}) && tty end
+
+    unicode = fn tty, on? ->
+      send(test, {:unicode, on?})
+      tty
+    end
+
     assert Geex.TerminalIO.answer_unicode(:tty, test, unicode) == :tty
 
     assert_received {:unicode, false}

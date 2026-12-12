@@ -127,7 +127,12 @@ defmodule Geex.Markdown.PreviewTest do
 
     test "its init reads nothing, and a crashed render costs a frame, not the process", ctx do
       test = self()
-      read = fn path -> send(test, {:read, path}) && File.read(path) end
+
+      read = fn path ->
+        send(test, {:read, path})
+        File.read(path)
+      end
+
       {:ok, pid} = start_preview(ctx.buf, read: read)
       refute_receive {:read, _}, 100
 
@@ -208,7 +213,11 @@ defmodule Geex.Markdown.PreviewTest do
          ctx do
       test = self()
       # Every read returns bytes the buffer never gave a hash for.
-      read = fn _path -> send(test, :read) && {:ok, "# Half writ"} end
+      read = fn _path ->
+        send(test, :read)
+        {:ok, "# Half writ"}
+      end
+
       {_pid, r} = open(ctx.buf, 30, read: read, settle_ms: 5)
       assert_received :read
       assert_received :read

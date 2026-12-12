@@ -214,7 +214,12 @@ defmodule Geex.Loop.ClickableOutputTest do
   describe "the resolver" do
     test "answers in order, asking about each path once", %{root: root} do
       me = self()
-      file? = fn full -> send(me, {:asked, full}) && Geex.Disk.regular?(full) end
+
+      file? = fn full ->
+        send(me, {:asked, full})
+        Geex.Disk.regular?(full)
+      end
+
       {pid, ref} = Resolver.start(regular?: file?)
       Resolver.pane(pid, 3)
 

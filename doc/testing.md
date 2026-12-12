@@ -8236,3 +8236,36 @@ still cuts a long query at the edge without a mark; it is the line being typed, 
 shell really stuck before its `exec` (a mount that hangs): the test stands in for it with one that
 never makes its group. Under the 8-burner load the race test's TERM started only after the test
 made the file, so there it ran its plain path; unloaded it ran the retry (the mutations show it).
+
+### 2026-12-11 — Elixir 1.20.5's type checker: what it flags, fixed; 1.19.5 still builds it
+
+- **The trial, the toolchain untouched:** 1.20.5's `elixir-otp-28.zip` from its GitHub release, its
+  sha256 checked against the release's `.sha256sum` (`47720f3b…`), run on OTP 28.1.1 (CI's) in a
+  scratch clone with its own Mix home, the NIF loaded from the sibling's built library. The deps
+  compile without a warning. Both versions carry Unicode 17.0.0, so graphemes split the same.
+- **What it flagged, 27 warnings, none a bug.** In `lib/`, 11: five sizes taken from outside a
+  binary match, now pinned (`Input.Parser`; 1.19 takes the pin too); four `false ->` clauses in
+  `Buffer.Doc`'s `with`s that no step can return since `split_at_col/2` came in (9c718bd); a guard
+  the checker can't type (`Loop`'s tree-link answer called `elem/2` on a map's value), now a
+  pattern; a `draw_edits_pane/4` clause for `nil` that `draw_band/4` never lets through. In the
+  tests, 16: five more pins, five `send(…) && x` that only ran two things in order, three rebound
+  `state`s never read, an `is_binary` the checker proves (now a match on a non-empty binary, which
+  still fails on `nil`), a default no caller uses, and `last_session_test.exs`'s `wait_for/2`,
+  called by nothing but itself since c3f6f58.
+- **A test the guard lacked** (`tree_links_test.exs`): a listing from a reader since replaced, or
+  for a folder no reader lists, changes nothing; the waited-for reader's is put in. With the pid
+  unpinned it fails (put back, compared byte for byte).
+- **1.20.5:** `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`;
+  `mix test --warnings-as-errors` 1953 tests + 68 properties + 230 doctests, 0 failures, no
+  warning (1.20's summary reads "Result: 2251 passed (…)"; nothing here parses it).
+- **The cost tests on both versions**, every `Geex.Cost` count recorded (an instrumented copy,
+  same seed): within 2% of each other, but for `invalid_bytes_test.exs`'s insert, 1,679 → 1,886
+  reductions against a bound of 500,000. The frame guard's loop at most 1.18 million (bound 3
+  million), a typed character's highlighter and buffer 4.31 million (bound 12 million).
+- **The formatter:** 1.20.5's flags the same 18 files 1.19.5's does, all unformatted before this
+  (geex has no `.formatter.exs`).
+- **1.19.5 (the repo's):** `mix compile --warnings-as-errors --force` clean, and under
+  `MIX_ENV=test`; `mix test` 1953 tests + 68 properties + 230 doctests, 0 failures, twice, the
+  second with `--warnings-as-errors`.
+
+**Not checked:** a release built on 1.20.5, and CI on it (the switch is its own commit); macOS.

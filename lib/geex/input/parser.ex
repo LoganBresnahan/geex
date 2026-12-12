@@ -199,7 +199,7 @@ defmodule Geex.Input.Parser do
   defp do_parse(<<"\e[200~", rest::binary>> = seq, acc) do
     case :binary.match(rest, "\e[201~") do
       {at, 6} ->
-        <<body::binary-size(at), _end::binary-size(6), after_seq::binary>> = rest
+        <<body::binary-size(^at), _end::binary-size(6), after_seq::binary>> = rest
         do_parse(after_seq, [{:paste, String.replace_invalid(body)} | acc])
 
       :nomatch when byte_size(seq) <= @max_paste ->
@@ -213,7 +213,7 @@ defmodule Geex.Input.Parser do
   defp do_parse(<<"\e[", rest::binary>> = seq, acc) do
     case csi_end(rest, 0) do
       {:final, n} ->
-        <<params::binary-size(n), final, after_seq::binary>> = rest
+        <<params::binary-size(^n), final, after_seq::binary>> = rest
         do_parse(after_seq, push(csi_key(params, final), acc))
 
       :partial when byte_size(seq) <= @max_sequence ->
@@ -234,7 +234,7 @@ defmodule Geex.Input.Parser do
   defp do_parse(<<"\e]", rest::binary>> = seq, acc) do
     case osc_end(rest, 0) do
       {:end, n, len} ->
-        <<body::binary-size(n), _terminator::binary-size(len), after_seq::binary>> = rest
+        <<body::binary-size(^n), _terminator::binary-size(^len), after_seq::binary>> = rest
 
         case osc(body) do
           {:osc, <<d, _::binary>>, _} = event when d in ?0..?9 ->
@@ -260,7 +260,7 @@ defmodule Geex.Input.Parser do
   defp do_parse(<<"\eO", rest::binary>> = seq, acc) when byte_size(rest) >= 1 do
     case ss3_end(rest, 0) do
       {:final, n} ->
-        <<_params::binary-size(n), final, after_seq::binary>> = rest
+        <<_params::binary-size(^n), final, after_seq::binary>> = rest
         do_parse(after_seq, push(ss3_key(final), acc))
 
       :not_ss3 ->

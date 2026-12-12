@@ -364,7 +364,7 @@ defmodule Geex.Input.ParserTest do
       whole = "\e]" <> @answer <> "\e\\"
 
       for at <- 1..(byte_size(whole) - 1) do
-        <<first::binary-size(at), second::binary>> = whole
+        <<first::binary-size(^at), second::binary>> = whole
         {[], leftover} = Parser.parse(first)
         assert Parser.parse(leftover <> second) == {[{:osc, "11", "rgb:1e1e/1e1e/2e2e"}], ""}
       end

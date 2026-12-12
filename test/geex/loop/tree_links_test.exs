@@ -88,6 +88,22 @@ defmodule Geex.Loop.TreeLinksTest do
     assert "linked/inside.txt" in paths(state)
   end
 
+  test "a listing from a reader the loop no longer waits for changes nothing" do
+    state = in_tree() |> select("linked") |> key({:key, :enter})
+    assert %{"linked" => {reader, _ref}} = state.tree.links
+    assert_receive {:geex_tree_link, ^reader, "linked", level}, 5_000
+
+    # The listing as if from a reader since replaced, and one for a folder no reader lists.
+    stale = spawn(fn -> :ok end)
+    assert {:noreply, ^state} = Loop.handle_info({:geex_tree_link, stale, "linked", level}, state)
+    assert {:noreply, ^state} = Loop.handle_info({:geex_tree_link, reader, "else", level}, state)
+
+    # The reader the loop waits for: put in.
+    {:noreply, state} = Loop.handle_info({:geex_tree_link, reader, "linked", level}, state)
+    assert "linked/inside.txt" in paths(state)
+    assert state.tree.links == %{}
+  end
+
   test "a reload while it's open lists it again", %{root: root} do
     state = in_tree() |> select("linked") |> key({:key, :enter}) |> link_listed()
     assert "linked/inside.txt" in paths(state)
