@@ -9367,3 +9367,22 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
   properties + 263 doctests, 0 failures, twice, the second with `--warnings-as-errors`. The library's 52
   tests passed twice, and in a fresh clone.
 - **Not checked:** macOS, and days of real use.
+
+### 2026-12-12 — An agent's credit outlives a geex stopped while it opens the file (BUG-61)
+
+- **Live, a release build of `1b603ba` against one of this,** in a private tmux with scratch files and
+  state: `geex slow.txt`, a file with 400,000 edits in its history and one agent's write noted since,
+  stopped after 2 s and started again.
+
+  | | `1b603ba` | this |
+  |---|---|---|
+  | `Ctrl-X`, and a SIGTERM, take | 2.1 s | 2.1 s |
+  | the note of the agent's write, then | gone | there |
+  | the next start says | "recorded as an outside change" | "credited to claude-code/sess-123 (1 edit)" |
+
+- **The tests** hold the read of the ledger, with a FIFO in its place, and look at the spool meanwhile:
+  it is there, and an entry added then is still there once the first is credited. A spool left behind
+  after its credit was recorded credits nothing twice.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2180 tests + 109
+  properties + 263 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+- **Not checked:** macOS.

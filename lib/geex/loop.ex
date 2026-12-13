@@ -1257,7 +1257,8 @@ defmodule Geex.Loop do
   # watchdog is armed first, so its 10 s run from the quit: a disk that hangs holds the keep too
   # (BUG-21, mod-verify's review). While the start is still reading its files the stop waits for
   # the one it is at, and there is nothing to lose by not waiting: none is open yet, so nothing
-  # has been typed (BUG-55). Past any normal stop (0.1–1.5 s).
+  # has been typed (BUG-55), and an agent's credit stays in the file's spool until its ledger has
+  # it. Past any normal stop (0.1–1.5 s).
   @starting_stop_ms 2_000
 
   defp exit_editor(%State{} = state) do

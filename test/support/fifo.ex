@@ -26,6 +26,27 @@ defmodule Geex.Fifo do
   end
 
   @doc """
+  Hold the next read of the file at `path`, a FIFO in its place: the caller gets `{port, {:data,
+  "reading\\n"}}` once something reads it, and `resume/1` puts the file back and gives that reader its
+  bytes. `release/1` ends a hold that nothing read. A read through `File` holds OTP's file server
+  with it, for the whole VM, so a test that uses this isn't async.
+  """
+  @spec hold!(Path.t()) :: port()
+  def hold!(path) do
+    File.rename!(path, path <> ".held")
+    make!(path)
+    script = ~S|exec 3>"$0"; echo reading; read -r _; mv "$0.held" "$0"; cat "$0" >&3|
+    Port.open({:spawn_executable, "/bin/sh"}, [:binary, args: ["-c", script, path]])
+  end
+
+  @doc "Let the reader of a file `hold!/1` holds have it."
+  @spec resume(port()) :: :ok
+  def resume(port) do
+    true = Port.command(port, "\n")
+    :ok
+  end
+
+  @doc """
   Run `fun` in a process of its own and give its answer, or `:waited` if it hasn't answered in
   `ms` (the FIFO at `fifo` then released, so it ends).
   """

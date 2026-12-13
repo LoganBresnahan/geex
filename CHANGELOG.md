@@ -28,6 +28,9 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 
 ### Fixed
 
+- **An agent's change keeps its credit when geex is stopped early.** Quit while it was still opening a
+  file with a very long history, and the agent's change to that file was an outside one from then on
+  (BUG-61, ADR-0033).
 - **A deeply nested file doesn't end geex.** One thousands of levels deep, as only generated code could
   be, closed it with a "Segmentation fault": an Erlang file when opened, a Markdown one when previewed.
   And a long Markdown paragraph with thousands of unclosed `*` or `_`, such as 128 KB of pasted Python

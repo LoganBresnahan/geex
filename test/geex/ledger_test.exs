@@ -772,6 +772,63 @@ defmodule Geex.LedgerTest do
       close(buf)
     end
 
+    # As a geex stopped between the two leaves them: the credit in the ledger, the spool not dropped.
+    test "read again after its credit was recorded, it credits nothing twice", ctx do
+      base = saved_and_closed(ctx, "a\n")
+      File.write!(ctx.doc, "0a\nB\n")
+      spool(ctx, [{base, "0a\nB\n", "s1", "u1"}])
+      buf = open(ctx)
+      credited = Buffer.history(buf)
+      crash(buf)
+      spool(ctx, [{base, "0a\nB\n", "s1", "u1"}])
+
+      buf = open(ctx)
+      assert Buffer.history(buf) == credited
+      refute File.exists?(Spool.file(Ledger.file(ctx.ledger, ctx.doc)))
+      crash(buf)
+
+      # Nor does it credit what came after to the same session.
+      spool(ctx, [{base, "0a\nB\n", "s1", "u1"}])
+      File.write!(ctx.doc, "0a\nC\n")
+      buf = open(ctx)
+      assert List.last(Buffer.history(buf)).meta.actor == :external
+      close(buf)
+    end
+
+    # The payload spools what a buffer still replaying its history doesn't answer.
+    test "what was added since it was read stays in it", ctx do
+      ledger = Ledger.file(ctx.ledger, ctx.doc)
+      file = Spool.file(ledger)
+      saved_and_closed(ctx, "a\n")
+      spool(ctx, [{"a\n", "b\n", "s1", "u1"}])
+      {read, first} = {Spool.read(ledger), File.read!(file)}
+      spool(ctx, [{"b\n", "c\n", "s1", "u2"}])
+      added = File.read!(file)
+      File.write!(file, [first, "no attestation\n", added])
+
+      :ok = Spool.discard(ledger, read)
+      assert File.read!(file) == added
+      :ok = Spool.discard(ledger, Spool.read(ledger))
+      refute File.exists?(file)
+    end
+
+    test "a credit the ledger couldn't record is still there for the next open", ctx do
+      base = saved_and_closed(ctx, "a\n")
+      File.write!(ctx.doc, "0a\nB\n")
+      spool(ctx, [{base, "0a\nB\n", "s1", "u1"}])
+      ledger = Ledger.file(ctx.ledger, ctx.doc)
+      File.chmod!(ledger, 0o400)
+
+      # root writes it whatever its mode: then it is recorded the first time.
+      if File.write(ledger, "", [:append]) == {:error, :eacces} do
+        close(open(ctx))
+        File.chmod!(ledger, 0o600)
+        buf = open(ctx)
+        assert {:agent, %{session: "s1"}} = List.last(Buffer.history(buf)).meta.actor
+        close(buf)
+      end
+    end
+
     test "a CRLF file's single write matches through the \\r\\n-as-\\n before", ctx do
       base = saved_and_closed(ctx, "a\r\nb\r\n")
       File.write!(ctx.doc, "0a\r\nB\r\n")

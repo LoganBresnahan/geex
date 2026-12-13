@@ -8,6 +8,22 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-61 — geex stopped while it opens a file, and an agent's change to that file loses its credit  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, in a review of BUG-55's
+  fix, which lets `Ctrl-X` go ahead while a start is still reading its files. In every release, where it
+  took a closed terminal or a `kill` at that moment.
+- **Symptom:** an agent writes a file while no geex has it open. The next geex is stopped while it is
+  opening that file, which takes seconds for one with some 100,000 edits in its history. From then on the
+  agent's change is "recorded as an outside change".
+- **Cause (verified):** what an agent writes meanwhile is noted in a spool beside the file's ledger.
+  Opening the file read the spool and deleted it, then replayed the history, and credited the change last.
+- **Fix:** the spool goes once the ledger has the credit, and only the part that was read: a note added
+  meanwhile stays for the next open. So does all of it when the ledger can't be written, or another geex
+  holds it ([ADR-0033](adr/0033-durable-ledger.md)).
+
+---
+
 ## BUG-60 — A text nested thousands deep ends geex  ✅ FIXED (2026-12-12)
 
 - **Status:** fixed 2026-12-12 (verification in testing.md), in `tree_sitter_wasm` 0.1.1 and 0.1.2. Found

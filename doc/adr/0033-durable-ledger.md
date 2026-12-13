@@ -297,6 +297,10 @@ Choices made building it, within the decisions above:
 - **The spool is discarded when the file is next opened** (by the lock holder), whether or not
   it explained anything. Entries it didn't explain describe states the file has moved past, so
   no TTL is needed.
+  - *Amended 2026-12-12 (BUG-61):* once the ledger has what it explained, not before. A geex stopped
+    while it replayed a long history had deleted the spool and recorded no credit. Only what was read
+    goes: an entry added meanwhile stays for the next open, as all of them do when the ledger couldn't
+    be written.
 - **After a crash the restored state is verified at once** (the coordinator's live-check note):
   a ledger whose last entry isn't `close` gets a `close` entry, with the restored text and synced
   hashes, as soon as it is reopened, instead of at the next clean close.

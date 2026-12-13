@@ -28,8 +28,10 @@ defmodule Geex.Ledger.Spool do
   explains nothing, and the gap stays `:external`. A chain through a CRLF file breaks after its
   first link (the disk keeps `"\\r\\n"`, the next `before` doesn't) and stays `:external` too.
 
-  The spool is discarded once a reopen has looked at it: whatever it didn't explain describes
-  a state the file has moved past.
+  What a reopen read of the spool is discarded once the ledger has what it explained, not before: a
+  geex stopped in between reads it again, and finds either the same change still to credit, or no
+  change at all. Whatever it didn't explain describes a state the file has moved past. An entry
+  added since (the payload spools what a buffer still replaying its history didn't answer) stays.
   """
 
   alias Geex.Ledger.Restore
@@ -51,15 +53,12 @@ defmodule Geex.Ledger.Spool do
 
   @doc "The spooled entries, oldest first. Lines that aren't a usable attestation are skipped."
   @spec read(Path.t()) :: [entry()]
-  def read(ledger_file) do
-    case File.read(file(ledger_file)) do
-      {:ok, bytes} ->
-        bytes
-        |> String.split("\n", trim: true)
-        |> Enum.flat_map(&entry/1)
+  def read(ledger_file), do: ledger_file |> lines() |> Enum.flat_map(&entry/1)
 
-      {:error, _} ->
-        []
+  defp lines(ledger_file) do
+    case File.read(file(ledger_file)) do
+      {:ok, bytes} -> String.split(bytes, "\n", trim: true)
+      {:error, _} -> []
     end
   end
 
@@ -67,6 +66,19 @@ defmodule Geex.Ledger.Spool do
   @spec discard(Path.t()) :: :ok
   def discard(ledger_file) do
     File.rm(file(ledger_file))
+    :ok
+  end
+
+  @doc "Remove what `read/1` gave, `entries`, and the spool with it unless more was added since."
+  @spec discard(Path.t(), [entry()]) :: :ok
+  def discard(ledger_file, entries) do
+    read = MapSet.new(entries)
+
+    case Enum.reject(lines(ledger_file), &MapSet.subset?(MapSet.new(entry(&1)), read)) do
+      [] -> discard(ledger_file)
+      added -> File.write(file(ledger_file), Enum.map(added, &[&1, "\n"]))
+    end
+
     :ok
   end
 

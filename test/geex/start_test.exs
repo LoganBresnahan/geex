@@ -6,7 +6,7 @@ defmodule Geex.StartTest do
 
   import ExUnit.CaptureLog
 
-  alias Geex.{LastSession, Loop, Session}
+  alias Geex.{Buffer, Command, Disk, Fifo, LastSession, Ledger, Loop, Session}
   alias Geex.Loop.{Bindings, Panes, State}
 
   setup do
@@ -133,6 +133,55 @@ defmodule Geex.StartTest do
       assert_received {:geex_opening, nil}
       assert Enum.map([pa, pb], &Geex.Buffer.status(&1).path) == [a, b]
       assert Session.active_buffer() == {:ok, pa}
+    end
+
+    # A quit then doesn't wait for it, so a credit dropped before the ledger had it was lost.
+    @tag :capture_log
+    test "the spool keeps an agent's credit until the ledger has it", %{dir: dir} do
+      path = Path.join(dir, "a.txt")
+      opts = [path: path, ledger_dir: Path.join(dir, "ledger")]
+      ledger = Ledger.file(opts[:ledger_dir], path)
+      spool = Ledger.Spool.file(ledger)
+
+      open = fn ->
+        {:ok, buf} = Buffer.start_link(opts)
+        Process.unlink(buf)
+        buf
+      end
+
+      buf = open.()
+      {:ok, cmd} = Geex.Commands.Insert.parse(%{line: 0, col: 0, text: "mine "})
+      {:ok, _} = Buffer.dispatch(buf, Command.put_meta(cmd, Command.Meta.human()))
+      {:ok, _} = Buffer.save(buf)
+      GenServer.stop(buf, :shutdown)
+
+      File.write!(path, "an agent's\n")
+      told = attested("mine a.txt\n", "an agent's\n")
+      File.write!(spool, told)
+
+      held = Fifo.hold!(ledger)
+      on_exit(fn -> Fifo.release(ledger) end)
+      opening = Task.async(open)
+      assert_receive {^held, {:data, "reading\n"}}
+      assert Disk.read(spool) == {:ok, told}
+      # The agent goes on meanwhile, and the buffer can't answer the payload.
+      later = attested("an agent's\n", "more of it\n")
+      :ok = Disk.write(spool, [told, later])
+
+      :ok = Fifo.resume(held)
+      buf = Task.await(opening)
+      assert {:agent, %{session: "s1"}} = List.last(Buffer.history(buf)).meta.actor
+      assert File.read!(spool) == later
+      GenServer.stop(buf, :shutdown)
+    end
+
+    defp attested(before, after_text) do
+      JSON.encode!(%{
+        "before" => Ledger.Restore.sha256(before),
+        "sha256" => Ledger.Restore.sha256(after_text),
+        "harness" => "claude-code",
+        "session" => "s1"
+      }) <> "\n"
     end
   end
 

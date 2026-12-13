@@ -466,7 +466,7 @@ defmodule Geex.Buffer do
 
     case load_text(opts, path) do
       {:ok, text} ->
-        {history, ledger, notice, opening} = open_history(opts, path, text)
+        {history, ledger, notice, opening, spool} = open_history(opts, path, text)
 
         state = %{
           path: path,
@@ -508,6 +508,7 @@ defmodule Geex.Buffer do
         # What opening itself records (a verification after a crash, a gap) is not a first
         # change: keep the notice.
         state = Enum.reduce(opening, state, &record(&2, &1))
+        drop_spool(state.ledger, spool)
         {:ok, %{state | opened_notice: notice}}
 
       # A genuinely unreadable existing file (`:eacces`, a TOCTOU `:enoent`/`:eisdir`)
@@ -1257,13 +1258,14 @@ defmodule Geex.Buffer do
 
   # --- the durable ledger (ADR-0033) ---
 
-  # The history to start from, the ledger, a message for the human, and a gap entry to record.
+  # The history to start from, the ledger, a message for the human, a gap entry to record, and the
+  # spool it was credited from, to drop once that is done (`drop_spool/2`).
   # A path-backed buffer loaded from disk restores its ledger; the disk is then checked
   # against the replayed synced text (the same content-hash join as attestation).
   defp open_history(opts, path, disk_text) do
     case ledger_dir(opts, path) do
       nil ->
-        {History.new(disk_text), nil, nil, []}
+        {History.new(disk_text), nil, nil, [], []}
 
       dir ->
         # Trap exits so a shutdown runs terminate/2 and the ledger closes cleanly.
@@ -1279,21 +1281,28 @@ defmodule Geex.Buffer do
               {ledger, "another geex is recording this file's history; edits here aren't logged"}
           end
 
-        file = Ledger.file(dir, path)
-        spool = Spool.read(file)
-        # Whatever the spool didn't explain describes a state the file has moved past.
-        if ledger.locked, do: Spool.discard(file)
+        spool = Spool.read(Ledger.file(dir, path))
 
         case Ledger.load(ledger) do
           :none ->
-            {History.new(disk_text), ledger, held, []}
+            {History.new(disk_text), ledger, held, [], spool}
 
           {:ok, restored} ->
             {history, notice, gap} = rejoin(restored, disk_text, spool)
             Logger.info("geex ledger: restored #{path} (#{restored.entries} entries)")
-            {history, ledger, held || notice, verification(restored) ++ List.wrap(gap)}
+            {history, ledger, held || notice, verification(restored) ++ List.wrap(gap), spool}
         end
     end
+  end
+
+  # The spool goes only once the ledger has what it explained: geex can be stopped while a long
+  # history is replayed, and the credit would go with it. Whatever it didn't explain describes a
+  # state the file has moved past. A ledger another geex holds, or that couldn't record the gap,
+  # leaves it for the next open.
+  defp drop_spool(nil, _spool), do: :ok
+
+  defp drop_spool(%Ledger{dir: dir, path: path} = ledger, spool) do
+    if Ledger.off?(ledger), do: :ok, else: Spool.discard(Ledger.file(dir, path), spool)
   end
 
   # The last session crashed (no `close`): verify the restored state now, rather than at the
