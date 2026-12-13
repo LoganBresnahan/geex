@@ -8,6 +8,18 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-65 — A save that fails doesn't say so  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, in a review of the start.
+  In every release.
+- **Symptom:** `Ctrl-O` on a file you may not write, on a full disk, or in a buffer that has no file: the
+  tab keeps its `[+]`, and nothing on the screen says that the file wasn't written, or why.
+- **Cause (verified):** the loop left a failure at that mark, from before it had a line to say things on.
+- **Fix:** the status line says "not saved: permission denied", or whatever it was, in the words used for a
+  file that can't be opened (BUG-56).
+
+---
+
 ## BUG-64 — `mix geex.ledger` stops at a ledger that holds an `Alt+R`  ✅ FIXED (2026-12-12)
 
 - **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, checking a rollback. In

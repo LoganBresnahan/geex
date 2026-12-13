@@ -9462,3 +9462,15 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
 - `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2195 tests + 109
   properties + 265 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
 - **Not checked:** macOS, which takes only UTF-8 names.
+
+### 2026-12-12 — A save that fails says why (BUG-65)
+
+- **Live, a release build of `1b603ba` against one of this,** in a private tmux with scratch files and
+  state: a file with mode 444, a key typed, `Ctrl-O`. `1b603ba` shows `ro.txt [+]` and nothing else; this
+  shows `ro.txt [+]  not saved: permission denied`.
+- **The tests** save where the file's folder is gone, where a folder is in the file's place, and in a buffer
+  without a file. What is said for a full disk, for a file that keeps changing under the save and for a
+  buffer that failed is checked by giving the loop that answer.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2198 tests + 109
+  properties + 265 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+- **Not checked:** a disk that is really full.

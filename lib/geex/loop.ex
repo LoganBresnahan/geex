@@ -4482,7 +4482,7 @@ defmodule Geex.Loop do
   # 18.4). Visible feedback is the status line's dirty marker clearing; repaint explicitly. A buffer
   # that is behind merges first (ADR-0034 §3); a merge with conflicts doesn't write, and the
   # buffer's own notice says so. A failure (`{:error, :no_path}` on a scratch buffer, a posix
-  # error) leaves the marker set.
+  # error) leaves the marker set, and is said (`one_saved/2`).
   defp do_save(%State{saving: %{}} = state),
     do: schedule_repaint(%{state | notice: "still saving"})
 
@@ -4657,8 +4657,20 @@ defmodule Geex.Loop do
   defp one_saved({:error, :not_regular}, %State{} = state),
     do: %{state | notice: "not saved: the file is now a FIFO, a device or a socket"}
 
-  # A conflict says so through the buffer's own notice; a failed write leaves the [+] marker.
-  defp one_saved(_reported, %State{} = state), do: state
+  defp one_saved({:error, :no_path}, %State{} = state),
+    do: %{state | notice: "not saved: this buffer has no file"}
+
+  defp one_saved({:error, :behind}, %State{} = state),
+    do: %{state | notice: "not saved: the file keeps changing on disk"}
+
+  defp one_saved({:error, reason}, %State{} = state) when is_atom(reason) and reason != :down,
+    do: %{state | notice: "not saved: " <> FileOps.why(reason)}
+
+  # The buffer failed meanwhile, which the log has.
+  defp one_saved({:error, _reason}, %State{} = state), do: %{state | notice: @save_failed}
+
+  # A conflict says so through the buffer's own notice.
+  defp one_saved({:conflicts, _n}, %State{} = state), do: state
 
   # After a save: leave, as a quit asked; or quit now it is done (the unsaved check again).
   defp after_save(quit, %State{} = state) when quit in [:now, :shutdown], do: exit_editor(state)

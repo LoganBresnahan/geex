@@ -28,6 +28,8 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 
 ### Fixed
 
+- **A save that fails says why.** `Ctrl-O` on a file you may not write, or on a full disk, left the `[+]` on
+  the tab and said nothing. The status line now has the reason: "not saved: permission denied" (BUG-65).
 - **`mix geex.ledger` reads every ledger.** `list` and `compact` ended with an error when one of them held a
   change taken back with `Alt+R` (BUG-64).
 - **Any name a file can have is fine.** On Linux a name needn't be UTF-8, and `geex` ended with a crash on

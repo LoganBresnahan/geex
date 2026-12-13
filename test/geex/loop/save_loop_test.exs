@@ -154,6 +154,54 @@ defmodule Geex.Loop.SaveLoopTest do
     end
   end
 
+  # It was said by nothing but the `[+]` left where it was.
+  describe "a save that fails says why" do
+    test "the disk's reason, the text still unsaved", %{dir: dir} do
+      sub = Path.join(dir, "sub")
+      File.mkdir!(sub)
+      {state, buf, path} = open(sub, "a.txt", "a\n")
+      File.rm_rf!(sub)
+      state = state |> type("x") |> key({:ctrl, ?o}) |> LoopSave.finish()
+      assert state.notice == "not saved: no such file or directory"
+      assert Buffer.status(buf).dirty
+
+      File.mkdir_p!(path)
+      state = state |> key({:ctrl, ?o}) |> LoopSave.finish()
+      assert state.notice == "not saved: illegal operation on a directory"
+      assert Buffer.status(buf).dirty
+    end
+
+    test "a buffer with no file", %{dir: dir} do
+      {state, _buf, _path} = open(dir, "a.txt", "a\n")
+      {:ok, scratch} = Geex.BufferSupervisor.start_scratch()
+      :ok = Session.set_active_buffer(scratch)
+      state = handle(state, {:geex_active_buffer, scratch})
+      state = state |> type("x") |> key({:ctrl, ?o}) |> LoopSave.finish()
+      assert state.notice == "not saved: this buffer has no file"
+    end
+
+    test "a file that changes again each time it is merged, and a buffer that failed", %{
+      dir: dir
+    } do
+      {state, _buf, path} = open(dir, "a.txt", "a\n")
+
+      for {result, words} <- [
+            {{:error, :behind}, "not saved: the file keeps changing on disk"},
+            {{:error, :enospc}, "not saved: no space left on device"},
+            {{:error, :down}, "the save failed (see the log)"},
+            {{:error, {:buffer_down, :killed}}, "the save failed (see the log)"},
+            {{:conflicts, 1}, nil}
+          ] do
+        {state, pid, _flag} = fake_save(state, :one, [path])
+
+        state =
+          state |> handle({:geex_saved_file, pid, path, result}) |> handle({:geex_saved, pid})
+
+        assert state.notice == words
+      end
+    end
+  end
+
   describe "cancel-save" do
     test "with nothing saving, it says so", %{dir: dir} do
       {state, _buf, _path} = open(dir, "a.txt", "a\n")
