@@ -8,6 +8,20 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-62 — A file changed while geex is opening it isn't marked as changed  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, in a review of the start.
+  In every release for a file that is itself slow to open, and since BUG-55's fix, which no release has,
+  for any file opened together with a slow one.
+- **Symptom:** an agent or a script writes a file after geex has read it and before the start is through.
+  The tab goes on showing the old text, without "behind disk (Alt+D)" and with no row in the edits pane,
+  until the file changes again.
+- **Cause (verified):** a file's folder is watched from when the file is open, and nothing tells of what
+  happened in it before.
+- **Fix:** as it begins to watch a file, the reconciler looks at it once, as if it had just changed.
+
+---
+
 ## BUG-61 — geex stopped while it opens a file, and an agent's change to that file loses its credit  ✅ FIXED (2026-12-12)
 
 - **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, in a review of BUG-55's

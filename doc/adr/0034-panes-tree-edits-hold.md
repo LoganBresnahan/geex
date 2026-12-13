@@ -66,6 +66,8 @@ the hold.
   loaded, saved or took in from disk). The watcher still reads each settled change. Instead of
   reconciling, it marks the buffer behind, or clears the mark when the disk matches `synced` again
   (an agent undoing its own change, a `git checkout` back). The text, cursor and history don't move.
+  *Amended 2026-12-12 (BUG-62):* it looks at a file once as it begins to watch it too, since nothing
+  tells of a change between the buffer's read of it and then.
 - **Shown** on the status line ("behind disk") and as a "disk is newer" row in the edits pane (§6).
 - **Fast-forward** (`Alt+L`, the verb `fast-forward`, or Enter on that row) reads the disk now and runs
   the reconcile core once, from `synced` to disk. A clean buffer takes the disk text, and a dirty one

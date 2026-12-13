@@ -572,6 +572,28 @@ defmodule Geex.ReconcileTest do
       assert log =~ "cannot watch"
     end
 
+    # No event tells of it: the start reads its files one after another, and watches after the last.
+    test "a change between the buffer's read and the watch marks it behind, with its row" do
+      path = tmp_path()
+      File.write!(path, "read\n")
+      buf = open_registered(path)
+      {:ok, _} = Buffer.subscribe(buf, self())
+      File.write!(path, "changed since\n")
+
+      name = :"recon_#{System.unique_integer([:positive])}"
+      recon = start_supervised!({Reconcile, name: name, start_watcher: fn _dir -> :ignore end})
+
+      capture_log(fn ->
+        :ok = Reconcile.watch(recon, path)
+        :sys.get_state(recon)
+      end)
+
+      assert_receive {:geex_buffer_behind, ^buf, %{sha256: sha}}
+      assert sha == hex("changed since\n")
+      row = fn -> Enum.find(Geex.Edits.rows(), &(&1.path == path)) end
+      assert %{who: :outside, sha256: ^sha} = Geex.Wait.until(row)
+    end
+
     # BUG-30: `inotifywait` given a folder that isn't there only complains, on the terminal, and
     # stops. Skipped, the folder is watched by the next open of a file there once it exists.
     test "watch/2 starts no watcher for a folder that isn't there, until it is" do

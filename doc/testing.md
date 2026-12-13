@@ -9386,3 +9386,13 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
 - `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2180 tests + 109
   properties + 263 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
 - **Not checked:** macOS.
+
+### 2026-12-12 — A change made while geex was starting is seen (BUG-62)
+
+- **Live, a release build of `1b603ba` against one of this,** in a private tmux with scratch files and
+  state: three files, one with 200,000 edits in its history, and another program that writes `one.txt` 1.6 s
+  after the start. `1b603ba` shows its old text, without a mark, and "no edits yet". This shows "behind disk
+  (Alt+D)", and the change has its row in the edits pane.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2181 tests + 109
+  properties + 263 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+- **Not checked:** macOS.

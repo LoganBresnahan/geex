@@ -90,7 +90,8 @@ defmodule Geex.Reconcile do
   end
 
   @doc """
-  Begin watching `path`'s directory for out-of-band writes. Idempotent per directory.
+  Begin watching `path`'s directory for out-of-band writes, and look at the file once, as if it
+  had just changed: its buffer may have read it a while ago. Idempotent per directory.
   A no-op (returns `:ok`) when the reconciler isn't running (feature-gated off), so
   callers — `Geex.Session.open_file/1` — need no liveness check.
   """
@@ -412,6 +413,10 @@ defmodule Geex.Reconcile do
 
   @impl true
   def handle_cast({:watch, path}, state) do
+    # What changed in the file between its buffer's read of it and now is no event, and a start
+    # reads its files one after another, for seconds when one has a long history. So the file is
+    # looked at once, as after an event.
+    send(self(), {:file_event, self(), {path, []}})
     dir = Path.dirname(path)
 
     cond do

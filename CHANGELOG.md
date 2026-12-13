@@ -28,6 +28,9 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 
 ### Fixed
 
+- **A file changed while geex was starting is marked as changed.** With a slow file among those it
+  opened, one that an agent or a script wrote meanwhile went on showing its old text, with nothing in the
+  edits pane (BUG-62, ADR-0034).
 - **An agent's change keeps its credit when geex is stopped early.** Quit while it was still opening a
   file with a very long history, and the agent's change to that file was an outside one from then on
   (BUG-61, ADR-0033).
