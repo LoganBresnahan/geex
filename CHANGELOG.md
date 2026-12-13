@@ -4,7 +4,11 @@ What each release of geex changed, for someone using it. Newest first. Each entr
 decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install or upgrade with
 `geex self update`, or see [doc/install.md](doc/install.md).
 
-## Unreleased
+## 0.10.0 — 2026-12-12
+
+A key, a frame and an undo take about as long in a big file as in a small one, a language inside another
+has its colours, and geex starts, and says what is wrong, where a slow, unreadable or oddly named file used
+to stop it.
 
 ### Added
 

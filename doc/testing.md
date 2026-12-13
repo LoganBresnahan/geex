@@ -9496,3 +9496,39 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
 - `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2210 tests + 110
   properties + 266 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
 - **Not checked:** macOS.
+
+### 2026-12-12 — 0.10.0, naming `catalog-v4` (ADR-0041)
+
+At the maintainer's word: `@version` 0.10.0 from main at `a1b3a98` (CI green, run 49052596060), with
+tree_sitter_wasm at the pinned `c7aa985`, both trees clean. No grammar or theme changed since 0.9.0, so there
+is no catalog release. What did change is in the changelog.
+
+- **Upgraded from the public 0.9.0,** by a second session, with `geex self update` over a state that had been
+  worked in. The first screen is the same, but for which of the start's messages shows. Eleven settings, the
+  theme, 17 languages, the command history and the unsaved edits are there. 444 undo and redo steps through
+  15 histories give the same text in both versions, and an agent's edit made while geex was closed is
+  credited in both.
+- **And back, with `geex self rollback`,** after work in the new version: 0.9.0 shows the same first screen
+  and edits pane, and 599 steps through 14 histories give the same text and command. Forward again after work
+  in that: the same for 763 steps. No warning or error in either's log, nothing set aside as damaged.
+- **Random histories,** begun in one version and continued in the other, either way round: 144,417 undo and
+  redo steps give the same text. For a file that changed on disk while it was closed, the two can match its
+  lines differently: over unsaved edits, two files got a blank line more, or a line in another place. In the
+  one read line by line, nothing of either side was missing.
+- **Both at once:** 0.9.0 still running through the update, the same file open in both. The new one says that
+  another geex records its history, and nothing was lost when both had quit.
+- These four ran on builds without the last small changes (`b00b3ea`, `05c76c5`); the release build gets the
+  first two again.
+- **The highlighter on `a1b3a98`,** by the session that had checked it before: 263 random sessions over 648
+  files, and 1,429 texts. No pane was left plain or in wrong colours. 42 files with odd names, a newline or an
+  escape sequence among them, are read as their language.
+- **Every property 10,000 times:** 110 of them, 0 failures (seed 78367).
+- **The release workflow, dry:** all four targets build and pass the smoke, with the library's own C code for
+  the first time on both Macs and on arm64. The first run was stopped on the Intel Mac, where Homebrew had
+  been compiling tmux for 18 minutes and was still at CMake (the message of `4f28378` says over 20, which it
+  hadn't got to). With the tmux project's own build that step takes a second. The smoke also passed, on both
+  Macs, in a folder that was deleted, which BUG-58 had left open.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2210 tests + 110
+  properties + 266 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+- **Not yet:** this machine's build and its smoke (`mix geex.deploy`), and the `v0.10.0` tag with its release
+  run and the smoke from the public URL.

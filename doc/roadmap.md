@@ -13,8 +13,8 @@ undo, replay, collab, provenance, MCP export, and the dogfood loop all fall out 
 ## Where we are
 
 **Current (2026-12-12):** 2210 tests + 110 properties + 266 doctests green, `--warnings-as-errors`
-clean, under Elixir 1.20.5. The latest release is 0.9.0 (2026-12-08), naming the catalog's
-`catalog-v4`. What has landed since is under "Unreleased" in [CHANGELOG.md](../CHANGELOG.md).
+clean, under Elixir 1.20.5. The latest release is 0.10.0 (2026-12-12), naming the catalog's
+`catalog-v4`. What lands after it goes under "Unreleased" in [CHANGELOG.md](../CHANGELOG.md).
 
 **What is built.** The editor: split panes with tabs, the file tree, search and replace, a markdown
 preview, shell commands, the mouse, and highlighting and themes from a catalog, with every key a
@@ -539,7 +539,7 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
       the "highlighting available" hint; `settings.json` (ADR-0037 amended).
    7. **Go bare** — **built 2026-10-18**: no `priv/`; the terminal theme is the default; tests
       install `test/fixtures` grammars and the theme (`Geex.Fixtures`).
-   8. **Reading only what changed, and a language inside another** — **built 2026-12-12**
+   8. **Reading only what changed, and a language inside another** — **built 2026-12-12**, in 0.10.0
       ([adr/0059](adr/0059-keep-the-syntax-tree.md)): `tree_sitter_wasm` 0.1.2 hands out the syntax
       tree, the highlighter keeps it, and a frame asks it about the rows it shows. The languages inside
       Markdown, HTML, Elixir and HEEx are read by queries of geex's own. Left, when somebody misses
@@ -953,8 +953,8 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
       ([bugs-fixed.md](bugs-fixed.md)), and this file's opening cut to what is built and what is
       open, its history moved to [roadmap-history.md](roadmap-history.md) — **done 2026-12-12**.
 
-   Then, as each is next worked on: one helper for the loop's background work, and more pieces
-   out of `loop.ex` (search, the tree, the minibuffer, the mouse).
+   All of it is in 0.10.0. Then, as each is next worked on: one helper for the loop's background
+   work, and more pieces out of `loop.ex` (search, the tree, the minibuffer, the mouse).
 
 **Bugs:** [bugs.md](bugs.md) has the ones still open, and [bugs-fixed.md](bugs-fixed.md) every
 fixed one, with its cause and its fix.
