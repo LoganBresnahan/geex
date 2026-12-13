@@ -8,6 +8,35 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-67 — A folder among the files named opens an empty tab, and can end geex  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, in a review of the start.
+  In every release.
+- **Symptom:** `geex *` where there are folders opens a `[scratch]` tab for each. With some 1,000 files and
+  a folder, geex ends with a crash dump.
+- **Cause (verified):** for each folder a scratch buffer was started, so that the tree has something
+  beside it. Past the most buffers there can be open, 1,024, that fails, and the start counted on it.
+- **Fix:** among several names a folder is left out, since the tree shows it. The scratch buffer is for a
+  start that opened nothing else.
+
+---
+
+## BUG-66 — A start that can't open the last session's files forgets that session  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, in a review of the start.
+  In every release since sessions are kept (0.5.0).
+- **Symptom:** `geex` in a project where all the files of its last session are in a folder you may not
+  enter just now: an empty buffer, and no word about them. Two seconds later an empty session is kept over
+  that one.
+- **Cause (verified):** a file that couldn't be looked at was taken for one that is gone, and the new
+  session was kept whether or not it had a file in it.
+- **Fix:** only a file that isn't there is left out. The others are named with the reason, like any file
+  that doesn't open (BUG-56), and the old session is kept until the new one has a file.
+- **What remains:** where some of them do open, those that don't are forgotten with the next keep
+  ([ADR-0046](adr/0046-the-last-session.md)).
+
+---
+
 ## BUG-65 — A save that fails doesn't say so  ✅ FIXED (2026-12-12)
 
 - **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, in a review of the start.
@@ -187,6 +216,10 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
   opened nothing shows a scratch buffer. And the status line names each file that didn't open and says
   why in words ("couldn't open secret.txt: permission denied"), as does opening one from inside, which
   showed `{:load_error, :eacces}`; the log has it too.
+- **After a review, the same day:** what a buffer says as it opens, that its unsaved edits are back for
+  one, could take the place of the file that didn't open, or the other way around. The file is said first
+  now, and the rest at the next key. And a long path gives way at its start, so that the reason stays on
+  the line.
 - **Found with it:** a file that can't even be looked at, in a folder you may not enter or a link that
   leads to itself, opened as an empty buffer, as a new file does. It is now refused the same way. A
   folder in the path that isn't there yet, or the file itself, still opens as a new file.
@@ -214,6 +247,10 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
   ([ADR-0035](adr/0035-the-loop-never-waits.md)'s amendment). The empty pane says "opening big.ex…"
   meanwhile and the keys that need no text work. Another file asked for then is refused at once, with
   the reason, and a quit takes two seconds at most.
+- **After a review, the same day:** renaming, deleting or making a file, and replacing across files, are
+  refused in the same way while a start reads its files: each would have waited for the slow one, and the
+  start for it. "opening …" shows from before the first look at the disk, which can take as long as a
+  read. And a session process that ends and begins anew meanwhile doesn't end the start.
 - **What remains:** opened from inside (`Alt+F`), such a file still holds the editor until it is read
   (roadmap item 9).
 - **Ruled out:** catching each file's failure on its own, which this entry recommended at first. The next

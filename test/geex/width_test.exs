@@ -198,6 +198,28 @@ defmodule Geex.WidthTest do
     end
   end
 
+  property "clip_start/2 is the text, or the longest end of it that draws after a …" do
+    check all(text <- Gen.fragment(max_length: 20), cols <- integer(-2..24)) do
+      graphemes = Geex.Text.graphemes(text)
+      width = &(&1 |> Enum.map(fn grapheme -> Width.cells(grapheme) end) |> Enum.sum())
+
+      clipped =
+        cond do
+          width.(graphemes) <= cols ->
+            text
+
+          cols < 1 ->
+            ""
+
+          true ->
+            ends = for dropped <- 1..length(graphemes), do: Enum.drop(graphemes, dropped)
+            "…" <> Enum.join(Enum.find(ends, &(width.(&1) < cols)))
+        end
+
+      assert Width.clip_start(text, cols) == clipped
+    end
+  end
+
   property "pad/2 draws in the columns asked for, or in the text's own when it is wider" do
     check all(text <- Gen.fragment(max_length: 20), cols <- integer(-2..24)) do
       padded = Width.pad(text, cols)

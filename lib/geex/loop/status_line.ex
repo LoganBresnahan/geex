@@ -27,17 +27,29 @@ defmodule Geex.Loop.StatusLine do
         draw_minibuffer(screen, state)
 
       view == nil ->
-        {draw_status(screen, state, "[no buffer]" <> notice(state), ""), :hidden}
+        {draw_status(screen, state, label(state, nil) <> notice(state), ""), :hidden}
 
       State.preview_current?(state) ->
-        {draw_status(screen, state, head(state, view) <> "  preview" <> notice(state), ""),
-         cursor}
+        {draw_status(screen, state, label(state, view) <> notice(state), ""), cursor}
 
       true ->
-        left = head(state, view) <> notice(state)
+        left = label(state, view) <> notice(state)
         {draw_status(screen, state, left, place(state, reads, view)), cursor}
     end
   end
+
+  @doc """
+  The columns the status line has for a notice, with the buffer read as `view` (`nil`: none)
+  current: those after what comes before it. The position, at the right end, gives way to it.
+  """
+  @spec room(State.t(), map() | nil) :: integer()
+  def room(%State{w: w} = state, view), do: w - Width.string(" " <> label(state, view) <> "  ")
+
+  # What comes before the notice.
+  defp label(%State{}, nil), do: "[no buffer]"
+
+  defp label(%State{} = state, view),
+    do: head(state, view) <> if(State.preview_current?(state), do: "  preview", else: "")
 
   # On a reverse-video bar: theme-faithful, always readable. Reverse video, not fg and bg swapped:
   # the terminal theme's are both `:default` (ADR-0040).

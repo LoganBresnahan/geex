@@ -15,7 +15,8 @@ defmodule Geex.LastSession do
   `encode/4`, `decode/1` and `panes/2` are pure: what is kept, read back, and the panes it
   rebuilds from the buffers that could be opened again. A markdown preview's tab and a file
   with no path (a scratch buffer) aren't kept; a file that has gone since is left out, and a
-  pane left with no tab goes with it (and is forgotten at the next keep).
+  pane left with no tab goes with it (and is forgotten at the next keep). A session none of whose
+  files can be opened stays kept until the new one has a file.
 
   Writes go through one writer process per loop (`writer/1`), in the order they are sent, so a
   quit's last write (`keep_now/5`, which waits for it) can't be overtaken by an older one. The
@@ -103,6 +104,10 @@ defmodule Geex.LastSession do
       "edits_h" => edits_h
     }
   end
+
+  @doc "Whether `map` (from `encode/4`) keeps any file."
+  @spec files?(map()) :: boolean()
+  def files?(%{"panes" => panes}), do: Enum.any?(panes, fn {_id, pane} -> pane["tabs"] != [] end)
 
   defp encode_split({:pane, id}), do: %{"pane" => id}
 

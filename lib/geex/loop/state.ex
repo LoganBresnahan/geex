@@ -60,8 +60,9 @@ defmodule Geex.Loop.State do
     hinted: [],
     # What settings.json keeps, read when the view opens and after each change it makes.
     settings_saved: %{},
-    # The file the start is reading (`Geex.open_paths/1`), or nil: the empty pane names it, and no
-    # other is opened until the start is over (BUG-55).
+    # What the start is at (`Geex.open_paths/1`): what geex was started on, then each file as it is
+    # read, and nil once it is through. The empty pane names it, and no other file is opened until
+    # then (BUG-55).
     opening: nil,
     # A save adds a final newline the text lacks (roadmap item 18.4): settings.json's
     # `final_newline`, off unless it says true.
@@ -93,9 +94,10 @@ defmodule Geex.Loop.State do
     # notifications don't undo what the loop kept (a wrap's selection, the review of item 19).
     own_edits: [],
     # The last session (roadmap item 18.9, `Geex.LastSession`): `:project` keeps the panes and
-    # the sizes, `:sizes` (`geex FILE`) only the sizes, `nil` nothing; and what was kept last.
-    # `session_kept` is what the writer last confirmed (for a `:sizes` session, the sizes
-    # alone), `session_pending` what it was sent and hasn't answered, `session_writer` its pid.
+    # the sizes, `:sizes` (`geex FILE`) only the sizes, `nil` nothing, and `:unopened`, when none of
+    # the last session's files could be opened, only the sizes until a file is open; and what was
+    # kept last. `session_kept` is what the writer last confirmed (the sizes alone, when only they
+    # are kept), `session_pending` what it was sent and hasn't answered, `session_writer` its pid.
     session: nil,
     session_kept: nil,
     session_pending: nil,
@@ -117,6 +119,8 @@ defmodule Geex.Loop.State do
     # A one-line message from the buffer (`{:geex_buffer_notice, …}`, e.g. a reconcile
     # conflict, ADR-0032), shown on the status line until the next key.
     notice: nil,
+    # While what the start couldn't open is said: the messages to show after it, oldest first.
+    notices: nil,
     # Ctrl-O was just refused over a leftover conflict block: the next key, if it is
     # Ctrl-O again, saves anyway (ADR-0034 §3).
     save_armed: false,

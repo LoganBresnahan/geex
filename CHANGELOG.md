@@ -28,6 +28,11 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 
 ### Fixed
 
+- **A last session that can't be opened isn't lost.** When all of its files were in a folder you may not
+  enter just then, `geex` started empty without a word and forgot them. It now names them, and the session
+  comes back once they can be read (BUG-66, ADR-0046).
+- **`geex *` opens the files and leaves the folders to the tree.** Each folder had an empty tab, and with a
+  thousand files beside it geex ended with a crash dump (BUG-67).
 - **A save that fails says why.** `Ctrl-O` on a file you may not write, or on a full disk, left the `[+]` on
   the tab and said nothing. The status line now has the reason: "not saved: permission denied" (BUG-65).
 - **`mix geex.ledger` reads every ledger.** `list` and `compact` ended with an error when one of them held a

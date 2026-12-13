@@ -37,6 +37,27 @@ defmodule Geex.Loop.StatusLineTest do
     assert String.trim(row) == "[no buffer]  still opening big.ex"
   end
 
+  test "a notice as long as there is room for ends at the line's edge" do
+    state = State.new(40, 5)
+    tab = %{1 => %{tabs: [Geex.Loop.Panes.preview_tab(self(), 0)], at: 0}}
+    preview = put_in(state.panes.panes, tab)
+    view = %{path: "/p/a.md", dirty: false, behind: nil, text: "", cursor: {0, 0}, seq: 0}
+
+    for {state, view, before} <- [
+          {state, nil, "[no buffer]"},
+          {state, view, "a.md"},
+          {state, %{view | dirty: true}, "a.md [+]"},
+          {preview, view, "a.md  preview"}
+        ] do
+      notice = String.duplicate("n", StatusLine.room(state, view))
+      reads = %Reads{active: view, blame: fn _buffer, _from, _count -> [nil] end}
+      state = %{state | notice: notice}
+      {screen, _cursor} = StatusLine.draw(Screen.new(40, 5), state, reads, :hidden)
+      row = Enum.map_join(0..39, &Screen.get_cell(screen, &1, 4).char)
+      assert row == " #{before}  #{notice}"
+    end
+  end
+
   describe "the minibuffer, when what it holds is longer than the row (BUG-43)" do
     # The bottom row of a 20-column frame, and the cursor's column on it.
     defp minibuffer(mb, search \\ nil) do

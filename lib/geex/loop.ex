@@ -238,7 +238,7 @@ defmodule Geex.Loop do
   def handle_info({:geex_active_buffer, pid}, %State{} = state),
     do: {:noreply, schedule_repaint(adopt_active(state, pid))}
 
-  # The file `Geex.open_paths/1` is reading, then nil once it is through (BUG-55).
+  # What `Geex.open_paths/1` is at, then nil once it is through (BUG-55).
   def handle_info({:geex_opening, path}, %State{} = state),
     do: {:noreply, schedule_repaint(%{state | opening: path})}
 
@@ -293,11 +293,12 @@ defmodule Geex.Loop do
   end
 
   def handle_info({:geex_not_opened, [{path, reason}]}, %State{} = state),
-    do: {:noreply, schedule_repaint(say(state, not_opened(name_of(path), reason)))}
+    do: {:noreply, schedule_repaint(say_first(state, not_opened(name_of(path), reason, state)))}
 
   def handle_info({:geex_not_opened, [_, _ | _] = failed}, %State{} = state) do
-    names = for {path, reason} <- failed, do: "#{name_of(path)} (#{FileOps.why(reason)})"
-    {:noreply, schedule_repaint(say(state, "couldn't open " <> few(names)))}
+    whys = for {path, reason} <- failed, do: {name_of(path), " (#{FileOps.why(reason)})"}
+    said = &("couldn't open " <> few(for {name, why} <- whys, do: &1.(name) <> why))
+    {:noreply, schedule_repaint(say_first(state, fitting(said, state)))}
   end
 
   # Any buffer change drops the live selection: our own edits already cleared it, and an
@@ -319,15 +320,21 @@ defmodule Geex.Loop do
   end
 
   # A notice from a buffer you aren't looking at (another tab or pane) names its file, so it
-  # doesn't read as being about the current one.
+  # doesn't read as being about the current one. So does one that waits (`say_first/2`): which
+  # buffer is current can change before it is shown.
   def handle_info({:geex_buffer_notice, buffer, text}, %State{watched: w} = state)
       when is_map_key(w, buffer) do
     text =
-      if buffer == State.current_buffer(state),
+      if buffer == State.current_buffer(state) and state.notices == nil,
         do: text,
         else: TabBar.file_name(safe_status(buffer)[:path]) <> ": " <> text
 
-    {:noreply, schedule_repaint(%{state | notice: text})}
+    state =
+      if state.notices,
+        do: %{state | notices: state.notices ++ [text]},
+        else: %{state | notice: text}
+
+    {:noreply, schedule_repaint(state)}
   end
 
   # A late attestation relabelled an agent's lines (ADR-0032): repaint so the gutter mark and
@@ -793,7 +800,8 @@ defmodule Geex.Loop do
     do: down(ref, reason, state)
 
   # Coalesced repaint — one per burst.
-  def handle_info(:repaint, %State{} = state), do: {:noreply, repaint(%{state | repaint?: false})}
+  def handle_info(:repaint, %State{} = state),
+    do: {:noreply, repaint(next_notice(%{state | repaint?: false}))}
 
   # A markdown preview's render (ADR-0043 §2, §3).
   def handle_info({:geex_preview, buf, msg}, %State{} = state)
@@ -1104,8 +1112,9 @@ defmodule Geex.Loop do
 
       root ->
         map = LastSession.encode(leave(state).panes, &path_of/1, state.tree_w, state.edits_h)
+        state = with_a_file(state, map)
         key = session_key(state.session, map)
-        opts = [sizes_only: state.session == :sizes]
+        opts = [sizes_only: state.session != :project]
         state = session_writer(state)
 
         cond do
@@ -1123,10 +1132,17 @@ defmodule Geex.Loop do
     end
   end
 
-  # What a session's change is measured by: a `geex FILE` session keeps only the sizes, so only
-  # they count.
-  defp session_key(:sizes, map), do: Map.take(map, ["tree_w", "edits_h"])
-  defp session_key(_mode, map), do: map
+  # None of the last session's files could be opened: an empty session mustn't take their place, but
+  # one with a file does.
+  defp with_a_file(%State{session: :unopened} = state, map),
+    do: if(LastSession.files?(map), do: %{state | session: :project}, else: state)
+
+  defp with_a_file(%State{} = state, _map), do: state
+
+  # What a session's change is measured by: one that keeps only the sizes (`geex FILE`) changes when
+  # they do.
+  defp session_key(:project, map), do: map
+  defp session_key(_sizes, map), do: Map.take(map, ["tree_w", "edits_h"])
 
   defp session_writer(%State{session_writer: pid} = state) when is_pid(pid) do
     if Process.alive?(pid), do: state, else: session_writer(%{state | session_writer: nil})
@@ -1333,7 +1349,7 @@ defmodule Geex.Loop do
     :ok
   end
 
-  # The file the start is reading (`Geex.open_paths/1`), or nil: it is through.
+  # What the start is at (`Geex.open_paths/1`), or nil: it is through.
   @doc false
   def opening(path) when is_binary(path) or is_nil(path) do
     if loop = Process.whereis(__MODULE__), do: send(loop, {:geex_opening, path})
@@ -2767,6 +2783,24 @@ defmodule Geex.Loop do
 
   defp say(%State{} = state, message), do: %{state | notice: message}
 
+  # What the start couldn't open. A buffer says how it opened (its unsaved edits are back) at about
+  # the same moment, before or after, and one replaced the other: this is shown first, and what
+  # else there is to say waits for the key that dismisses it.
+  defp say_first(%State{settings: %Settings{}} = state, message), do: say(state, message)
+
+  defp say_first(%State{} = state, message),
+    do: %{state | notice: message, notices: List.wrap(state.notice)}
+
+  # The next message that waited, once the status line is free to show it.
+  defp next_notice(%State{notice: nil, notices: [_ | _] = notices, settings: nil} = state) do
+    if Minibuffer.active?(state.minibuffer),
+      do: state,
+      else: %{state | notice: hd(notices), notices: tl(notices)}
+  end
+
+  defp next_notice(%State{notice: nil, notices: []} = state), do: %{state | notices: nil}
+  defp next_notice(%State{} = state), do: state
+
   defp settings_action(:none, %State{} = state), do: state
 
   defp settings_action(:quit, %State{} = state),
@@ -3258,6 +3292,12 @@ defmodule Geex.Loop do
     start.root || start.dir || File.cwd!()
   end
 
+  # While the start is opening its files, one that takes a file away or opens one would wait for the
+  # file being read, the session for it, and the start for the session (BUG-55), and where a typed
+  # path is from may not be known yet: not begun until the start is through.
+  defp start_file_op(%State{opening: first} = state, op) when first != nil,
+    do: schedule_repaint(%{state | notice: not_yet(doing(op), first)})
+
   defp start_file_op(%State{} = state, op) do
     loop = self()
     root = file_root()
@@ -3267,6 +3307,10 @@ defmodule Geex.Loop do
 
     %{state | file_ops: Map.put(state.file_ops, pid, ref)}
   end
+
+  defp doing({:rename, from, _to}), do: "rename " <> name_of(from)
+  defp doing({op, path}) when op in [:new, :new_parents, :mkdir], do: "create " <> name_of(path)
+  defp doing({op, path}) when op in [:delete, :rm, :rmdir], do: "delete " <> name_of(path)
 
   # A typed path to an absolute one, then `fun` on it; a relative one that leaves the root is
   # refused.
@@ -3289,7 +3333,11 @@ defmodule Geex.Loop do
     end
   end
 
-  # Ask for the new path of `from`, pre-filled with `input`.
+  # Ask for the new path of `from`, pre-filled with `input`. Not while `start_file_op/2` would
+  # refuse it.
+  defp ask_rename(%State{opening: first} = state, _from, shown, _input) when first != nil,
+    do: schedule_repaint(%{state | notice: not_yet("rename " <> shown, first)})
+
   defp ask_rename(%State{} = state, from, shown, input) do
     mb = Minibuffer.ask(:ask, "rename #{shown} to: ", input)
     schedule_repaint(%{state | minibuffer: mb, asking: {:rename, from}})
@@ -3686,7 +3734,7 @@ defmodule Geex.Loop do
           %{state | focus: :editor, goal: (col || 1) - 1, selection: nil}
 
         {:error, reason, state} ->
-          %{state | notice: not_opened(path, reason)}
+          %{state | notice: not_opened(path, reason, state)}
       end
     else
       %{state | notice: "no such file here: #{path}"}
@@ -3696,9 +3744,30 @@ defmodule Geex.Loop do
   # What the status line says of a file that didn't open. `:slow` is one the session is still
   # opening when the loop stops waiting for it: it shows by itself once it is read. `:starting`,
   # one asked for while the start is still reading its files.
+  defp not_opened(path, reason, %State{} = state),
+    do: fitting(&not_opened(&1.(path), reason), state)
+
   defp not_opened(path, :slow), do: "still opening #{path}"
-  defp not_opened(path, {:starting, first}), do: "can't open #{path} yet: still opening #{first}"
+  defp not_opened(path, {:starting, first}), do: not_yet("open #{path}", first)
   defp not_opened(path, reason), do: "couldn't open #{path}: #{FileOps.why(reason)}"
+
+  # The message `said` makes, given how to write a path in it: in full, or where the status line
+  # hasn't the room, with its start cut off, so that what is said of the file stays on the line.
+  # Asked of the buffer, never of the session: one still opening the file would be waited for again.
+  @shortest_path 12
+
+  defp fitting(said, %State{} = state) do
+    pid = State.current_buffer(state)
+    room = StatusLine.room(state, pid && safe_status(pid))
+    cut = fn cols -> said.(&Width.clip_start(&1, cols)) end
+
+    room..@shortest_path//-1
+    |> Enum.find(@shortest_path, &(Width.string(cut.(&1)) <= room))
+    |> cut.()
+  end
+
+  # What it says of anything that would wait for the file the start is reading, `first`.
+  defp not_yet(doing, first), do: "can't #{doing} yet: still opening #{name_of(first)}"
 
   # "a/b" → ["a", "a/b"]; "." → [].
   defp ancestors("."), do: []
@@ -3800,7 +3869,7 @@ defmodule Geex.Loop do
   defp open_entry(%{kind: :behind, path: path}, %State{} = state) do
     case open_tab(path, state) do
       {:ok, _pid, state} -> do_fast_forward(state)
-      {:error, reason, state} -> %{state | notice: not_opened(path, reason)}
+      {:error, reason, state} -> %{state | notice: not_opened(path, reason, state)}
     end
   end
 
@@ -3816,7 +3885,7 @@ defmodule Geex.Loop do
         state
 
       {:error, reason, state} ->
-        %{state | notice: not_opened(path, reason)}
+        %{state | notice: not_opened(path, reason, state)}
     end
   end
 
@@ -4740,6 +4809,11 @@ defmodule Geex.Loop do
       out.capped ->
         %{state | notice: "the results were cut short; search for something narrower first"}
 
+      # A file that isn't open is opened for it, and the one the start is reading would be left
+      # out (`start_file_op/2`).
+      state.opening != nil ->
+        %{state | notice: not_yet("replace", state.opening)}
+
       true ->
         lines = for i <- 0..(Output.size(out) - 1)//1, do: Output.line(out, i)
         replace_task(state, :plan, :all, fn -> plan_results(lines, query, text) end)
@@ -4938,7 +5012,7 @@ defmodule Geex.Loop do
             %{state | focus: :editor}
 
           {:error, reason, state} ->
-            %{state | notice: not_opened(path, reason)}
+            %{state | notice: not_opened(path, reason, state)}
         end
     end
   end
@@ -5884,7 +5958,7 @@ defmodule Geex.Loop do
             %{state | notice: "no such file here: #{path}"}
 
           {:error, reason, state} ->
-            %{state | notice: not_opened(path, reason)}
+            %{state | notice: not_opened(path, reason, state)}
         end
     end
   end
@@ -6553,7 +6627,7 @@ defmodule Geex.Loop do
   # One file is read at a time, so behind the start's the session would wait, and behind the
   # session each key and frame: not asked until the start is through (BUG-55).
   defp safe_open_file(_path, %State{opening: first}) when first != nil,
-    do: {:error, {:starting, name_of(first)}}
+    do: {:error, {:starting, first}}
 
   defp safe_open_file(path, %State{}) do
     Session.open_file(path)

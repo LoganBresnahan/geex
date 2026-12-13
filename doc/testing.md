@@ -9474,3 +9474,25 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
 - `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2198 tests + 109
   properties + 265 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
 - **Not checked:** a disk that is really full.
+
+### 2026-12-12 — What a review of the start found (BUG-66, BUG-67, and more to BUG-55 and BUG-56)
+
+- **Live, a release build of `1b603ba` against one of this,** in a private tmux with scratch files and
+  state:
+
+  | | `1b603ba` | this |
+  |---|---|---|
+  | `geex *`, 1,022 files and a folder | a `[scratch]` tab more | the files |
+  | the same with 1,024 files | exit 1, a crash dump | the files |
+  | the same with 1,100 | exit 1, a crash dump | 1,024 of them, and "couldn't open f1025.txt (too many files are open), …" |
+  | `geex`, its last session's two files in a folder with no permissions | `[scratch]`, no word, the session emptied | both named, "(permission denied)"; the session as it was, and back once the folder is open |
+
+- **1,800 random starts:** a slow file among those named, and keys, clicks, pastes and commands sent while
+  it was read, renaming, deleting and replacing among them. None stopped the editor or held it for a
+  second, and each ended with a tab for every file that can be opened, and none for one that is gone.
+- **The tests, checked by undoing the fixes** of BUG-61 to BUG-63 and BUG-65 to BUG-67 one at a time, 88
+  times, in scratch copies. The suite failed for 84 and the smoke test for three. One changes nothing a
+  test could see.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2210 tests + 110
+  properties + 266 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+- **Not checked:** macOS.

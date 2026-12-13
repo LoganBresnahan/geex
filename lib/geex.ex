@@ -84,11 +84,13 @@ defmodule Geex do
   @spec open_paths(String.t() | [String.t()] | nil) :: :ok
   def open_paths(path) do
     paths = path |> List.wrap() |> Enum.map(&Path.expand/1)
+    # Before the first look at the disk: a look can take as long as a read.
+    Geex.Loop.opening(List.first(paths) || File.cwd!())
 
     case last_session(paths) do
-      {:ok, dir, saved} ->
+      {:ok, dir, saved, files} ->
         Geex.Session.set_start(dir)
-        restore(saved)
+        restore(saved, files)
 
       :none ->
         # Where geex was started, for the edits pane's root and a relative `open` (ADR-0034 §5).
@@ -102,8 +104,8 @@ defmodule Geex do
     Geex.Loop.opening(nil)
   end
 
-  # The last session (roadmap item 18.9, `Geex.LastSession`): a bare `geex` or `geex DIR` brings
-  # back the project's, when one was kept; `geex FILE` doesn't.
+  # The last session (roadmap item 18.9, `Geex.LastSession`), and the files of it still there: a
+  # bare `geex` or `geex DIR` brings back the project's, when one was kept; `geex FILE` doesn't.
   defp last_session(paths) do
     dir =
       case paths do
@@ -114,26 +116,31 @@ defmodule Geex do
 
     with true <- dir != nil and Geex.LastSession.enabled?(),
          {:ok, saved} <- Geex.LastSession.read(Geex.Session.root_of(dir)),
-         [_ | _] <- Enum.filter(Geex.LastSession.paths(saved), &Geex.Disk.regular?/1) do
-      {:ok, dir, saved}
+         [_ | _] = files <- Enum.reject(Geex.LastSession.paths(saved), &gone?/1) do
+      {:ok, dir, saved, files}
     else
       _ -> :none
     end
   end
 
-  # Open the session's files and hand the loop the panes they rebuild. None opened: a scratch
-  # buffer, as with no file.
-  defp restore(saved) do
-    {opened, failed} =
-      saved
-      |> Geex.LastSession.paths()
-      |> Enum.filter(&Geex.Disk.regular?/1)
-      |> open_each()
+  # No file any more, so there is nothing to say of it. One that can't be looked at today (a folder
+  # you may not read, a disk with an error) is still the session's: its read says why it won't open.
+  defp gone?(path) do
+    case Geex.Disk.stat(path) do
+      {:ok, %{type: type}} -> type == :directory
+      {:error, reason} -> reason in [:enoent, :enotdir]
+    end
+  end
+
+  # Open the session's `files` and hand the loop the panes they rebuild. None opened: a scratch
+  # buffer, as with no file, and they stay kept until this session has a file.
+  defp restore(saved, files) do
+    {opened, failed} = open_each(files)
 
     case Geex.LastSession.panes(saved, Map.new(opened)) do
       nil ->
         open([])
-        Geex.Loop.restore(%{mode: :project, tree_w: saved.tree_w, edits_h: saved.edits_h})
+        Geex.Loop.restore(%{mode: :unopened, tree_w: saved.tree_w, edits_h: saved.edits_h})
 
       panes ->
         Geex.Loop.restore(%{
@@ -159,21 +166,22 @@ defmodule Geex do
     end
   end
 
-  # The remembered sizes, if any, and what this session keeps (`mode`).
+  # The remembered sizes, if any, and what this session keeps (`mode`). `Geex.Session` has no root
+  # when it ended and began anew while the files were read.
   defp sizes(mode) do
-    case Geex.LastSession.read(Geex.Session.start().root) do
-      {:ok, saved} ->
-        Geex.Loop.restore(%{mode: mode, tree_w: saved.tree_w, edits_h: saved.edits_h})
-
-      :none ->
-        Geex.Loop.restore(%{mode: mode})
+    with root when root != nil <- Geex.Session.start().root,
+         {:ok, saved} <- Geex.LastSession.read(root) do
+      Geex.Loop.restore(%{mode: mode, tree_w: saved.tree_w, edits_h: saved.edits_h})
+    else
+      _ -> Geex.Loop.restore(%{mode: mode})
     end
   end
 
-  # The editor shows the files as tabs in argument order (ADR-0038). None that opens: a scratch
-  # buffer, as with no file, so there is always text a key can act on (BUG-56).
+  # The editor shows the files as tabs in argument order (ADR-0038); a directory among them has
+  # only its tree to show. None that opens: a scratch buffer, as with no file, so there is always
+  # text a key can act on (BUG-56).
   defp open([_ | _] = paths) do
-    {opened, failed} = open_each(paths)
+    {opened, failed} = paths |> Stream.reject(&Geex.Disk.dir?/1) |> open_each()
 
     case opened do
       [] -> open([])
@@ -186,9 +194,8 @@ defmodule Geex do
   # No file given: start a pathless scratch buffer and make it active, so the editor
   # is usable (typing needs an active buffer).
   defp open([]) do
-    {:ok, buf} = Geex.BufferSupervisor.start_scratch()
-    Geex.Session.set_active_buffer(buf)
-    {:ok, buf}
+    with {:ok, buf} <- Geex.BufferSupervisor.start_scratch(),
+         do: Geex.Session.set_active_buffer(buf)
   end
 
   # Open `paths`: what opened, `[{path, pid}]`, and what didn't, `[{path, reason}]`, each in order.
@@ -208,15 +215,10 @@ defmodule Geex do
   end
 
   defp read(path) do
-    if Geex.Disk.dir?(path) do
-      :directory
-    else
-      Geex.Loop.opening(path)
-      Geex.BufferSupervisor.open(path)
-    end
+    Geex.Loop.opening(path)
+    Geex.BufferSupervisor.open(path)
   end
 
-  defp show(_path, :directory), do: open([])
   defp show(path, {:ok, _pid}), do: Geex.Session.open_file(path)
   defp show(_path, {:error, _reason} = error), do: error
 

@@ -39,7 +39,9 @@ be written without stalling the key loop and without being lost on a quit.
      files are opened (one after another, as `geex a b c` opens its files), and the loop is handed
      the panes they rebuild (`{:geex_restore, …}`). A file gone since, or that won't open, is left
      out, and a pane left empty gives its room to its sibling. With none kept, a bare `geex` is a
-     scratch buffer as before, and `geex DIR` starts keeping one;
+     scratch buffer as before, and `geex DIR` starts keeping one.
+     *Amended 2026-12-12 (BUG-66):* when none of its files opens, but they aren't gone, the old
+     session stays: the new one keeps only its sizes until it has a file;
    - `geex FILE …` opens just those files, takes the remembered sizes, and keeps only sizes: it
      never replaces the files a project session kept, nor a session file it can't read.
 4. **Keeping** (the loop): one writer process per loop (`LastSession.writer/1`, monitoring the
@@ -58,8 +60,8 @@ be written without stalling the key loop and without being lost on a quit.
   back, unlocked, so with a project instance open at once one's write can be lost until its next
   change; SIGTERM stops without asking the loop (`Geex.CLI.Signals`), so the session is as last
   kept, at most 2 s old while writes succeed (older after a failed one, retried each tick); restored files open one after another at startup, so a very large file
-  slows every bare `geex` until it is closed; a file that can't be opened at start is forgotten
-  at the next keep.
+  slows every bare `geex` until it is closed; a file that can't be opened at start, when others of
+  its session can, is forgotten at the next keep.
 
 ## See
 

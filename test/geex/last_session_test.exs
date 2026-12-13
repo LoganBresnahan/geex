@@ -215,6 +215,41 @@ defmodule Geex.LastSessionTest do
       assert {:ok, %{tree_w: 40}} = LastSession.read(proj)
     end
 
+    test "with none of its files opened the session stays kept, until this one has a file", %{
+      proj: proj
+    } do
+      Session.set_start(proj)
+      {panes, _} = two_panes(proj)
+      :ok = LastSession.write(proj, LastSession.encode(panes, &path_of/1, 40, nil))
+      {:ok, kept} = LastSession.read(proj)
+
+      tick = fn state ->
+        {:noreply, state} = Loop.handle_info(:geex_session_tick, state)
+        assert_receive {:geex_session_written, _map, :ok} = written
+        {:noreply, state} = Loop.handle_info(written, state)
+        {state, elem(LastSession.read(proj), 1)}
+      end
+
+      state = Loop.new_state(120, 30)
+      {:noreply, state} = Loop.handle_info({:geex_restore, %{mode: :unopened, tree_w: 30}}, state)
+      {state, saved} = tick.(state)
+      assert saved == %{kept | tree_w: 30}
+
+      # Panes with no file in them are nothing to write.
+      {scratch, _} = Panes.show(state.panes, self())
+      split = %{state | panes: Panes.split(scratch, :cols)}
+      {:noreply, split} = Loop.handle_info(:geex_session_tick, split)
+      assert split.session_pending == nil
+
+      c = %{state | panes: elem(Panes.show(state.panes, open(proj, "c.txt")), 0)}
+      {c, saved} = tick.(c)
+      assert LastSession.paths(saved) == [Path.join(proj, "c.txt")]
+
+      # From then on it is kept as any other: closed, the file isn't brought back.
+      {_state, saved} = tick.(%{c | panes: state.panes})
+      assert LastSession.paths(saved) == []
+    end
+
     test "with no session mode, nothing is kept", %{proj: proj} do
       Session.set_start(proj)
       {:noreply, _} = Loop.handle_info(:geex_session_tick, Loop.new_state(120, 30))

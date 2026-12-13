@@ -608,20 +608,7 @@ defmodule Geex.Loop.Settings do
     before = widths |> Enum.take(i) |> Enum.sum()
     room = max(w - before - 2 * i, 1)
 
-    List.update_at(cells, i, fn cell ->
-      if Width.string(cell) <= room, do: cell, else: "…" <> take_end(cell, room - 1)
-    end)
-  end
-
-  defp take_end(text, n) do
-    text
-    |> String.graphemes()
-    |> Enum.reverse()
-    |> Enum.reduce_while({"", 0}, fn g, {acc, used} ->
-      gw = Width.string(g)
-      if used + gw > n, do: {:halt, {acc, used}}, else: {:cont, {g <> acc, used + gw}}
-    end)
-    |> elem(0)
+    List.update_at(cells, i, &Width.clip_start(&1, room))
   end
 
   # Cut to `w` columns with "…" at the end, so a cut text doesn't read as all there is (BUG-29:

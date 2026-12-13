@@ -97,6 +97,27 @@ defmodule Geex.Width do
   end
 
   @doc """
+  `text`, or where it draws in more than `cols` columns, the end of it that fits after a "…". For a
+  path, whose end says which file it is.
+
+      iex> {Geex.Width.clip_start("lib/a.ex", 8), Geex.Width.clip_start("lib/a.ex", 6)}
+      {"lib/a.ex", "…/a.ex"}
+  """
+  @spec clip_start(String.t(), integer()) :: String.t()
+  def clip_start(text, cols) when is_binary(text) do
+    cond do
+      string(text) <= cols -> text
+      cols < 1 -> ""
+      true -> "…" <> (text |> Geex.Text.graphemes() |> Enum.reverse() |> clip_back(cols - 1, ""))
+    end
+  end
+
+  defp clip_back([grapheme | before], cols, kept) do
+    left = cols - cells(grapheme)
+    if left >= 0, do: clip_back(before, left, grapheme <> kept), else: kept
+  end
+
+  @doc """
   `text`, with spaces after it to at least `cols` columns.
 
       iex> {Geex.Width.pad("字", 4), Geex.Width.pad("abc", 2)}
