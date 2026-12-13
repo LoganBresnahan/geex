@@ -203,5 +203,15 @@ defmodule Geex.LedgerAdminTest do
       assert capture_io(fn -> task.(["forget", ctx.doc, "--yes"]) end) =~ "removed"
       assert capture_io(fn -> task.(["list"]) end) =~ "no ledgers"
     end
+
+    test "a file whose name isn't UTF-8 is listed", ctx do
+      File.mkdir_p!(ctx.ledger)
+      opened = {:open, %{path: <<"/r/caf", 0xE9, ".txt">>, base: "", geex: "0.1.0"}}
+      line = Codec.encode(opened, ~U[2026-12-12 12:00:00Z])
+      File.write!(Path.join(ctx.ledger, "k.jsonl"), line)
+
+      list = fn -> Mix.Tasks.Geex.Ledger.run(["list", "--dir", ctx.ledger]) end
+      assert capture_io(list) =~ "k  /r/caf\uFFFD.txt\n"
+    end
   end
 end

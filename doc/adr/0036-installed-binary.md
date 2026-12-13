@@ -57,7 +57,8 @@ Three things about Burrito decide the shape:
   committed version is the same code (BUG-4's fix). With only geex's commit in the name, a geex
   running during that deploy would have left the new binary running the old NIF.
 - `rel/vm.args.eex` adds `-noinput` and `+Bd`, the flags `Geex.run/1` gets from `--erl`.
-  Burrito's launcher already passes `-noshell`.
+  Burrito's launcher already passes `-noshell`. **Amended 2026-12-12 (BUG-63):** and `+fnu`, so that
+  names are UTF-8 whatever the locale says.
 
 ### 2. The entry point does its work inside `Application.start/2`
 

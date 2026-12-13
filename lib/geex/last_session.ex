@@ -30,6 +30,7 @@ defmodule Geex.LastSession do
 
   require Logger
 
+  alias Geex.Ledger.Codec
   alias Geex.Loop.Panes
 
   @type saved :: %{
@@ -94,7 +95,7 @@ defmodule Geex.LastSession do
              "tabs" =>
                for {tab, path} <- kept do
                  {line, col} = tab.cursor
-                 %{"path" => path, "cursor" => [line, col], "scroll" => tab.scroll}
+                 Map.merge(Codec.path(path), %{"cursor" => [line, col], "scroll" => tab.scroll})
                end
            }}
         end),
@@ -169,13 +170,16 @@ defmodule Geex.LastSession do
 
   defp decode_tabs(tabs) do
     Enum.reduce_while(tabs, {:ok, []}, fn
-      %{"path" => path, "cursor" => [line, col], "scroll" => scroll}, {:ok, acc}
-      when is_binary(path) and is_integer(line) and line >= 0 and is_integer(col) and col >= 0 and
+      %{"cursor" => [line, col], "scroll" => scroll} = tab, {:ok, acc}
+      when is_integer(line) and line >= 0 and is_integer(col) and col >= 0 and
              is_integer(scroll) and scroll >= 0 ->
         # Only absolute paths: one relative to wherever geex starts next means nothing.
-        if Path.type(path) == :absolute,
-          do: {:cont, {:ok, acc ++ [%{path: path, cursor: {line, col}, scroll: scroll}]}},
-          else: {:halt, :error}
+        with {:ok, path} <- Codec.unpath(tab),
+             :absolute <- Path.type(path) do
+          {:cont, {:ok, acc ++ [%{path: path, cursor: {line, col}, scroll: scroll}]}}
+        else
+          _ -> {:halt, :error}
+        end
 
       _tab, _acc ->
         {:halt, :error}

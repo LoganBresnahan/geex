@@ -22,7 +22,8 @@ defmodule Geex.Ledger.Codec do
   On disk every line is `{"v": 1, "t": <type>, "at": <ISO-8601>, …}`. Commands are values
   (ADR-0002/0004): `args` are the struct's field-spec fields, and decoding goes through the
   command's real `parse/1`. A string that isn't valid UTF-8 (a file's raw bytes can be
-  anything) is stored as `{"$b64": …}` so every byte survives. Pure.
+  anything) is stored as `{"$b64": …}` so every byte survives; a file's name, which can be any
+  bytes too, as `path/1` says. Pure.
 
   A ledger is a file, and a damaged line can be any JSON. `decode/1` checks every value as it
   reads it: a line `encode/2` wouldn't write is an error, where replay stops
@@ -87,7 +88,7 @@ defmodule Geex.Ledger.Codec do
   # --- encode ---
 
   defp fields({:open, %{path: path, base: base, geex: geex}}),
-    do: %{"t" => "open", "path" => path, "base" => text(base), "geex" => geex}
+    do: Map.merge(path(path), %{"t" => "open", "base" => text(base), "geex" => geex})
 
   defp fields({:cmd, command}), do: %{"t" => "cmd", "cmd" => command_json(command)}
 
@@ -106,21 +107,20 @@ defmodule Geex.Ledger.Codec do
     do: %{"t" => "attest", "group" => group, "actor" => actor_json(actor)}
 
   defp fields({:sync, sha256}), do: %{"t" => "sync", "sha256" => sha256}
-  defp fields({:rename, path}), do: %{"t" => "rename", "path" => path}
+  defp fields({:rename, path}), do: Map.put(path(path), "t", "rename")
 
   defp fields({:close, %{text_sha256: text, synced_sha256: synced}}),
     do: %{"t" => "close", "text_sha256" => text, "synced_sha256" => synced}
 
   defp fields({:checkpoint, c}) do
-    %{
+    Map.merge(path(c.path), %{
       "t" => "checkpoint",
-      "path" => c.path,
       "text" => text(c.text),
       "blame" => Enum.map(c.blame, &writer_json/1),
       "synced" => if(c.synced == c.text, do: nil, else: text(c.synced)),
       "next_group" => c.next_group,
       "geex" => c.geex
-    }
+    })
   end
 
   defp writer_json(nil), do: nil
@@ -165,6 +165,27 @@ defmodule Geex.Ledger.Codec do
   defp baseline_json(:result), do: "result"
   defp baseline_json(text) when is_binary(text), do: %{"text" => text(text)}
 
+  @doc """
+  The fields that say which file, any bytes as its name can be; `unpath/1` reads them back. A path
+  that isn't UTF-8 is `path` as geex shows it, and its bytes in `path_b64`. geex 0.9 and before read
+  `path` alone: they don't find that file by it, and go on with the rest. The kept session and the
+  edits list write a path this way too.
+
+      iex> Geex.Ledger.Codec.path("/é")
+      %{"path" => "/é"}
+      iex> Geex.Ledger.Codec.path(<<"/", 0xE9>>)
+      %{"path" => "/\uFFFD", "path_b64" => "L+k="}
+      iex> <<"/", 0xE9>> |> Geex.Ledger.Codec.path() |> Geex.Ledger.Codec.unpath()
+      {:ok, <<"/", 0xE9>>}
+  """
+  @spec path(binary()) :: %{String.t() => String.t()}
+  def path(path) do
+    if String.valid?(path),
+      do: %{"path" => path},
+      else: %{"path" => String.replace_invalid(path), "path_b64" => Base.encode64(path)}
+  end
+
+  # A string as JSON can hold it, whatever its bytes; `untext/1` reads it back.
   defp text(binary) do
     if String.valid?(binary), do: binary, else: %{"$b64" => Base.encode64(binary)}
   end
@@ -179,9 +200,10 @@ defmodule Geex.Ledger.Codec do
 
   # --- decode ---
 
-  defp entry("open", %{"path" => path, "base" => base, "geex" => geex})
-       when is_binary(path) and is_binary(geex) do
-    with {:ok, base} <- untext(base), do: {:ok, {:open, %{path: path, base: base, geex: geex}}}
+  defp entry("open", %{"base" => base, "geex" => geex} = fields) when is_binary(geex) do
+    with {:ok, path} <- unpath(fields),
+         {:ok, base} <- untext(base),
+         do: {:ok, {:open, %{path: path, base: base, geex: geex}}}
   end
 
   defp entry("cmd", %{"cmd" => cmd}) do
@@ -204,7 +226,10 @@ defmodule Geex.Ledger.Codec do
   end
 
   defp entry("sync", %{"sha256" => sha}) when is_binary(sha), do: {:ok, {:sync, sha}}
-  defp entry("rename", %{"path" => path}) when is_binary(path), do: {:ok, {:rename, path}}
+
+  defp entry("rename", fields) do
+    with {:ok, path} <- unpath(fields), do: {:ok, {:rename, path}}
+  end
 
   defp entry("close", %{"text_sha256" => text, "synced_sha256" => synced})
        when is_binary(text) and is_binary(synced),
@@ -213,15 +238,15 @@ defmodule Geex.Ledger.Codec do
   defp entry(
          "checkpoint",
          %{
-           "path" => path,
            "text" => text,
            "blame" => blame,
            "next_group" => next,
            "geex" => geex
          } = c
        )
-       when is_binary(path) and is_integer(next) and next > 0 and is_binary(geex) do
-    with {:ok, text} <- untext(text),
+       when is_integer(next) and next > 0 and is_binary(geex) do
+    with {:ok, path} <- unpath(c),
+         {:ok, text} <- untext(text),
          {:ok, synced} <- if(c["synced"] == nil, do: {:ok, text}, else: untext(c["synced"])),
          {:ok, blame} <- all(blame, &writer/1) do
       {:ok,
@@ -378,6 +403,17 @@ defmodule Geex.Ledger.Codec do
   defp baseline("result"), do: {:ok, :result}
   defp baseline(%{"text" => text}), do: untext(text)
   defp baseline(_), do: {:error, "malformed baseline"}
+
+  @doc "The path in `fields` (`path/1`), or why there is none."
+  @spec unpath(map()) :: {:ok, binary()} | {:error, String.t()}
+  def unpath(%{"path" => path} = fields) when is_binary(path) do
+    case fields do
+      %{"path_b64" => b64} -> untext(%{"$b64" => b64})
+      _utf8 -> {:ok, path}
+    end
+  end
+
+  def unpath(_fields), do: {:error, "malformed path"}
 
   defp untext(binary) when is_binary(binary), do: {:ok, binary}
 

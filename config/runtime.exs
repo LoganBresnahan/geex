@@ -40,6 +40,18 @@ if System.get_env("GEEX_SERVE") in ~w(1 true yes) do
     http_mcp_port: port
 end
 
+# In a folder whose path isn't UTF-8 the VM can't say where it is, and Plug asks as it starts: geex
+# ended with Plug's error and a crash dump. This file is read before any application starts, so it's
+# said here. Once started, geex takes such a path like any other.
+with {:ok, {:error, _}} <- :file.get_cwd() do
+  IO.write(:stderr, """
+  geex: the folder you are in, or one above it, has a name that isn't UTF-8, so geex can't start in it.
+  Use cd to go above that one, and give geex the path from there.
+  """)
+
+  System.halt(1)
+end
+
 # Property tests (ADR-0044 §5): StreamData's 100 runs per property, unless
 # `GEEX_PROPERTY_RUNS=N mix test` asks for a deeper run (before a release, or after a change to
 # the reconcile path). Test only: StreamData isn't a dependency anywhere else. A property never

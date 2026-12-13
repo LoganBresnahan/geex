@@ -2,7 +2,8 @@ defmodule Geex.Loop.InvalidBytesLoopTest do
   # BUG-15 through the loop's own handle_info/2: random keys, typing, clicks and undo on a file
   # holding bytes that aren't UTF-8, an emoji often right before one (where OTP's segmentation
   # raises), a frame drawn after each. Nothing raises: an invalid byte is a grapheme of its own
-  # everywhere the editor addresses or draws text. Uses the global Session, so not async.
+  # everywhere the editor addresses or draws text, the file's name included. Uses the global
+  # Session, so not async.
   use ExUnit.Case, async: false
   use ExUnitProperties
 
@@ -84,7 +85,7 @@ defmodule Geex.Loop.InvalidBytesLoopTest do
             text <- text(),
             events <- list_of(event(), min_length: 1, max_length: 25)
           ) do
-      path = Path.join(dir, "f#{System.unique_integer([:positive])}.txt")
+      path = Path.join(dir, "f#{System.unique_integer([:positive])}©" <> <<0xE9, ".txt">>)
       File.write!(path, text)
       {:ok, pid} = Session.open_file(path)
       state = %{Loop.new_state(60, 8) | tree_shown: false, edits_shown: false}

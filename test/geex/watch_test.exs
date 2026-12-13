@@ -97,6 +97,19 @@ defmodule Geex.WatchTest do
       Geex.Wait.until(fn -> processes(watched) == [] end, "a watch process outlived its watch")
     end
 
+    test "a folder whose name isn't UTF-8 is watched as the others are",
+         %{dir: dir, watched: watched, log: log} do
+      odd = Path.join(dir, <<"caf", 0xE9>>)
+      File.mkdir!(odd)
+      {:ok, watch} = Geex.Watch.start_link([odd, watched], log: log)
+      # Every folder is watched before the first event is told.
+      assert reports?(watch, watched)
+      path = Path.join(odd, "a.txt")
+      File.write!(path, "")
+      assert_receive {:file_event, ^watch, {^path, _events}}
+      GenServer.stop(watch)
+    end
+
     test "inotifywait's complaint about a folder goes to the log", %{dir: dir, log: log} do
       missing = Path.join(dir, "missing")
       {:ok, _watch} = Geex.Watch.start_link([missing], log: log)

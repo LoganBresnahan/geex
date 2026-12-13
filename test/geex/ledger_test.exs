@@ -4,6 +4,7 @@ defmodule Geex.LedgerTest do
   use ExUnitProperties
   # The damage tests log warnings on purpose.
   @moduletag :capture_log
+  doctest Geex.Ledger.Codec
   doctest Geex.Ledger.Spool
 
   alias Geex.{Buffer, Command, Ledger, Reconcile}
@@ -91,6 +92,7 @@ defmodule Geex.LedgerTest do
 
       entries = [
         {:open, %{path: "/f", base: raw, geex: "0.1.0"}},
+        {:open, %{path: "/" <> raw, base: "", geex: "0.1.0"}},
         {:cmd, hd(commands)},
         {:group, commands, :none},
         {:gap, commands, :result},
@@ -100,6 +102,7 @@ defmodule Geex.LedgerTest do
         {:attest, 3, @agent},
         {:sync, hex("x")},
         {:rename, "/g"},
+        {:rename, "/" <> raw},
         {:close, %{text_sha256: hex("x"), synced_sha256: hex("y")}},
         {:checkpoint,
          %{
@@ -111,7 +114,9 @@ defmodule Geex.LedgerTest do
            geex: "0.1.0"
          }},
         {:checkpoint,
-         %{path: "/f", text: "t", blame: [nil], synced: "t", next_group: 1, geex: "0.1.0"}}
+         %{path: "/f", text: "t", blame: [nil], synced: "t", next_group: 1, geex: "0.1.0"}},
+        {:checkpoint,
+         %{path: "/" <> raw, text: "", blame: [nil], synced: "", next_group: 1, geex: "0.1.0"}}
       ]
 
       for entry <- entries do
@@ -152,6 +157,40 @@ defmodule Geex.LedgerTest do
   end
 
   describe "reopening" do
+    # The first command typed ended the buffer: its name couldn't be written in the ledger.
+    test "a file whose name isn't UTF-8 has a history as any other", ctx do
+      path = Path.join(ctx.dir, <<"caf", 0xE9, ".txt">>)
+      File.write!(path, "a\n")
+      buf = open(ctx, path)
+      type(buf, 0, 0, "x")
+      {:ok, _} = Buffer.save(buf)
+      close(buf)
+      assert File.read!(path) == "xa\n"
+      assert [%{path: ^path, orphan: false}] = Ledger.list(ctx.ledger)
+
+      buf = open(ctx, path)
+      assert actors(buf) == [:human]
+      assert {:ok, %{text: "a\n"}, _} = Buffer.undo(buf)
+      close(buf)
+    end
+
+    # geex 0.9 stopped at a rename or a checkpoint whose path wasn't a string, and what followed it
+    # was gone from the history: this geex writes one whatever the name, for the way back.
+    test "a path is always a string beside its bytes, for an older geex" do
+      path = <<"/d", 0xE9, "/a.txt">>
+      checkpoint = %{path: path, text: "", blame: [], synced: "", next_group: 1, geex: "1"}
+
+      for entry <- [
+            {:open, %{path: path, base: "", geex: "1"}},
+            {:rename, path},
+            {:checkpoint, checkpoint}
+          ] do
+        line = Codec.encode(entry, ~U[2026-12-12 12:00:00Z])
+        assert JSON.decode!(line)["path"] == "/d\uFFFD/a.txt"
+        assert Codec.decode(line) == {:ok, entry}
+      end
+    end
+
     test "a clean close restores history, blame and undo across sessions", ctx do
       File.write!(ctx.doc, "a\nb\n")
       buf = open(ctx)
@@ -417,7 +456,7 @@ defmodule Geex.LedgerTest do
     end
 
     entries = [
-      {:open, %{path: "/f", base: <<"caf", 0xE9, "\ntwo\nthree">>, geex: "0.9.0"}},
+      {:open, %{path: <<"/f", 0xE9>>, base: <<"caf", 0xE9, "\ntwo\nthree">>, geex: "0.9.0"}},
       {:cmd, made.(Insert.parse(%{line: 0, col: 0, text: "x\n"}), Meta.human(at: at))},
       {:group,
        [
@@ -441,7 +480,7 @@ defmodule Geex.LedgerTest do
            Meta.new(@agent, at: at, reconcile: Map.put(stamp.(2), :chain, ["u1", nil]))
          )
        ], "disk"},
-      {:rename, "/g"}
+      {:rename, <<"/g", 0xE9>>}
     ]
 
     Enum.map(entries, &(&1 |> Codec.encode(at) |> String.trim_trailing("\n")))
@@ -483,7 +522,8 @@ defmodule Geex.LedgerTest do
     words = ~w(human external result undo insert a) ++ ["", "é"]
 
     keys =
-      ~w($b64 agent llm extension text group chain harness session during turn_id seq name args)
+      ~w($b64 path path_b64 agent llm extension text group chain harness session during turn_id) ++
+        ~w(seq name args)
 
     leaf =
       one_of([constant(nil), boolean(), integer(), constant(1.5), member_of(words)])

@@ -273,7 +273,8 @@ defmodule Geex.LastSessionTest do
   # ADR-0044: what is kept reads back as it was, and rebuilds the same panes.
   property "encode, JSON and decode give back the panes" do
     pids = for _ <- 1..4, do: spawn(fn -> :ok end)
-    paths = for n <- 1..4, do: "/p/f#{n}.txt"
+    # A name can be any bytes: one that isn't UTF-8 stopped the whole session from being kept.
+    paths = ["/p/a.txt", "/p/é.txt", <<"/p/caf", 0xE9, ".txt">>, <<"/", 0xFF, "/b.txt">>]
     path_of = Map.new(Enum.zip(pids, paths))
 
     check all(
@@ -286,12 +287,15 @@ defmodule Geex.LastSessionTest do
           ) do
       ps = %{split: split, panes: panes, pane: pane, next: n + 1}
 
-      {:ok, saved} =
+      kept =
         ps
         |> LastSession.encode(&path_of[&1], tree_w, edits_h)
         |> JSON.encode!()
         |> JSON.decode!()
-        |> LastSession.decode()
+
+      # geex 0.9 doesn't take a session with a tab whose path isn't a string.
+      for {_, pane} <- kept["panes"], tab <- pane["tabs"], do: assert(is_binary(tab["path"]))
+      {:ok, saved} = LastSession.decode(kept)
 
       assert {saved.tree_w, saved.edits_h} == {tree_w, edits_h}
       assert LastSession.panes(saved, Map.new(Enum.zip(paths, pids))) == ps

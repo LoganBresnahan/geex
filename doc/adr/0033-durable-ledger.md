@@ -245,7 +245,10 @@ Choices made building it, within the decisions above:
   through `parse/1`, non-UTF-8 strings as `{"$b64": …}`); `Geex.Ledger.Restore` (pure: folds
   lines through `Geex.History`, verifies `sync`/`close` hashes, reports where it stopped and the
   byte offset to cut back to); `Geex.Ledger` (the file, the lock, append, fsync, load and
-  repair). `Geex.Buffer` records one entry per transition.
+  repair). `Geex.Buffer` records one entry per transition. *Amended 2026-12-12 (BUG-63):* a path is
+  always a string, since 0.9.0 and before take anything else for damage and stop at that line. One that
+  isn't UTF-8 is `path` as geex shows it, with its bytes in `path_b64`; so in the kept session and the
+  edits list.
 - **The lock is claimed when the buffer opens,** not on its first write. Loading may repair the
   file (cut a torn line, set a corrupt one aside), and doing that while another geex is
   mid-write would damage its ledger. Without the lock, a buffer reads the ledger but never

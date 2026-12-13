@@ -95,6 +95,9 @@ points at it), then `exec`s `erts-*/bin/erlexec` directly, with no other shell i
 - *2026-12-12 (BUG-58):* it first asks `pwd -P` where it is. In a folder that was deleted the VM
   can't start, and ended with its loader's error and a crash dump; the launcher says so instead and
   exits 1. `geex self` (§4) comes before, and still works there.
+- *2026-12-12 (BUG-63):* in a folder whose path isn't UTF-8 the VM starts but can't say where it is, and
+  Plug, which asks, stopped the start with a crash dump. `config/runtime.exs` is read before any
+  application starts: it says so and exits 1.
 - No cookie: geex never starts distribution, and a cookie published in a tarball would be
   everyone's. `package/1` removes it, and Mix's own scripts (`bin/geex.bat`, `releases/V/elixir`,
   `iex`, `env.sh`, `remote.vm.args`, `start_clean.*`).

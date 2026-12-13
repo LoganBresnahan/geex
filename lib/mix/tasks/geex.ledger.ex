@@ -65,7 +65,7 @@ defmodule Mix.Tasks.Geex.Ledger do
             [l.open && "open", l.spooled > 0 && "spooled #{l.spooled}", l.orphan && "orphan"]
             |> Enum.filter(& &1)
 
-          IO.puts("#{l.key}  #{l.path || "(no path)"}")
+          IO.puts("#{l.key}  #{String.replace_invalid(l.path || "(no path)")}")
 
           IO.puts(
             "                  #{l.entries} entries, #{kb(l.bytes)}, changed #{when_(l.modified)}" <>

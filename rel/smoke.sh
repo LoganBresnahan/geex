@@ -17,6 +17,9 @@
 #   - in a folder that was deleted, geex says so, exits 1 and leaves no crash dump;
 #   - `geex install json` installs the JSON grammar from the catalog;
 #   - `geex highlight` prints a JSON file in colour, and the same text without the colour;
+#   - on Linux, in the C locale and in a UTF-8 one: it prints a file whose name isn't UTF-8, and one
+#     whose name is but isn't ASCII, and an option that isn't UTF-8 exits 2; in a folder whose name
+#     isn't UTF-8 it says so, exits 1 and leaves no crash dump, and from above it prints a file there;
 #   - where tmux is installed: geex opens the file in a terminal; a `!` command's output shows in
 #     the output pane with its exit, `q` closes it, and `!vim` is refused (ADR-0042); Ctrl-X quits
 #     with status 0;
@@ -136,6 +139,42 @@ grep -q "$esc\[" "$box/out" || fail "geex highlight printed no colour: $(cat "$b
 plain=$(sed "s/$esc\[[0-9;]*m//g" "$box/out")
 [ "$plain" = "$(cat "$file")" ] || fail "geex highlight changed the text: $plain"
 ok "geex highlight coloured the JSON"
+
+# An argument reaches geex as the bytes it was given as, whatever the locale: a name is any bytes on
+# Linux (macOS takes only UTF-8). The VM reads the arguments, so only the program can be asked.
+if [ "$(uname -s)" = Linux ]; then
+  for locale in C C.UTF-8; do
+    for name in "$(printf 'caf\351.json')" "$(printf 'caf\303\251.json')"; do
+      cp "$file" "$box/work/$name"
+      LC_ALL=$locale geex highlight "$box/work/$name" >"$box/named" 2>&1 ||
+        fail "geex highlight $name, LC_ALL=$locale: $(cat "$box/named")"
+      cmp -s "$box/out" "$box/named" || fail "geex highlight $name, LC_ALL=$locale, printed another text"
+      rm "$box/work/$name"
+    done
+    status=0
+    LC_ALL=$locale geex "$(printf -- '--fr\351b')" >/dev/null 2>&1 || status=$?
+    [ "$status" -eq 2 ] || fail "an option that isn't UTF-8 exited $status, not 2, LC_ALL=$locale"
+  done
+  ok "a file is found whatever bytes its name is, in either locale"
+
+  # The VM can't say where it is in a folder with such a name, so config/runtime.exs looks first.
+  dir=$box/work/$(printf 'caf\351')
+  mkdir "$dir"
+  cp "$file" "$dir/in.json"
+  for locale in C C.UTF-8; do
+    status=0
+    (cd "$dir" && LC_ALL=$locale geex in.json) >"$box/named" 2>&1 || status=$?
+    [ "$status" -eq 1 ] ||
+      fail "in a folder whose name isn't UTF-8 geex exited $status, not 1, LC_ALL=$locale: $(cat "$box/named")"
+    grep -q "^geex: the folder you are in, .* isn't UTF-8" "$box/named" ||
+      fail "in a folder whose name isn't UTF-8 geex said, LC_ALL=$locale: $(cat "$box/named")"
+    LC_ALL=$locale geex highlight "$dir/in.json" | cmp -s "$box/out" - ||
+      fail "geex highlight didn't print a file in a folder whose name isn't UTF-8, LC_ALL=$locale"
+  done
+  [ ! -e "$XDG_STATE_HOME/geex/erl_crash.dump" ] ||
+    fail "a crash dump, started in a folder whose name isn't UTF-8"
+  ok "in a folder whose name isn't UTF-8 it says so and exits 1, and from above it opens a file there"
+fi
 
 if command -v tmux >/dev/null 2>&1; then
   tmux -L geex-smoke new-session -d -s g -x 100 -y 20 \

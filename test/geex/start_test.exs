@@ -34,6 +34,21 @@ defmodule Geex.StartTest do
     on_exit(fn -> if Process.whereis(name), do: Process.unregister(name) end)
   end
 
+  test "a file whose name isn't UTF-8 opens, and is saved back to the same name", %{dir: dir} do
+    name = <<"caf", 0xE9, ".txt">>
+    path = Path.join(dir, name)
+    File.write!(path, "a\n")
+
+    Geex.open_paths([path])
+    assert [%{pid: pid, path: ^path}] = Session.buffers()
+    {:ok, cmd} = Geex.Commands.Insert.parse(%{line: 0, col: 0, text: "x"})
+    {:ok, _} = Geex.Dispatch.run(Command.put_meta(cmd, Command.Meta.human()))
+    {:ok, _} = Buffer.save(pid)
+    assert File.read!(path) == "xa\n"
+    {:ok, names} = :file.list_dir_all(dir)
+    assert Enum.sort(names -- [name]) == [~c"a.txt", ~c"b.txt", ~c"loop"]
+  end
+
   describe "a file that can't be opened" do
     test "alone: a scratch buffer is shown, and the loop is told which file and why", %{dir: dir} do
       stand_in_for(Loop)

@@ -96,9 +96,12 @@ defmodule Geex.Watch do
     if program = System.find_executable(name) do
       # The port's exit arrives as a message. The owner is the parent: its exit stops the watch.
       Process.flag(:trap_exit, true)
-      {:ok, args} = FSInotify.parse_options(dirs: dirs, recursive: false)
+      # The folders are added here, as the bytes they are: the library makes characters of them,
+      # and raises on a name that isn't UTF-8, which stopped the watch of every folder beside it.
+      {:ok, args} = FSInotify.parse_options(dirs: [], recursive: false)
+      args = [program | args ++ Enum.map(dirs, &Path.absname/1)]
       sh = System.find_executable("sh") || "/bin/sh"
-      args = ["-c", @script, "geex-watch", log || "", program | args]
+      args = ["-c", @script, "geex-watch", log || "" | args]
       port = Port.open({:spawn_executable, sh}, [:binary, :exit_status, line: 16_384, args: args])
       {:ok, %{port: port, owner: owner, dirs: dirs}}
     else

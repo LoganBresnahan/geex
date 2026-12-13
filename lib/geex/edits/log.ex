@@ -22,6 +22,8 @@ defmodule Geex.Edits.Log do
   or one another instance is making now), and any line that isn't a row.
   """
 
+  alias Geex.Ledger.Codec
+
   @rotate_bytes 512 * 1024
 
   @doc "`$XDG_STATE_HOME/geex/edits.jsonl`, else `~/.local/state/geex/edits.jsonl`."
@@ -115,14 +117,15 @@ defmodule Geex.Edits.Log do
   """
   @spec encode(map()) :: String.t()
   def encode(row) do
-    JSON.encode!(%{
-      v: 1,
-      path: row.path,
-      who: encode_who(row.who),
-      at: NaiveDateTime.to_iso8601(row.at),
-      sha256: row.sha256,
-      tool_use: row.tool_use
-    }) <> "\n"
+    fields = %{
+      "v" => 1,
+      "who" => encode_who(row.who),
+      "at" => NaiveDateTime.to_iso8601(row.at),
+      "sha256" => row.sha256,
+      "tool_use" => row.tool_use
+    }
+
+    JSON.encode!(Map.merge(fields, Codec.path(row.path))) <> "\n"
   end
 
   defp encode_who({:agent, who}), do: %{agent: who}
@@ -140,8 +143,9 @@ defmodule Geex.Edits.Log do
   """
   @spec decode(String.t()) :: {:ok, map()} | :error
   def decode(line) do
-    with {:ok, %{"v" => 1, "path" => path, "who" => who, "at" => at} = m}
-         when is_binary(path) and is_binary(at) <- JSON.decode(line),
+    with {:ok, %{"v" => 1, "who" => who, "at" => at} = m}
+         when is_binary(at) <- JSON.decode(line),
+         {:ok, path} <- Codec.unpath(m),
          {:ok, who} <- decode_who(who),
          {:ok, at} <- NaiveDateTime.from_iso8601(at),
          sha256 when is_nil(sha256) or is_binary(sha256) <- m["sha256"],

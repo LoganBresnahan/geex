@@ -38,6 +38,13 @@ defmodule Geex.FinderTest do
     assert Finder.match("", "a", 10) == []
   end
 
+  test "a name that isn't UTF-8 is found, and the others beside it" do
+    latin1 = "docs/caf" <> <<0xE9>> <> ".txt"
+    packed = Finder.pack([latin1, "hist.txt"])
+    assert Finder.match(packed, "caf", 10) == [latin1]
+    assert Finder.match(packed, "hist", 10) == ["hist.txt"]
+  end
+
   test "a match in the file name beats one across directories; ties go to the shorter path" do
     packed = Finder.pack(["loop/x.ex", "lib/geex/loop.ex", "a/loop.ex", "l/o/o/p.ex"])
 

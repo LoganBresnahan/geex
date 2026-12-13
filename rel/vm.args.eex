@@ -1,5 +1,5 @@
-## Flags for the installed binary's VM (ADR-0036). Burrito's launcher already passes
-## -noshell; these are what `Geex.run/1`'s `--erl` flags add under `mix run`.
+## Flags for the installed binary's VM (ADR-0036). The launcher already passes -noshell; -noinput
+## and +Bd are what `Geex.run/1`'s `--erl` flags add under `mix run`.
 
 ## Keep the Erlang shell's input driver off stdin, so `:prim_tty` owns the terminal.
 -noinput
@@ -8,3 +8,8 @@
 ## BEAM's BREAK menu on the terminal. Ctrl-C itself sends no SIGINT: `Geex.TerminalIO` turns
 ## the tty's signal keys off, so it reaches the keymap as a key (BUG-3).
 +Bd
+
+## A name is UTF-8 whatever the locale says. In the C locale (a container's, or an SSH session's
+## that was given none) the VM reads names as latin1, so in a folder named dér geex looked in one
+## that isn't there: the tree was empty, and so was the file it was given.
++fnu

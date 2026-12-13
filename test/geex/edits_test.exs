@@ -177,6 +177,20 @@ defmodule Geex.EditsTest do
       assert length(Edits.rows(e2)) == 4
     end
 
+    # Its line couldn't be written, which ended the list's process, and this run's rows with it.
+    test "a row for a file whose name isn't UTF-8 comes back too", %{tmp_dir: dir} do
+      file = Path.join(dir, "edits.jsonl")
+      {e, pid} = start_kept(file)
+      Edits.saved("/r/a.ex", e)
+      Edits.saved(<<"/r/caf", 0xE9, ".ex">>, e)
+      assert [{<<"/r/caf", 0xE9, ".ex">>, :you}, {"/r/a.ex", :you}] = rows = whos(e)
+      stop_supervised!(e)
+      refute Process.alive?(pid)
+
+      {e2, _} = start_kept(file)
+      assert whos(e2) == rows
+    end
+
     @tag :capture_log
     test "a torn last line and lines that aren't rows are skipped; geex carries on",
          %{tmp_dir: dir} do

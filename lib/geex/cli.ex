@@ -83,6 +83,20 @@ defmodule Geex.CLI do
   def standalone?, do: Application.get_env(:geex, :standalone) == true
 
   @doc """
+  One of `:init.get_plain_arguments/0`, as the bytes it was given as. The VM reads an argument as
+  UTF-8 (`+fnu`, `rel/vm.args.eex`), and one that isn't (a file's name can be any bytes) comes as
+  what it could read and the rest.
+
+      iex> Geex.CLI.argument(~c"café.txt")
+      "café.txt"
+      iex> Geex.CLI.argument({:error, ~c"caf", <<0xE9, ".txt">>})
+      <<"caf", 0xE9, ".txt">>
+  """
+  @spec argument(charlist() | {:error | :incomplete, charlist(), binary()}) :: binary()
+  def argument({_error, read, rest}), do: List.to_string(read) <> rest
+  def argument(chars), do: List.to_string(chars)
+
+  @doc """
   Parse the binary's arguments. Pure.
 
       iex> Geex.CLI.parse([])
@@ -158,7 +172,7 @@ defmodule Geex.CLI do
         System.halt(0)
 
       {:error, message} ->
-        IO.puts(:stderr, message)
+        IO.puts(:stderr, String.replace_invalid(message))
         IO.write(:stderr, @usage)
         System.halt(2)
 
@@ -379,7 +393,8 @@ defmodule Geex.CLI do
             :ok
 
           {:error, reason} ->
-            IO.puts(:stderr, "geex install #{arg}: #{Geex.Install.describe(reason)}")
+            message = "geex install #{arg}: #{Geex.Install.describe(reason)}"
+            IO.puts(:stderr, String.replace_invalid(message))
             :error
         end
       end
@@ -435,7 +450,7 @@ defmodule Geex.CLI do
       0
     else
       {:error, message} ->
-        IO.puts(:stderr, "geex highlight #{path}: #{message}")
+        IO.puts(:stderr, "geex highlight #{String.replace_invalid(path)}: #{message}")
         1
     end
   end

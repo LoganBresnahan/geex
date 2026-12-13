@@ -35,9 +35,15 @@ defmodule Geex.Fuzzy do
   """
   @spec score(String.t(), String.t()) :: non_neg_integer() | nil
   def score(candidate, query) when is_binary(candidate) and is_binary(query) do
-    c = candidate |> String.downcase() |> String.to_charlist()
-    q = query |> String.downcase() |> String.to_charlist()
-    walk(c, q, ?\s, 0, 0)
+    walk(chars(candidate), chars(query), ?\s, 0, 0)
+  end
+
+  # A file's name can be any bytes: what isn't UTF-8 in one is U+FFFD here, as it is drawn.
+  defp chars(text) do
+    case text |> String.downcase() |> :unicode.characters_to_list() do
+      chars when is_list(chars) -> chars
+      _not_utf8 -> text |> String.replace_invalid() |> chars()
+    end
   end
 
   # query exhausted → all chars matched; `acc` is the score.

@@ -8,6 +8,35 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-63 — A name that isn't UTF-8 ends geex, and without a locale any name with an accent is another file  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, starting the installed
+  program in odd ways. On Linux a name can be any bytes, and those from old archives and other systems'
+  disks often aren't UTF-8. In every release up to 0.9.0.
+- **Symptom,** for a name like `caf\xe9`, which is "café" in Latin-1:
+  - `geex` on such a file ends with a crash dump. Opened from the tree, its tab closes at the first key
+    typed, and the key is lost.
+  - With a folder like that in a project, files made outside geex don't show in its tree.
+  - With one such file in a project, `Alt+F` doesn't search: it goes on showing the first files of the list,
+    whatever is typed.
+  - Started inside one, geex ends with 15 lines of the VM's error and a crash dump, for `--version` too.
+  - In the C locale, which a container has, and an SSH session that was given none, `geex café.txt` shows
+    an empty file named `cafÃ©.txt`, and inside a folder with an accent in its name the tree is empty.
+- **Cause (verified):** the VM makes characters of names, by the locale. An argument that isn't UTF-8 it
+  hands over in two pieces, what it could read and the rest, which geex took for text. The ledger, the kept
+  session and the edits list wrote a path as JSON, which has to be UTF-8. The library that starts
+  `inotifywait` made characters of the folders, and the finder made them of every path it looks through. And
+  in a folder whose path isn't UTF-8 the VM can't say where it is, which Plug asks as it starts.
+- **Fix:** geex puts such an argument together again, and names the folders to `inotifywait` itself. The
+  finder finds such a file by the rest of its name. Those three files hold its path as geex shows it, and
+  the bytes beside it. The installed program tells the VM that names are UTF-8, whatever the locale
+  (`+fnu`). Started in a folder whose path isn't, geex says so in two lines and exits 1. From above, it
+  opens what is in there like anything else.
+- **What remains:** outside a git project the tree leaves such names out. And after a rollback to 0.9.0, its
+  session comes back without the tabs of such files.
+
+---
+
 ## BUG-62 — A file changed while geex is opening it isn't marked as changed  ✅ FIXED (2026-12-12)
 
 - **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, in a review of the start.

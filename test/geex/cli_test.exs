@@ -88,9 +88,25 @@ defmodule Geex.CLITest do
         end)
 
       assert err =~ "no such file"
+
+      err =
+        ExUnit.CaptureIO.capture_io(:stderr, fn ->
+          assert CLI.highlight([Path.join(dir, <<"caf", 0xE9, ".json">>)]) == 1
+        end)
+
+      assert err =~ "caf\uFFFD.json: no such file"
       err = ExUnit.CaptureIO.capture_io(:stderr, fn -> assert CLI.highlight([]) == 2 end)
       assert err =~ "usage"
     end
+  end
+
+  test "install/1 names the path it couldn't install, whatever its bytes" do
+    err =
+      ExUnit.CaptureIO.capture_io(:stderr, fn ->
+        assert CLI.install([<<"./caf", 0xE9>>]) == 1
+      end)
+
+    assert err =~ "geex install ./caf\uFFFD: "
   end
 
   describe "quitting under the binary" do

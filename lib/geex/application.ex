@@ -7,7 +7,7 @@ defmodule Geex.Application do
   def start(_type, _args) do
     # The installed binary runs the editor from here and never returns (ADR-0036, `Geex.CLI`).
     if Geex.CLI.standalone?() do
-      argv = Enum.map(:init.get_plain_arguments(), &List.to_string/1)
+      argv = Enum.map(:init.get_plain_arguments(), &Geex.CLI.argument/1)
       Geex.CLI.main(argv, &start_tree/0)
     else
       start_tree()

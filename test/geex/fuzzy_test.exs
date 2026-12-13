@@ -16,6 +16,13 @@ defmodule Geex.FuzzyTest do
       assert Fuzzy.match?("COPY", "py")
     end
 
+    test "a candidate that isn't UTF-8, as a file's name may be, matches by the rest of it" do
+      name = "caf" <> <<0xE9>> <> " noir"
+      assert Fuzzy.match?(name, "cafn")
+      refute Fuzzy.match?(name, "cafe")
+      assert Fuzzy.score(name, "noir") == Fuzzy.score("caf\uFFFD noir", "noir")
+    end
+
     test "the empty query matches anything" do
       assert Fuzzy.match?("anything", "")
       assert Fuzzy.match?("", "")

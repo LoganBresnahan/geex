@@ -9411,3 +9411,35 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
 - `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2181 tests + 109
   properties + 263 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
 - **Not checked:** a machine that really slept.
+
+### 2026-12-12 — Any name a file can have (BUG-63)
+
+- **Live, a release build of `1b603ba` against one of this,** in a private tmux with scratch files and
+  state:
+
+  | | `1b603ba` | this |
+  |---|---|---|
+  | `geex $'caf\xe9.txt'` | exit 1, a crash dump | opens as `caf�.txt`; what is typed is saved to the same name |
+  | the same from the tree, one key typed | the tab closes, the key is lost | typed |
+  | `LC_ALL=C geex café.txt` in a folder `dér` | a tab `cafÃ©.txt` without text, "no files" in the tree | the file, and the tree |
+  | a folder `caf\xe9/` in the project, a file made by another program | "can't watch", and it doesn't show | it shows |
+  | `Alt+F` and `hist` in a project with one such file | every file, whatever is typed | `hist.txt`; `noir` finds `caf� noir.txt` |
+  | started inside `caf\xe9/` | 15 lines, exit 1, a crash dump after 3 to 4 s | two lines, exit 1, no dump |
+
+  The `Alt+F` row is this checkout's. The last one also in the C locale, below such a folder, through a
+  link to it, with `GEEX_SERVE=1`, and in a terminal. From above, `geex $'caf\xe9'` opens it, and all in it
+  can be edited and saved.
+- **Asked of the VM itself:** an argument that isn't UTF-8 comes as `{:error, read, rest}`, and
+  `:file.get_cwd/0` in such a folder as `{:ok, {:error, _}}`.
+- **Back to 0.9.0 with `geex self rollback`,** by a second session: such a file open in a tab, and another in
+  a folder `d\xe9/`, renamed and typed in without a save. A first version wrote the path as bytes alone, and
+  0.9.0 dropped the whole session for it, and the history from the rename on, what was typed with it. With
+  the name beside the bytes 0.9.0 brings back the other tabs, all of the history and the unsaved edit.
+- **The codec's own examples** weren't run by any test, and now are.
+- **The tests** give the codec, the kept session and the edits list paths of any bytes, and start two VMs
+  in such a folder. `rel/smoke.sh` asks the installed program, on Linux, in the C locale and in a UTF-8 one.
+  It passed with this build.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2192 tests + 109
+  properties + 265 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+- **Not checked:** macOS, which takes only UTF-8 names, and `shellcheck` on the new lines of `smoke.sh`:
+  CI has it.
