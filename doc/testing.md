@@ -9451,3 +9451,14 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
   never had this.
 - `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2193 tests + 109
   properties + 265 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+
+### 2026-12-12 — Outside a git project too, every name is listed (BUG-63)
+
+- **Live, the installed `a298bd9` against this checkout,** in a folder that isn't a git repository, with
+  `caf\xe9.txt` and `docs/caf\xe9 noir.txt` in it: `Alt+F` and `caf` says "no files match" there, and
+  lists both here.
+- **The tests** list such a file and a folder, in a git project and outside one. A folder with nothing else
+  in it was also taken for an empty one when you asked to delete it.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2195 tests + 109
+  properties + 265 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+- **Not checked:** macOS, which takes only UTF-8 names.

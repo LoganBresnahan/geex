@@ -33,9 +33,10 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 - **Any name a file can have is fine.** On Linux a name needn't be UTF-8, and `geex` ended with a crash on
   one that wasn't; one opened from the tree lost its tab at the first key typed. With one such file in a
   project `Alt+F` showed the same files whatever you typed, and with such a folder the tree didn't follow
-  the project. In the C locale, as in a container or over SSH, a name with an accent opened an empty file,
-  and in a folder named so the tree was empty. Only to start inside a folder whose name isn't UTF-8 is
-  still not possible, and geex says so where it ended with a crash dump (BUG-63).
+  the project; outside a git project neither of them listed such a name. In the C locale, as in a container
+  or over SSH, a name with an accent opened an empty file, and in a folder named so the tree was empty.
+  Only to start inside a folder whose name isn't UTF-8 is still not possible, and geex says so where it
+  ended with a crash dump (BUG-63).
 - **A file changed while geex was starting is marked as changed.** With a slow file among those it
   opened, one that an agent or a script wrote meanwhile went on showing its old text, with nothing in the
   edits pane (BUG-62, ADR-0034).

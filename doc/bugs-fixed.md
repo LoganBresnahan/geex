@@ -44,8 +44,9 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
   the bytes beside it. The installed program tells the VM that names are UTF-8, whatever the locale
   (`+fnu`). Started in a folder whose path isn't, geex says so in two lines and exits 1. From above, it
   opens what is in there like anything else.
-- **What remains:** outside a git project the tree leaves such names out. And after a rollback to 0.9.0, its
-  session comes back without the tabs of such files.
+- **After a review, the same day:** outside a git project the tree and `Alt+F` left such files and folders
+  out, with no word: so does the VM's own way to list a folder. geex now asks for every name.
+- **What remains:** after a rollback to 0.9.0, its session comes back without the tabs of such files.
 
 ---
 

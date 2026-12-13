@@ -33,6 +33,15 @@ defmodule Geex.TreeTest do
     assert Tree.list(dir) == [".config/app/x.toml", ".env", ".hidden/secret", "b.txt", "lib/a.ex"]
   end
 
+  for mode <- [:walk, :git] do
+    test "#{mode}: a name that isn't UTF-8 is listed, a folder's too", %{dir: dir} do
+      if unquote(mode) == :git, do: git(dir, ["init", "-q"])
+      paths = ["b.txt", <<"caf", 0xE9, ".txt">>, <<"d", 0xE9, "/a.txt">>]
+      for path <- paths, do: put(dir, path)
+      assert Tree.list(dir) == paths
+    end
+  end
+
   # BUG-24: a link to a file is a file; a link to a folder is a folder not listed until opened;
   # a link that names nothing is left out. Inside a work tree and outside one alike.
   for mode <- [:walk, :git] do

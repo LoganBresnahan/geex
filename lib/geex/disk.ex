@@ -88,10 +88,13 @@ defmodule Geex.Disk do
     end
   end
 
-  @doc "`File.ls/1`, without the file server."
+  @doc """
+  `File.ls/1`, without the file server and with every name: `File.ls/1` leaves out one that isn't
+  UTF-8.
+  """
   @spec ls(Path.t()) :: {:ok, [String.t()]} | {:error, File.posix()}
   def ls(path) do
-    case :prim_file.list_dir(IO.chardata_to_string(path)) do
+    case :prim_file.list_dir_all(IO.chardata_to_string(path)) do
       {:ok, names} -> {:ok, Enum.map(names, &IO.chardata_to_string/1)}
       error -> error
     end

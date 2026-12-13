@@ -52,6 +52,10 @@ defmodule Geex.DiskTest do
       File.write!(Path.join(dir, "plain"), "")
       assert {:ok, names} = Disk.ls(dir)
       assert Enum.sort(names) == Enum.sort(File.ls!(dir))
+      # `File.ls/1` leaves this one out.
+      latin1 = <<"caf", 0xE9>>
+      File.mkdir_p!(Path.join([dir, "sub", latin1]))
+      assert Disk.ls(Path.join(dir, "sub")) == {:ok, [latin1]}
       assert Disk.ls(Path.join(dir, "nope")) == File.ls(Path.join(dir, "nope"))
       assert Disk.ls(Path.join(dir, "plain")) == File.ls(Path.join(dir, "plain"))
 
