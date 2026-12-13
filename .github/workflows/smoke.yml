@@ -38,7 +38,18 @@ jobs:
       # must die with a SIGKILLed geex.
       - name: Install tmux
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y tmux inotify-tools; else brew install tmux; fi
+          case $RUNNER_OS-$RUNNER_ARCH in
+            Linux-*) sudo apt-get install -y tmux inotify-tools ;;
+            macOS-ARM64) brew install tmux ;;
+            # Homebrew has no tmux built for Intel Macs any more, and compiles it with OpenSSL and the
+            # rest for longer than the smoke may take. So the tmux project's own build, by its sum.
+            macOS-X64)
+              curl -fsSLo "$RUNNER_TEMP/tmux.tar.gz" https://github.com/tmux/tmux-builds/releases/download/v3.8a/tmux-3.8a-macos-x86_64.tar.gz
+              echo "d672f75b75151c27554ba0bd2ed18077db3d4117546381ec38ae5e669b2a2aba  $RUNNER_TEMP/tmux.tar.gz" | shasum -a 256 -c -
+              mkdir "$RUNNER_TEMP/tmux"
+              tar -xzf "$RUNNER_TEMP/tmux.tar.gz" -C "$RUNNER_TEMP/tmux"
+              echo "$RUNNER_TEMP/tmux" >> "$GITHUB_PATH" ;;
+          esac
 
       - name: Smoke
         env:

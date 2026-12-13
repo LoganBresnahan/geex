@@ -241,7 +241,9 @@ release's own runners and after publishing (`smoke.yml`, on fresh runners, from 
 - `geex --version` is the tag's version;
 - `geex install json` from the catalog, then `geex highlight` on a JSON file prints colour;
 - where tmux is installed (CI installs it on Linux and macOS runners), geex starts in tmux on a
-  file and shows it, `Ctrl-X` quits with 0, and the log has no `terminating` lines;
+  file and shows it, `Ctrl-X` quits with 0, and the log has no `terminating` lines. *Since 2026-12-12* the
+  Intel Mac runner takes the tmux project's own build, pinned by its sha256: Homebrew has none for Intel
+  Macs any more, and compiling it there outlasts the smoke's 20 minutes;
 - `install.sh --uninstall` removes it.
 
 **Amended 2026-10-19: no bosun in geex; the smoke checks that the watchers die with the VM.**
