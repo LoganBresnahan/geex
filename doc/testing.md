@@ -9532,3 +9532,36 @@ is no catalog release. What did change is in the changelog.
   properties + 266 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
 - **Not yet:** this machine's build and its smoke (`mix geex.deploy`), and the `v0.10.0` tag with its release
   run and the smoke from the public URL.
+
+### 2026-12-12 — 0.10.0 published, smoke green; deployed and installed (ADR-0041)
+
+- **Before the tag**, `mix geex.deploy` built and installed `0.10.0+b09d0f78.c7aa985b` from `b09d0f7`, and
+  `rel/smoke.sh --version 0.10.0+b09d0f78.c7aa985b` on its package passed, its new checks among them: a folder
+  that was deleted, and names that aren't UTF-8, in the C locale and in a UTF-8 one. CI on `b09d0f7` green
+  (49053520195), and the release workflow dry on the same commit, all four targets (49053528155).
+- **Live**, the installed build in a private tmux with scratch state: a file, typing, `Ctrl-O`, undo and redo, a
+  change from outside taken in with `Alt+D`, `Ctrl-X` back to a usable prompt, a folder and a bare `geex`,
+  `--frob` (2), the discovery file `0600` while it runs and gone after, and no warning in the log. With an empty
+  data folder, all 17 languages and Birds of Paradise installed from the public `catalog-v4`, and
+  `geex highlight` gave a Markdown file with seven languages in its fences, front matter and a script in HTML
+  their colours. A file with a Latin-1 name was found with `Alt+F`, typed in and saved.
+- **Upgrade and rollback with the release build:** the same second session, from the public 0.9.0. The
+  first screen is the same after the update, after `geex self rollback` and after updating again, but for which
+  start message shows, and so is the edits pane. 599 undo and redo steps through 15 files agree after the
+  rollback, and 763 after the second update. Names that aren't UTF-8 and ledgers the new version had compacted
+  read the same, and no log has a warning. Two more random histories, 16,160 steps: no difference. In 40,000
+  random merges the new version gives up slightly fewer unsaved lines to the disk's than 0.9.0, 11,576 against
+  11,906, and neither lost one added on disk.
+- **v0.10.0** tagged ("geex 0.10.0") on `b09d0f7` and pushed: release run 49054087335 green in seven minutes,
+  with four builds, the publish, and six post-release smokes from the public URL, the Intel Mac's among them.
+  Latest is v0.10.0: four tarballs, install.sh, SHA256SUMS.
+- **Installed** with `geex self update`: `geex 0.10.0`, the deploy's build kept as previous, `0.9.0+a298bd9d`
+  removed (no geex was running). The live checks again on the public build; and on a copy of the maintainer's
+  own state, their kept sessions: every tab back, nothing to say about any file, no warning.
+- **The public release, by the second session:** a plain `geex self update` from 0.9.0, and the same path with
+  the same numbers. All 146 of geex's and the library's modules have the same code as in the build checked
+  before the tag; the native library is GitHub's own, and colours six files alike.
+- **Found meanwhile, and open:** a release carries no licence texts, its own or of what it ships (BUG-68). 0.9.0
+  is the same.
+
+**Not checked:** the macOS and arm64 builds beyond CI's smokes.

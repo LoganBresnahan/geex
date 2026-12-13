@@ -12,6 +12,22 @@ what was ruled out.
 
 ---
 
+## BUG-68 — A release doesn't carry the licences of what is in it
+
+- **Status:** open. Found 2026-12-12, while 0.10.0 was being published. The public 0.9.0 is the same.
+- **Symptom:** nothing you see as geex runs. But its tarball holds no licence at all: not geex's own `LICENSE`
+  and `NOTICE`, nor those of what it ships: Erlang/OTP and Elixir; OpenSSL and, on Linux, ncurses, both linked
+  in; the Hex packages; and the Rust crates in the highlighter's library, tree-sitter and wasmtime among them.
+  Most of those licences ask that their text go with a copy.
+- **Cause (verified):** `mix release` copies an application's compiled code and its `priv`, and geex's own
+  steps add the launcher, `install.sh` and the captAInHook payload. Nothing gathers licences.
+- **Recommended fix:** a release step that puts them all in one folder. geex's are in the repo, most of the Hex
+  packages carry theirs, and those of OTP, Elixir, OpenSSL and ncurses come with the sources
+  `rel/build-runtime.sh` downloads. The 150 or so crates need a tool that lists them, such as `cargo about`: a
+  new build dependency, so the maintainer's call.
+
+---
+
 ## BUG-28 — Keys typed while the screen was stalled arrive together, and Esc then a letter reads as Alt+letter
 
 - **Status:** parked (2026-12-11, at the maintainer's word; to revisit if it shows outside a
