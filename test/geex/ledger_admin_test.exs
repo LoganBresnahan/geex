@@ -204,6 +204,25 @@ defmodule Geex.LedgerAdminTest do
       assert capture_io(fn -> task.(["list"]) end) =~ "no ledgers"
     end
 
+    # In a VM of its own, where only what reading a ledger needs is loaded: the running editor has
+    # every module, and its atoms with them.
+    test "a ledger that holds a revert is read", ctx do
+      File.write!(ctx.doc, "a\nb\nc\n")
+      buf = open(ctx)
+      File.write!(ctx.doc, "a\nB\nc\n")
+      {:reconciled, _} = Reconcile.reconcile(buf, "a\nB\nc\n")
+      {:ok, _, %{hunks: 1}} = Buffer.revert(buf, 1, :hunk)
+      close(buf)
+
+      code = "IO.inspect(Geex.Ledger.list(hd(System.argv())), limit: :infinity)"
+      ebin = Path.dirname(:code.which(Ledger))
+
+      {out, status} =
+        System.cmd("elixir", ["-pa", ebin, "-e", code, "--", ctx.ledger], stderr_to_stdout: true)
+
+      assert {status, out =~ "doc.txt"} == {0, true}, out
+    end
+
     test "a file whose name isn't UTF-8 is listed", ctx do
       File.mkdir_p!(ctx.ledger)
       opened = {:open, %{path: <<"/r/caf", 0xE9, ".txt">>, base: "", geex: "0.1.0"}}

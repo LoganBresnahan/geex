@@ -39,6 +39,10 @@ defmodule Geex.Ledger.Codec do
 
   @commands Map.new([Insert, Delete, Replace, Edit], &{Atom.to_string(&1.__command__().name), &1})
 
+  # A revert's scope by name: `mix geex.ledger` loads little besides this module, so the atoms are
+  # its own, not whatever happens to exist.
+  @scopes %{"hunk" => :hunk, "call" => :call}
+
   @agent_keys %{
     "harness" => :harness,
     "session" => :session,
@@ -394,8 +398,8 @@ defmodule Geex.Ledger.Codec do
   defp reverts(nil), do: {:ok, nil}
 
   defp reverts(%{"group" => group, "scope" => scope})
-       when is_integer(group) and group > 0 and scope in ["hunk", "call"],
-       do: {:ok, %{group: group, scope: String.to_existing_atom(scope)}}
+       when is_integer(group) and group > 0 and is_map_key(@scopes, scope),
+       do: {:ok, %{group: group, scope: @scopes[scope]}}
 
   defp reverts(_), do: {:error, "malformed reverts"}
 

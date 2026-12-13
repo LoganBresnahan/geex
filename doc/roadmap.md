@@ -12,7 +12,7 @@ undo, replay, collab, provenance, MCP export, and the dogfood loop all fall out 
 
 ## Where we are
 
-**Current (2026-12-12):** 2192 tests + 109 properties + 265 doctests green, `--warnings-as-errors`
+**Current (2026-12-12):** 2193 tests + 109 properties + 265 doctests green, `--warnings-as-errors`
 clean, under Elixir 1.20.5. The latest release is 0.9.0 (2026-12-08), naming the catalog's
 `catalog-v4`. What has landed since is under "Unreleased" in [CHANGELOG.md](../CHANGELOG.md).
 

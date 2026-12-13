@@ -8,6 +8,18 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-64 — `mix geex.ledger` stops at a ledger that holds an `Alt+R`  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, checking a rollback. In
+  every release, though only a checkout of the source has the task: the editor itself reads such a ledger.
+- **Symptom:** `mix geex.ledger list`, or `compact`, ends with an error and lists nothing, as soon as one
+  ledger has a change that was taken back with `Alt+R`.
+- **Cause (verified):** the codec turned a revert's scope into an atom that has to exist already, and the
+  module that names it isn't loaded in the task.
+- **Fix:** the codec names the two scopes itself.
+
+---
+
 ## BUG-63 — A name that isn't UTF-8 ends geex, and without a locale any name with an accent is another file  ✅ FIXED (2026-12-12)
 
 - **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, starting the installed

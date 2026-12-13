@@ -28,6 +28,8 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 
 ### Fixed
 
+- **`mix geex.ledger` reads every ledger.** `list` and `compact` ended with an error when one of them held a
+  change taken back with `Alt+R` (BUG-64).
 - **Any name a file can have is fine.** On Linux a name needn't be UTF-8, and `geex` ended with a crash on
   one that wasn't; one opened from the tree lost its tab at the first key typed. With one such file in a
   project `Alt+F` showed the same files whatever you typed, and with such a folder the tree didn't follow

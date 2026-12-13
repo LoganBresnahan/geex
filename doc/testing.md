@@ -9443,3 +9443,11 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
   properties + 265 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
 - **Not checked:** macOS, which takes only UTF-8 names, and `shellcheck` on the new lines of `smoke.sh`:
   CI has it.
+
+### 2026-12-12 — `mix geex.ledger` reads a ledger with a revert in it (BUG-64)
+
+- **A VM of its own** with only the codec's modules loaded, as the task has: a ledger with one `Alt+R` in it
+  failed to read, and now reads. The test does the same. The editor, which loads every module as it starts,
+  never had this.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2193 tests + 109
+  properties + 265 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
