@@ -493,6 +493,18 @@ the page keys still do nothing outside one.
 §1's key is `Alt+P`, which was the next pane (now `Alt+>`). `Alt+Shift+P`, bound to nothing,
 falls back to `Alt+P`, so the old key still opens and closes a preview.
 
+## Amendment (2026-12-12): inline markup is read by range ([ADR-0059](0059-keep-the-syntax-tree.md))
+
+§4 turned a container's line prefixes to spaces before reading a paragraph, because the NIF couldn't
+be given ranges. Now it can: the prefixes are left out of what is read. It is still one call for each
+paragraph, not one for the document as §4 and the Consequences expected. Read together, a `*` in one
+paragraph could open emphasis that the next one closes. The calls take as long as before, 5.0 s for
+195 documents either way.
+
+A code block shows the languages inside its own (the HEEx in an Elixir block), by the one rule the
+editor uses. The alias table is `Geex.Highlight.Injections.language/1`, which the editor reads a
+Markdown file's code blocks by as well.
+
 ## See
 
 The code: `lib/geex/markdown.ex` (`handles/1`, `available/0`, `parse/2`, `rows/2`),

@@ -3,8 +3,9 @@ defmodule Geex.Fixtures do
   The grammars and the theme the tests use ([ADR-0040](../../doc/adr/0040-bare-geex-and-the-catalog.md)
   §1: geex ships none). `test/fixtures/grammars/{elixir,json}` are tree-sitter builds with their
   queries and manifests; `markdown` and `markdown_inline` are the catalog's own packages (the
-  markdown preview's grammars, ADR-0043 §7), and `typescript` the catalog's (geex's TypeScript
-  query, ADR-0056 §2), each rebuilt whenever its recipe's commit moves, and
+  markdown preview's grammars, ADR-0043 §7), and `typescript` (geex's TypeScript query, ADR-0056
+  §2), `html` and `heex` (languages inside others, ADR-0059 §4) the catalog's too, each replaced
+  whenever its recipe's commit moves, and
   `test/fixtures/themes/birds-of-paradise.json` the native theme; NOTICE says where each came
   from.
 
@@ -25,7 +26,8 @@ defmodule Geex.Fixtures do
 
   @doc "The fixture grammars' names."
   @spec grammars() :: [String.t()]
-  def grammars, do: ["elixir", "json", "markdown", "markdown_inline", "typescript"]
+  def grammars,
+    do: ["elixir", "heex", "html", "json", "markdown", "markdown_inline", "typescript"]
 
   @doc "A fixture grammar's directory: `parser.wasm`, `highlights.scm`, `manifest.json`."
   @spec grammar_dir(String.t()) :: Path.t()

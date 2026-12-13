@@ -6,8 +6,34 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 
 ## Unreleased
 
+### Added
+
+- **A language inside another is highlighted.** In a Markdown file, each fenced block in the language it
+  names, the emphasis, links and inline code, HTML, and YAML or TOML front matter; in HTML, scripts and
+  styles; in Elixir, `~H` templates, and the Elixir inside them. The preview's code blocks show them too.
+  Each language needs its own grammar installed, and `markdown_inline` is the one for emphasis, links and
+  inline code: `geex install markdown markdown_inline` (ADR-0059).
+
+### Changed
+
+- **What you type gets its colours sooner.** geex read the whole file again after each change, and now
+  reads what changed. A typed character has its own colour after 43 ms where it took 130 in a 242 KB
+  Elixir file, after 4 where it took 60 in a 505 KB TypeScript one, and after 6 where it took 250 in a 645
+  KB Markdown one. A file's first colours come in about half the time, Markdown's in a little less than
+  before (ADR-0059).
+- **Markdown's headings, emphasis and links have colours in the terminal's own theme,** and its headings
+  and emphasis in Birds of Paradise. A theme ported from Zed names them otherwise than Markdown's grammar
+  does, and geex now tries those names. Headings in the preview follow: in Birds of Paradise they are the
+  theme's orange, where they were its light blue (ADR-0059).
+
 ### Fixed
 
+- **A deeply nested file doesn't end geex.** One thousands of levels deep, as only generated code could
+  be, closed it with a "Segmentation fault": an Erlang file when opened, a Markdown one when previewed.
+  And a long Markdown paragraph with thousands of unclosed `*` or `_`, such as 128 KB of pasted Python
+  signatures, took the preview 23 s and 5.8 GB of memory, and now takes under a second (BUG-60, ADR-0059).
+- **A file with a byte that isn't UTF-8 has colours.** One accent in a Latin-1 file was enough to leave
+  all of it plain, and `geex highlight` crashed on it (BUG-59).
 - **A file geex can't open doesn't take the keyboard with it.** `geex FILE`, where you may not read the
   file, left a screen on which no key worked, `Ctrl-X` included. It now opens an empty buffer and says
   "couldn't open FILE: permission denied", with every key working. Named beside other files, it is

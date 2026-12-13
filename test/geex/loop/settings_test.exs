@@ -189,14 +189,14 @@ defmodule Geex.Loop.SettingsTest do
       assert [%{cells: ["Alt+B ↑  Alt+J ←  Alt+K ↓  Alt+L →", _, "Move"]}] = keys_rows
     end
 
-    test "Markdown's companion is listed after it as the preview's, not as a language" do
-      # ADR-0043 §7: markdown_inline highlights no file; it is what the Markdown preview needs.
+    test "Markdown's companion is listed after it, with what it adds, not as a language" do
+      # markdown_inline is no file's language: it reads a Markdown file's paragraphs (ADR-0059 §4).
       rows = Settings.rows(Settings.open(), %{})
       names = Enum.map(rows, & &1.name)
       at = Enum.find_index(names, &(&1 == "markdown"))
       assert Enum.at(names, at + 1) == "markdown_inline"
       assert [label | _] = Enum.at(rows, at + 1).cells
-      assert label == "Markdown inline (preview)"
+      assert label == "Markdown inline (emphasis, links)"
       assert hd(Enum.at(rows, at).cells) == "Markdown"
     end
 
@@ -207,7 +207,7 @@ defmodule Geex.Loop.SettingsTest do
       [line] =
         out |> String.split("\n") |> Enum.filter(&String.starts_with?(&1, "markdown_inline "))
 
-      assert line =~ "Markdown inline (preview)"
+      assert line =~ "Markdown inline (emphasis, links)"
     end
 
     test "installed rows draw in the palette's accent, highlighted or not" do

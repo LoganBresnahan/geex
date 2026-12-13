@@ -12,7 +12,7 @@ undo, replay, collab, provenance, MCP export, and the dogfood loop all fall out 
 
 ## Where we are
 
-**Current (2026-12-12):** 2087 tests + 106 properties + 257 doctests green, `--warnings-as-errors`
+**Current (2026-12-12):** 2176 tests + 109 properties + 263 doctests green, `--warnings-as-errors`
 clean, under Elixir 1.20.5. The latest release is 0.9.0 (2026-12-08), naming the catalog's
 `catalog-v4`. What has landed since is under "Unreleased" in [CHANGELOG.md](../CHANGELOG.md).
 
@@ -31,7 +31,6 @@ theirs when they are done: commits and ADRs name them.
 
 | | Item | What is left |
 |---|---|---|
-| **Now** | 12 | A highlighter that reads only what changed, and a language inside another highlighted (HEEx in `~H`, a markdown file's code): the NIF, `tree_sitter_wasm`, has to learn both |
 | **Next** | 26 | One helper for the loop's background work; then the search, the tree, the minibuffer and the mouse out of `loop.ex`, each when it is next worked on |
 | | 2 | The typed commands `Loop.Verbs` still spells out by hand, read from the catalog as the rest are |
 | **Wanted,** nothing started | 20.3 | Choosing your own keys in `Alt+Y` (the rules are in [adr/0047](adr/0047-every-key-runs-a-named-command.md) §7), and ready-made sets for either hand (20.4) |
@@ -540,20 +539,14 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
       the "highlighting available" hint; `settings.json` (ADR-0037 amended).
    7. **Go bare** — **built 2026-10-18**: no `priv/`; the terminal theme is the default; tests
       install `test/fixtures` grammars and the theme (`Geex.Fixtures`).
-   - **Not covered: injections** (HEEx inside `~H`, JavaScript inside `<script>`). The NIF runs one
-     grammar per file; embedded languages stay the host's colour. Needs the NIF to run
-     `injections.scm` and combine the layers. Markdown shows it most: its bold, links and inline code
-     are a second grammar's, so a `.md` file's text has no colour for them.
-   - **Not built: reading only what changed.** Measured 2026-12-12 in the NIF's own calls, one edit in
-     the middle of a file of about 240 KB, the parse and the query together. With the last tree kept
-     and the query asked only about what changed, TypeScript goes from 21 ms to 0.2, JavaScript from
-     21 to 0.1, JSON from 31 to 0.01 and Python from 70 to 3; Elixir only from about 100 to 40, since
-     its grammar lets little of the last tree be used again. (A stylesheet minified onto two lines
-     gained nothing.) The answer was a fresh parse's every time. The query has to be narrowed as well
-     as the parse: alone it is a fifth to a half of the work, and `tree_sitter_wasm`'s README plans
-     only the parse. geex's own share (41 of 136 ms for `loop.ex`) would have to take only the change
-     too. On a 13 KB file the two are 4 ms and nothing waits for them, so it is worth building for
-     big files, or with injections, which parse a file several times.
+   8. **Reading only what changed, and a language inside another** — **built 2026-12-12**
+      ([adr/0059](adr/0059-keep-the-syntax-tree.md)): `tree_sitter_wasm` 0.1.2 hands out the syntax
+      tree, the highlighter keeps it, and a frame asks it about the rows it shows. The languages inside
+      Markdown, HTML, Elixir and HEEx are read by queries of geex's own. Left, when somebody misses
+      them: a template in JavaScript, SQL in a string, the Markdown in Elixir's docs; and a block
+      written across EEx tags, whose `else` and `end` aren't keywords.
+   - **For the next catalog:** Birds of Paradise has no colour for a Markdown file's links. Two lines of
+     its Zed original would give them one: `link_text` (`#7DAF9C`, italic) and `link_uri` (`#6C99BB`).
    - The user config (`config.toml`, [adr/0025](adr/0025-user-config-layer.md)) is still unbuilt;
      ADR-0023's `[grammars]` path line waits for it. `geex install ./path` is the offline path
      meanwhile.
@@ -685,8 +678,9 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
      way.
    - **`catalog-v3` published** 2026-11-06 (the maintainer's word): the full catalog with
      `markdown_inline`, a not-latest pre-release (ADR-0041 §5).
-   - **Later, if wanted:** included ranges in the NIF (faster inline parsing, and injections for
-     source highlighting); marking the blocks the last write changed, by who wrote them.
+   - Included ranges in the NIF, and source highlighting for a Markdown file's markup and code: built
+     2026-12-12 ([adr/0059](adr/0059-keep-the-syntax-tree.md), item 12).
+   - **Later, if wanted:** marking the blocks the last write changed, by who wrote them.
 
 17. **Property tests with StreamData** ([adr/0044](adr/0044-property-tests-with-stream-data.md),
    accepted 2026-11-09) — the maintainer's ask 2026-11-09, for the agentic workflow: laws over the

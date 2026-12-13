@@ -347,25 +347,22 @@ defmodule Geex.Markdown.Layout do
   end
 
   @doc """
-  A fenced block's highlight spans as `byte => [capture]`, narrowest first and, at equal width,
-  the most dotted first: the order `Geex.Highlight.Paint` decides a byte's colour in, so drawing
-  takes the first one the theme styles. `nil` for no spans.
+  What is highlighted in a fenced block as `byte => [captures]`, a list for each language that
+  colours the byte, one laid over another after it (`Geex.Highlight.Layers`), and in each the
+  captures that decide first, first: so drawing takes, of each, the first one the theme styles,
+  as the editor does. `nil` when nothing is.
   """
-  @spec captures([Geex.Highlight.Span.t()] | nil) :: %{non_neg_integer() => [String.t()]} | nil
-  def captures(nil), do: nil
-  def captures([]), do: nil
+  @spec captures(Geex.Highlight.Layers.found()) :: %{non_neg_integer() => [[String.t()]]} | nil
+  def captures(highlighted) do
+    narrower = fn
+      nil, name -> [[name]]
+      [names], name -> [[name | List.delete(names, name)]]
+    end
 
-  def captures(spans) do
-    spans
-    |> Enum.sort_by(&{-(&1.end_byte - &1.start_byte), dots(&1.capture)})
-    |> Enum.reduce(%{}, fn span, acc ->
-      Enum.reduce(span.start_byte..(span.end_byte - 1)//1, acc, fn b, acc ->
-        Map.update(acc, b, [span.capture], &[span.capture | List.delete(&1, span.capture)])
-      end)
-    end)
+    everywhere = [{0, Geex.Edit.Shift.past()}]
+    bytes = Geex.Highlight.Layers.bytes(highlighted, everywhere, & &1, narrower, &++/2)
+    if bytes != %{}, do: bytes
   end
-
-  defp dots(capture), do: capture |> :binary.matches(".") |> length()
 
   defp line_runs("", _offset, _captures), do: []
   defp line_runs(line, _offset, nil), do: [{expand(line), [:code_block]}]
@@ -378,7 +375,7 @@ defmodule Geex.Markdown.Layout do
 
       case Map.get(captures, offset + first) do
         nil -> {seg, [:code_block]}
-        names -> {seg, [:code_block, {:captures, names}]}
+        each -> {seg, [:code_block | Enum.map(each, &{:captures, &1})]}
       end
     end)
   end

@@ -57,8 +57,8 @@ defmodule Geex.Highlight.TypeScriptTest do
 
   # The text of each `typescript` capture the handle gives for `text`, in order.
   defp marked(text, handle \\ nil) do
-    {:ok, handle} = if handle, do: {:ok, handle}, else: Grammars.handle("typescript")
-    {:ok, raw} = TreeSitterWasm.highlight(handle, text)
+    {:ok, %{grammar: grammar}} = Grammars.handle("typescript")
+    {:ok, raw} = TreeSitterWasm.highlight(handle || grammar, text)
     for {s, e, "typescript"} <- raw, do: binary_part(text, s, e - s)
   end
 
@@ -178,7 +178,7 @@ defmodule Geex.Highlight.TypeScriptTest do
   end
 
   test "the syntax spans are the package's alone: the typescript captures are left out" do
-    {:ok, spans} = Highlight.spans(@sample, "typescript")
+    {:ok, %{spans: spans}} = Highlight.overlay(@sample, "typescript")
     refute Enum.any?(spans, &(&1.capture == "typescript"))
 
     # The same spans a handle without geex's query gives: appending patterns adds captures, it
@@ -196,10 +196,9 @@ defmodule Geex.Highlight.TypeScriptTest do
     assert Enum.sort(for(s <- spans, do: {s.start_byte, s.end_byte, s.capture})) == Enum.sort(raw)
   end
 
-  test "overlay/3 gives the spans and the captures merged into ranges" do
+  test "overlay/3 gives the captures merged into ranges" do
     text = "const n = x as number;\nfunction f(a?: string) {}\n"
-    {:ok, %{spans: spans, ranges: ranges}} = Highlight.overlay(text, "typescript")
-    assert {:ok, spans} == Highlight.spans(text, "typescript")
+    {:ok, %{ranges: ranges}} = Highlight.overlay(text, "typescript")
 
     # `as` and `number` are captured apart, and joined across the space; `?` and `: string`
     # touch, so they are one.

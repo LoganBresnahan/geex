@@ -2,14 +2,12 @@ defmodule Geex.Ansi do
   @moduledoc """
   The render stage of the highlight pipeline
   ([ADR-0023](../../doc/adr/0023-theming-and-extension-loading.md)): turn
-  capture `spans` + a `Theme` into a **24-bit truecolor** ANSI string.
+  what is highlighted + a `Theme` into a **24-bit truecolor** ANSI string.
 
-      text → capture spans (Geex.Highlight) → Theme styles → ANSI (here)
+      text → what is highlighted (Geex.Highlight) → Theme styles → ANSI (here)
 
-  Spans can overlap (an `escape` inside a `string`; a `string.special.key`
-  over a `string`). Resolution paints **widest span first**, so a narrower —
-  more specific — span wins its bytes; equal-width ties go to the more dotted
-  (more specific) capture. Unstyled bytes keep the terminal default.
+  Which of the spans over a byte decides is `Geex.Highlight.Layers`' rule.
+  Unstyled bytes keep the terminal default.
 
   This renders a styled *string* (for previews, logs, the `mix geex.highlight`
   demo). For the live editor, `Geex.Highlight.Paint.to_screen/6` projects the same
@@ -24,12 +22,12 @@ defmodule Geex.Ansi do
   alias Geex.Theme.Style
 
   @doc """
-  Render `text` highlighted by `spans` under `theme` to a truecolor ANSI string.
-  Byte offsets in `spans` index `text` directly.
+  Render `text`, `highlighted` under `theme`, to a truecolor ANSI string.
+  Its byte offsets index `text` directly.
   """
-  @spec highlight(Theme.t(), String.t(), [Geex.Highlight.Span.t()]) :: String.t()
-  def highlight(%Theme{} = theme, text, spans) when is_binary(text) do
-    painted = Paint.styles(theme, spans)
+  @spec highlight(Theme.t(), String.t(), Paint.highlight()) :: String.t()
+  def highlight(%Theme{} = theme, text, highlighted) when is_binary(text) do
+    painted = Paint.styles(theme, highlighted)
     n = byte_size(text)
 
     if n == 0 do

@@ -1,0 +1,1 @@
+{"abi":15,"display":"HEEx","extensions":[".heex"],"filenames":[],"kind":"grammar","license":"MIT","name":"heex","tree_sitter_cli":"0.26.9","upstream":{"commit":"5842537f734d7c12685bf27d6005313e3e5a47a0","repo":"https://github.com/phoenixframework/tree-sitter-heex","tag":"v0.9.0"}}

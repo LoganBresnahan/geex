@@ -4,16 +4,17 @@ defmodule Geex.Markdown.Parse do
   markdown document as a tree of byte-ranged nodes, from the installed tree-sitter markdown
   grammars, loaded with geex's own queries (`Geex.Markdown.handles/0`).
 
-  It adds no NIF surface. `TreeSitterWasm.highlight/3` returns every capture of the query a
-  grammar was loaded with, so the block grammar loaded with `@block_query` (structure, not
-  highlight scopes) gives the document's outline. The inline grammar, run once over each
-  `inline` node and table cell, gives the markup inside them. The grammar's README parses those
-  ranges in one pass with `ts_parser_set_included_ranges`; one call per range stands in until
-  the NIF can. A container's line prefixes inside an inline range (a quote's `> `, a list's
-  indent: `block_continuation` nodes) are blanked to spaces first, so offsets don't move.
+  `TreeSitterWasm.highlight/3` returns every capture of the query a grammar was loaded with, so
+  the block grammar loaded with `@block_query` (structure, not highlight scopes) gives the
+  document's outline. The inline grammar, run once over each `inline` node and table cell, gives
+  the markup inside them: once each, since a `*` in one paragraph opens nothing in the next. A
+  container's line prefixes inside one (a quote's `> `, a list's indent: `block_continuation`
+  nodes) aren't its text, and are left out of what is read (ADR-0059).
 
   A node is `%{type: atom, s: byte, e: byte, children: [node]}`, `s`/`e` indexing the text.
   """
+
+  alias Geex.Highlight.Ranges
 
   @block_query ~S"""
   (atx_heading) @atx_heading
@@ -129,8 +130,8 @@ defmodule Geex.Markdown.Parse do
     with {:ok, block_caps} <- TreeSitterWasm.highlight(block, text) do
       sorted = Enum.sort_by(block_caps, fn {s, e, _name} -> {s, -e} end)
       targets = for {s, e, name} <- sorted, name in ["inline", "table_cell"], e > s, do: {s, e}
-      blanks = for {s, e, "continuation"} <- sorted, e > s, do: {s, e}
-      {us, found} = :timer.tc(fn -> inline_captures(targets, blanks, text, inline, []) end)
+      prefixes = for {s, e, "continuation"} <- sorted, e > s, do: {s, e}
+      {us, found} = :timer.tc(fn -> inline_captures(targets, prefixes, text, inline, []) end)
 
       with {:ok, inline_caps} <- found do
         stats = %{
@@ -145,40 +146,18 @@ defmodule Geex.Markdown.Parse do
   end
 
   # Ranges never overlap and come in order, so the continuations are walked once.
-  defp inline_captures([], _blanks, _text, _grammar, acc), do: {:ok, List.flatten(acc)}
+  defp inline_captures([], _prefixes, _text, _grammar, acc), do: {:ok, List.flatten(acc)}
 
-  defp inline_captures([{s, e} | rest], blanks, text, grammar, acc) do
-    blanks = Enum.drop_while(blanks, fn {_bs, be} -> be <= s end)
-    inside = Enum.take_while(blanks, fn {bs, _be} -> bs < e end)
-    source = blank(binary_part(text, s, e - s), s, inside)
+  defp inline_captures([{s, e} | rest], prefixes, text, grammar, acc) do
+    prefixes = Enum.drop_while(prefixes, fn {_from, to} -> to <= s end)
+    inside = Enum.take_while(prefixes, fn {from, _to} -> from < e end)
+    own = {s, e} |> Ranges.without(inside) |> Ranges.move(-s)
 
-    case TreeSitterWasm.highlight(grammar, source) do
-      {:ok, caps} ->
-        shifted = Enum.map(caps, fn {a, b, name} -> {a + s, b + s, name} end)
-        inline_captures(rest, blanks, text, grammar, [shifted | acc])
-
-      {:error, _} = error ->
-        error
+    with {:ok, tree} <- TreeSitterWasm.parse(grammar, binary_part(text, s, e - s), ranges: own),
+         {:ok, spans} <- TreeSitterWasm.spans(tree) do
+      found = for {from, to, name} <- spans, do: {from + s, to + s, name}
+      inline_captures(rest, prefixes, text, grammar, [found | acc])
     end
-  end
-
-  # `source` (which starts at byte `offset` of the text) with the given ranges turned to spaces.
-  defp blank(source, _offset, []), do: source
-
-  defp blank(source, offset, ranges) do
-    size = byte_size(source)
-
-    {parts, at} =
-      Enum.reduce(ranges, {[], 0}, fn {bs, be}, {parts, at} ->
-        a = max(bs - offset, at)
-        b = min(be - offset, size)
-
-        if b <= a,
-          do: {parts, at},
-          else: {[:binary.copy(" ", b - a), binary_part(source, at, a - at) | parts], b}
-      end)
-
-    IO.iodata_to_binary(Enum.reverse([binary_part(source, at, size - at) | parts]))
   end
 
   @doc """

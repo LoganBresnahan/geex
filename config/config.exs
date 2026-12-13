@@ -36,6 +36,14 @@ config :geex,
   # The stop's watchdog (BUG-21): a stop still running after 10 s puts the terminal back and
   # halts the VM. Off under `mix test`, where a halt would end the run; tests arm their own.
   stop_watchdog: config_env() != :test,
+  # The longest a frame waits for the colours of what it shows, and before that for the languages
+  # inside it that weren't read yet (ADR-0059 §3, §4), in ms. Under `mix test` as long as they take:
+  # a busy machine isn't what a test is about (ADR-0057). Those of the limits pass their own.
+  highlight_look_ms: if(config_env() == :test, do: 60_000, else: 20),
+  highlight_fill_ms: if(config_env() == :test, do: 60_000, else: 4),
+  # And how long a file's own changes wait while a language inside it has no turn with its parser,
+  # which reads one file at a time (ADR-0059 §7).
+  highlight_wait_ms: if(config_env() == :test, do: :infinity, else: 100),
   # Compiled grammars kept in $XDG_CACHE_HOME/geex/wasm (ADR-0040 §8). Tests leave the user's
   # cache alone.
   wasm_cache: config_env() != :test,

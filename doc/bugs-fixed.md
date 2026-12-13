@@ -8,6 +8,49 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-60 — A text nested thousands deep ends geex  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 (verification in testing.md), in `tree_sitter_wasm` 0.1.1 and 0.1.2. Found
+  the same day in a review of that library, building [ADR-0059](adr/0059-keep-the-syntax-tree.md). In
+  every release up to 0.9.0. No file people write was seen to do it; a generated one could.
+- **Symptom:** geex ends with `Segmentation fault` and leaves the terminal as it was, so the shell's
+  prompt comes up inside the last screen. An Erlang file with 12 KB of `a=>a=>a=>` did it when opened, and
+  a Markdown one with 16 KB of `[a]([a](` when previewed. What had been typed in another file and not
+  saved was there when that was next opened, from its history (ADR-0033).
+- **Cause (verified):** tree-sitter keeps every reading of a text it can't decide on yet, and calls itself
+  once for each level when it lets go of them (`stack_node_release`, 112 bytes a level). geex parsed on
+  one of the VM's dirty schedulers, whose stack is 320 KB. Running out of it is a fault of the whole
+  process, which nothing in the VM can catch. And with a stack for it, such a text took gigabytes: at its
+  end tree-sitter copied all it had read once for each way it could be read (`ts_stack_pop_all`), with no
+  look at the clock, so a pass's limit didn't stop it. 50 KB of `a=>` took 12 s and 3.4 GB, and 128 KB of
+  Python signatures pasted into one Markdown paragraph, for their `*args, **kwargs`, 24 s and 5.6 GB.
+- **Fix:** the library parses on a thread of its own, with a stack for the deepest the text could be, at up
+  to a millisecond more for a parse. A text of 2 KB or less can't be that deep, and is tried where it was.
+  And it builds its own copy of tree-sitter, with one line changed: 64 ways are taken to the end at most
+  (ADR-0059 §8). Those two texts take 0.15 and 0.4 s, in tens of megabytes.
+- **Not fixed:** memory has no limit of its own. 256 KB of nothing but `![` in one Markdown paragraph take
+  1.1 GB for three seconds.
+- **Ruled out:** a limit on depth, which tree-sitter doesn't have, and a bigger stack for all of the VM's
+  schedulers (`+sssdcpu`): a text can always be deeper.
+
+---
+
+## BUG-59 — A file with a byte that isn't UTF-8 has no colours, and `geex highlight` crashes on it  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, building
+  [ADR-0059](adr/0059-keep-the-syntax-tree.md). One such byte is enough, as in a Latin-1 file with an
+  accent in a comment. In every release up to 0.9.0.
+- **Symptom:** the file opens, and edits, without any colour. The log has an `ArgumentError` from
+  `TreeSitterWasm.highlight` for each pass. `geex highlight FILE` prints nothing but a VM crash, and
+  leaves a crash dump.
+- **Cause (verified):** the NIF took the text as a Rust `String`, which has to be UTF-8, so the call itself
+  was refused. The highlighter's pass runs in a process of its own, which died without a result.
+- **Fix:** the parser takes bytes (`TreeSitterWasm.parse/3`), and tree-sitter reads past the ones it
+  can't decode. `geex highlight` prints each as `�`, as the editor draws it: `IO.write/1` refuses them
+  too. The preview had its own fix, which stays (BUG-16).
+
+---
+
 ## BUG-58 — Started in a folder that has been deleted, geex ends with the VM's own error  ✅ FIXED (2026-12-12)
 
 - **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, starting the installed

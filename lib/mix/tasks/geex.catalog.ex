@@ -116,6 +116,7 @@ defmodule Mix.Tasks.Geex.Catalog do
 
     check_render_query!(recipe.name, wasm)
     check_typescript_query!(recipe.name, wasm, highlights)
+    check_injections_query!(recipe.name, wasm)
 
     abi =
       case Package.abi(File.read!(Path.join([gdir, "src", "parser.c"]))) do
@@ -198,6 +199,26 @@ defmodule Mix.Tasks.Geex.Catalog do
           {:error, reason} ->
             Mix.raise("geex catalog: #{name} doesn't load geex's TypeScript query: #{reason}")
         end
+    end
+  end
+
+  @doc """
+  Check geex's query for the languages inside a file of grammar `name`
+  (`Geex.Highlight.Injections.query/1`, none for most) against the `wasm` just built, and stop the
+  build if it doesn't compile. geex would still highlight such a package, without the languages
+  inside (ADR-0059 §4).
+  """
+  @spec check_injections_query!(String.t(), binary(), String.t() | nil | :geex) :: :ok
+  def check_injections_query!(name, wasm, query \\ :geex) do
+    query = if query == :geex, do: Geex.Highlight.Injections.query(name), else: query
+
+    with query when query != nil <- query,
+         {:error, reason} <- TreeSitterWasm.load_grammar(wasm, name, query) do
+      Mix.raise(
+        "geex catalog: #{name} doesn't load geex's query for the languages inside it: #{reason}"
+      )
+    else
+      _none_or_loaded -> :ok
     end
   end
 

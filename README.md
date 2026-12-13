@@ -287,9 +287,14 @@ background of its own, under the syntax colours. A theme can set that colour, an
 reports its background colour
 ([ADR-0056](doc/adr/0056-a-background-under-typescript-only-syntax.md)).
 
+**A language inside another is highlighted as its own:** the code in a Markdown file, scripts and
+styles in HTML, HEEx in Elixir. Each needs its grammar installed
+([ADR-0059](doc/adr/0059-keep-the-syntax-tree.md)).
+
 **Markdown has a preview.** `Alt+P` opens a markdown file's rendered preview beside it. It shows
 the file as saved, and redraws when the file on disk changes. It needs two grammars:
-`geex install markdown markdown_inline`.
+`geex install markdown markdown_inline`. The second also colours the emphasis, links and inline code
+in the file itself.
 
 ## Building from source
 

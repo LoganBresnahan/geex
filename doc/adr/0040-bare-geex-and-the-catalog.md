@@ -2,7 +2,7 @@
 
 - **Status:** Accepted 2026-10-18 (the maintainer's decisions, relayed by the coordinator session
   and built autonomously at the maintainer's word). Steps 2–7 build it; each amends this ADR
-  with what it found. **Amended 2026-11-06 ([ADR-0043](0043-markdown-preview.md)):** the `markdown_inline` companion and the render queries in the load check; `catalog-v3`. **Amended 2026-11-09:** the settings view's Commands tab; General's tab size and final newline. **Amended 2026-11-12 by [ADR-0054](0054-trim-trailing-whitespace-on-save.md):** the General tab's "trim trailing whitespace on save". **Amended 2026-12-07 by [ADR-0056](0056-a-background-under-typescript-only-syntax.md):** the General tab's "TypeScript"; the load check also compiles geex's TypeScript background query.
+  with what it found. **Amended 2026-11-06 ([ADR-0043](0043-markdown-preview.md)):** the `markdown_inline` companion and the render queries in the load check; `catalog-v3`. **Amended 2026-11-09:** the settings view's Commands tab; General's tab size and final newline. **Amended 2026-11-12 by [ADR-0054](0054-trim-trailing-whitespace-on-save.md):** the General tab's "trim trailing whitespace on save". **Amended 2026-12-07 by [ADR-0056](0056-a-background-under-typescript-only-syntax.md):** the General tab's "TypeScript"; the load check also compiles geex's TypeScript background query. **Amended 2026-12-12 by [ADR-0059](0059-keep-the-syntax-tree.md):** §9 is covered, and the load check compiles its queries.
 - **Date:** 2026-10-18
 - **Amends:** [ADR-0023](0023-theming-and-extension-loading.md) §5 ("geex fetches nothing") and
   §7 ("no marketplace"). §4 (themes are data, grammars are sandboxed `.wasm`, separate load paths)
@@ -413,6 +413,8 @@ means no cache, never an error, and a wasmtime upgrade must not load stale code 
 
 ### 9. Not covered: injections
 
+*Covered since 2026-12-12: the amendment below.*
+
 The NIF highlights one grammar per file. A language embedded in another (HEEx inside `~H`,
 JavaScript inside `<script>`, SQL in a string) stays the host's string or text colour.
 `injections.scm` is not packaged or used. Recorded in the roadmap.
@@ -568,6 +570,17 @@ message or the help line that doesn't fit ends in "…" at the last column, on e
 padding at the end isn't text, so a row that fits isn't marked; General's paths are still cut
 from the left so their file name shows (the coordinator's note above). The columns keep their
 widths: on a narrow terminal the Commands tab still leaves its descriptions little room.
+
+## Amendment — 2026-12-12: languages inside others ([ADR-0059](0059-keep-the-syntax-tree.md))
+
+§9's languages inside others are highlighted: the code and markup in Markdown, scripts and styles in
+HTML, HEEx in Elixir and Elixir in HEEx. The packages don't change. geex keeps the queries that find
+them, as it keeps the preview's and the TypeScript background's, and `mix geex.catalog`'s load check
+compiles each against the grammar it builds. Each language needs its own grammar installed; installing
+one takes effect in the files that are open. So `geex install markdown` alone colours a Markdown file's
+headings and lists, `markdown_inline` adds the emphasis, links and inline code, and each fenced block
+needs the language it names. The lists call it "Markdown inline (emphasis, links)" where they said
+"(preview)", which it is for as well.
 
 ## See
 

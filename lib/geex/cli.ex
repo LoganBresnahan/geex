@@ -430,7 +430,8 @@ defmodule Geex.CLI do
   def highlight([path]) do
     with {:ok, text} <- read(path),
          {:ok, ansi} <- ansi(text, path) do
-      IO.write(ansi)
+      # A byte that isn't UTF-8 prints as `�`, as the editor draws it: `IO.write/1` raises on one.
+      ansi |> IO.iodata_to_binary() |> String.replace_invalid() |> IO.write()
       0
     else
       {:error, message} ->
@@ -456,8 +457,8 @@ defmodule Geex.CLI do
   @spec ansi(String.t(), String.t()) :: {:ok, iodata()} | {:error, String.t()}
   def ansi(text, path) do
     with {:ok, lang} <- language(path),
-         {:ok, spans} <- spans(text, lang) do
-      {:ok, Geex.Ansi.highlight(theme(), text, spans)}
+         {:ok, highlighted} <- highlighted(text, lang) do
+      {:ok, Geex.Ansi.highlight(theme(), text, highlighted)}
     end
   end
 
@@ -475,11 +476,9 @@ defmodule Geex.CLI do
     end
   end
 
-  defp spans(text, lang) do
-    case Geex.Highlight.spans(text, lang) do
-      {:ok, spans} -> {:ok, spans}
-      {:error, reason} -> {:error, "highlighting failed: #{inspect(reason)}"}
-    end
+  defp highlighted(text, lang) do
+    with {:error, reason} <- Geex.Highlight.overlay(text, lang),
+         do: {:error, "highlighting failed: #{inspect(reason)}"}
   end
 
   defp theme do

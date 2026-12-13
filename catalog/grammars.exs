@@ -13,7 +13,9 @@
 #               inherited from another grammar names that grammar's recipe, so every package
 #               stands alone
 #
-# Injections (HEEx inside ~H, JavaScript inside <script>) aren't used (ADR-0040 §9).
+# A grammar's own injections.scm isn't packaged: the queries for the languages inside another (HEEx
+# inside ~H, the code in a Markdown file) are geex's, in Geex.Highlight.Injections (ADR-0059 §4).
+# `mix geex.catalog` compiles each against the grammar it builds.
 [
   %{
     name: "bash",
@@ -151,9 +153,9 @@
     license_files: ["LICENSE"],
     highlights: [{"markdown", "tree-sitter-markdown/queries/highlights.scm"}]
   },
-  # Markdown's companion (ADR-0043 §7): the inline grammar the preview runs over each paragraph,
-  # heading and table cell. It highlights no file of its own, so it names no file endings, and
-  # `for` says whose companion it is.
+  # Markdown's companion (ADR-0043 §7, ADR-0059 §4): the inline grammar each paragraph, heading and
+  # table cell is read with, in the preview and for its colours in the editor. It is no file's
+  # language, so it names no file endings, and `for` says whose companion it is.
   %{
     name: "markdown_inline",
     display: "Markdown inline",

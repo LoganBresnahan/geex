@@ -6,9 +6,12 @@ defmodule Geex.Highlight.Optimistic do
   So an edit and a frame cost what is on screen and the places edited, not the file's spans,
   however long a pass takes and however much is typed meanwhile (BUG-35, BUG-45).
 
-  What it gives is what moving every span across each edit in turn gives. A move keeps spans in
-  order, so the window a frame asks for is a window of the pass's own spans: `Shift.window/3` says
-  which bytes of the text the pass read it is.
+  A frame asks in two steps, since what a pass found is asked of its syntax tree
+  (`Geex.Highlight.Syntax`, [ADR-0059](../../../doc/adr/0059-keep-the-syntax-tree.md)), which this
+  module only keeps: `ask/2` says which bytes of the text the pass read are over those on screen,
+  and `show/3` moves what was found there to where it is now. That gives what moving every span
+  across each edit in turn would. (A move keeps spans in order, so a window of the text now is a
+  window of the text the pass read.)
 
   While a pass runs, the edits made since the text it reads are kept apart as well, and are the
   overlay's when it lands. That holds for a file's first pass too, so what was typed while it ran
@@ -19,7 +22,7 @@ defmodule Geex.Highlight.Optimistic do
   """
 
   alias Geex.Edit.{Footprint, Shift}
-  alias Geex.Highlight.{Ranges, Span, SpanIndex}
+  alias Geex.Highlight.{Layers, Ranges, Span, Syntax}
 
   defstruct pass: nil, shown: nil, running: nil
 
@@ -28,22 +31,13 @@ defmodule Geex.Highlight.Optimistic do
 
   @typedoc """
   The pass that landed last (`nil` before the first): the version of the text it read, and its
-  spans and ranges, indexed. Then the edits since that text (`shown`), and those since the text
-  of the pass that started last (`running`, `nil` once that one has landed).
+  syntax. Then the edits since that text (`shown`), and those since the text of the pass that
+  started last (`running`, `nil` once that one has landed).
   """
   @type t :: %__MODULE__{
-          pass:
-            nil
-            | %{version: non_neg_integer(), spans: SpanIndex.t(), ranges: Ranges.index()},
+          pass: nil | %{version: non_neg_integer(), syntax: Syntax.t()},
           shown: nil | moved(),
           running: nil | moved()
-        }
-
-  @typedoc "What a frame paints, and the version of the text it is for."
-  @type window :: %{
-          version: non_neg_integer(),
-          spans: [Span.t()],
-          ranges: [Ranges.range()]
         }
 
   @doc "Before the first pass: nothing to paint."
@@ -74,50 +68,60 @@ defmodule Geex.Highlight.Optimistic do
   defp moved(moved, _version, _footprint), do: moved
 
   @doc "The pass that was running landed: it read the text at `version`."
-  @spec landed(t(), non_neg_integer(), SpanIndex.t(), Ranges.index()) :: t()
-  def landed(%__MODULE__{running: {_version, _shift} = since}, version, spans, ranges),
-    do: %__MODULE__{
-      pass: %{version: version, spans: spans, ranges: ranges},
-      shown: since,
-      running: nil
-    }
+  @spec landed(t(), non_neg_integer(), Syntax.t()) :: t()
+  def landed(%__MODULE__{running: {_version, _shift} = since}, version, syntax),
+    do: %__MODULE__{pass: %{version: version, syntax: syntax}, shown: since, running: nil}
 
   @doc """
-  The spans and ranges over bytes `[from, to)` of the text now, in start order: what a frame
-  paints. Its version is the last edit's, or the pass's when there is none since. `nil` before
-  the first pass lands.
+  The bytes of the text the last pass read to look over for what is over the bytes `ranges` of the
+  text now: sorted, none overlapping, and never too few. `nil` before the first pass lands.
   """
-  @spec window(t(), integer(), integer()) :: window() | nil
-  def window(%__MODULE__{pass: nil}, _from, _to), do: nil
+  @spec ask(t(), [{integer(), integer()}]) :: [Ranges.range()] | nil
+  def ask(%__MODULE__{pass: nil}, _ranges), do: nil
 
-  def window(%__MODULE__{pass: pass, shown: {version, shift}}, from, to) do
-    {from, to} = Shift.window(shift, from, to)
+  def ask(%__MODULE__{shown: {_version, shift}}, ranges) do
+    ranges
+    |> Enum.map(fn {from, to} ->
+      {from, to} = Shift.window(shift, from, to)
+      # Bytes typed since are none of the old text's. What is over them is what lies across the
+      # place they were typed at, so that is asked about with a byte on each side.
+      {max(min(from, to) - 1, 0), max(from, to) + 1}
+    end)
+    |> Ranges.join()
+  end
 
+  @doc """
+  What of `found`, the answer to `ask/2`'s question, is over the bytes `ranges` of the text now,
+  where it is now: what a frame paints. Its version is the last edit's, or the pass's when there
+  is none since.
+  """
+  @spec show(t(), Layers.found(), [{integer(), integer()}]) :: Layers.found()
+  def show(%__MODULE__{shown: {version, shift}}, found, ranges) do
     %{
       version: version,
-      spans:
+      spans: spans(found.spans, shift, ranges),
+      ranges: parts(found.ranges, shift, ranges),
+      inner:
         for(
-          %Span{} = span <- SpanIndex.window(pass.spans, from, to),
-          {s, e} <- [Shift.span(shift, span.start_byte, span.end_byte)],
-          do: %{span | start_byte: s, end_byte: e}
-        ),
-      ranges:
-        for(
-          {s, e} <- Ranges.window(pass.ranges, from, to),
-          {s, e} <- [Shift.span(shift, s, e)],
-          do: {s, e}
+          layer <- found.inner,
+          parts = parts(layer.parts, shift, ranges),
+          parts != [],
+          do: %{layer | parts: parts, spans: spans(layer.spans, shift, ranges)}
         )
     }
   end
 
-  @doc "The whole overlay, as `window/3` gives a part of it."
-  @spec whole(t()) :: window() | nil
-  def whole(%__MODULE__{} = overlay), do: window(overlay, 0, Shift.past())
+  defp spans(spans, shift, ranges) do
+    for %Span{} = span <- spans,
+        {from, to} <- [Shift.span(shift, span.start_byte, span.end_byte)],
+        Ranges.over?(ranges, {from, to}),
+        do: %{span | start_byte: from, end_byte: to}
+  end
 
-  @doc "The last pass that landed as it was, without the edits since; `nil` before the first."
-  @spec exact(t()) :: window() | nil
-  def exact(%__MODULE__{pass: nil}), do: nil
-
-  def exact(%__MODULE__{pass: pass}),
-    do: %{pass | spans: SpanIndex.to_list(pass.spans), ranges: Ranges.to_list(pass.ranges)}
+  defp parts(parts, shift, ranges) do
+    for {from, to} <- parts,
+        {from, to} <- [Shift.span(shift, from, to)],
+        Ranges.over?(ranges, {from, to}),
+        do: {from, to}
+  end
 end

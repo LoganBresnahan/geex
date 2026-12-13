@@ -1,6 +1,7 @@
 defmodule Geex.Highlight.RangesTest do
-  # The background ranges (ADR-0056 §3): merged from a query's captures and windowed for a frame.
-  # Pure, so properties (ADR-0044). What an edit does to them is `Geex.Edit.ShiftTest`'s.
+  # Ranges of bytes: the background's, merged from a query's captures (ADR-0056 §3), and those a
+  # text is read and asked about by (ADR-0059). Pure, so properties (ADR-0044), held to sets of
+  # bytes. What an edit does to them is `Geex.Edit.ShiftTest`'s.
   use ExUnit.Case, async: true
   use ExUnitProperties
 
@@ -55,21 +56,65 @@ defmodule Geex.Highlight.RangesTest do
     end
   end
 
-  property "window: the ranges overlapping [from, to), as a scan of them all gives" do
+  # Ranges in order, none overlapping or touching, as `join/2` leaves them.
+  defp joined do
+    map(list_of(tuple({integer(0..40), integer(0..12)}), max_length: 6), fn pairs ->
+      Ranges.join(for {from, len} <- pairs, do: {from, from + len})
+    end)
+  end
+
+  property "join: one range for those that overlap, touch or are near, and no byte of another" do
     check all(
-            {text, ranges} <- text_and_ranges(),
-            from <- integer(-2..(byte_size(text) + 2)),
-            len <- integer(0..20)
+            pairs <- list_of(tuple({integer(0..40), integer(0..12)}), max_length: 8),
+            gap <- integer(0..6)
           ) do
-      merged = Ranges.merge(ranges, text)
-      index = Ranges.index(merged)
-      to = from + len
+      ranges = for {from, len} <- pairs, do: {from, from + len}
+      joined = Ranges.join(ranges, gap)
 
-      assert Ranges.window(index, from, to) ==
-               Enum.filter(merged, fn {s, e} -> e > from and s < to end)
+      for [{_, to}, {from, _}] <- Enum.chunk_every(joined, 2, 1, :discard) do
+        assert from - to > gap
+      end
 
-      assert Ranges.to_list(index) == merged
+      inside = covered(ranges)
+      added = MapSet.difference(covered(joined), inside)
+      assert MapSet.subset?(inside, covered(joined))
+      # Every byte added lies in a gap no longer than `gap` between two that were there.
+      for byte <- added do
+        before = inside |> Enum.filter(&(&1 < byte)) |> Enum.max()
+        next = inside |> Enum.filter(&(&1 > byte)) |> Enum.min()
+        assert next - before - 1 <= gap
+      end
     end
+  end
+
+  property "cut, without, within? and over? are what the bytes say, and come in order" do
+    check all(
+            a <- joined(),
+            b <- joined(),
+            from <- integer(0..50),
+            len <- integer(1..10),
+            holes <- list_of(tuple({integer(0..60), integer(0..4)}), max_length: 5)
+          ) do
+      {in_a, in_b} = {covered(a), covered(b)}
+      whole = {from, from + len}
+      # In any order, overlapping or not.
+      holes = for {at, size} <- holes, do: {at, at + size}
+
+      assert covered(Ranges.cut(a, b)) == MapSet.intersection(in_a, in_b)
+      left = Ranges.without(whole, holes)
+      assert covered(left) == MapSet.difference(covered([whole]), covered(holes))
+      assert Ranges.within?(a, b) == MapSet.subset?(in_a, in_b)
+      assert Ranges.over?(b, whole) == not MapSet.disjoint?(covered([whole]), in_b)
+      assert Ranges.move(Ranges.move(a, 7), -7) == a
+
+      for ranges <- [Ranges.cut(a, b), left],
+          do: assert(ranges == Ranges.join(ranges) or touching?(ranges))
+    end
+  end
+
+  # In order and none overlapping, if side by side: what two cuts of one range can be.
+  defp touching?(ranges) do
+    Enum.all?(Enum.chunk_every(ranges, 2, 1, :discard), fn [{_, to}, {from, _}] -> to <= from end)
   end
 
   describe "merge" do

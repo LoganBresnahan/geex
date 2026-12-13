@@ -11,60 +11,46 @@ defmodule Geex.Highlight do
   spans — and knows nothing about colour. Mapping captures → colour is the
   theme's job ([ADR-0023](../../doc/adr/0023-theming-and-extension-loading.md)).
 
-  The compiled grammar is cached per language (`Geex.Highlight.Grammars`); the
-  parse is bounded by a deadline so a pathological buffer can't pin a scheduler.
+  The compiled grammar is cached per language (`Geex.Highlight.Grammars`), and a text that is
+  read is kept as its syntax tree (`Geex.Highlight.Syntax`,
+  [ADR-0059](../../doc/adr/0059-keep-the-syntax-tree.md)); every parse and look-up
+  has a limit, so a pathological text can't keep a core at it.
   *When* highlighting runs, after each change and off the command path, is the
   reactor's job (`Geex.Highlight.Reactor`,
   [ADR-0022](../../doc/adr/0022-capability-reactor.md)).
   """
 
-  alias Geex.Highlight.{Grammars, Ranges, Span, TypeScript}
+  alias Geex.Highlight.{Grammars, Layers, Syntax}
 
-  # Generous default parse deadline; only guards against pathological input.
+  # Generous: it only guards against pathological input.
   @default_timeout_ms 5_000
 
   @doc """
-  Capture spans for `text` in `language` (a grammar's name, e.g. `"elixir"`),
-  bounding the parse to `timeout_ms` (default #{@default_timeout_ms} ms).
+  What is highlighted in `text`, read as `language` (a grammar's name, e.g. `"elixir"`): the
+  syntax spans of its own language, the languages inside it, and the ranges under geex's
+  TypeScript query's captures (ADR-0056 §3), which aren't syntax and are in neither
+  (`t:Geex.Highlight.Layers.found/0`). For a text read once: an editor's buffer is kept read by its
+  reactor.
 
-  The syntax spans only: the `typescript` captures of geex's own query (ADR-0056) aren't syntax
-  and are left out, so nothing that colours by capture draws them.
+  The text has `timeout_ms` to be read in (default #{@default_timeout_ms} ms), and so has the look-up.
+  A stretch of another language has a second or so (`Geex.Highlight.Syntax.read/4`).
 
-  Returns `{:ok, [Span.t()]}` or `{:error, reason}`:
+  Returns `{:ok, found}` or `{:error, reason}`:
 
     * `{:unknown_language, name}` — no grammar for it
     * `{:abi, version}` — its grammar is built for an ABI this geex doesn't load
     * `{:grammar_read, posix}` — grammar files unreadable
-    * `:timeout` — the parse exceeded the deadline
+    * `:timeout` — reading it, or the look-up, took longer than that
     * `{:engine, message}` — the engine rejected the grammar/query (never a crash)
   """
-  @spec spans(String.t(), String.t(), non_neg_integer()) ::
-          {:ok, [Span.t()]} | {:error, term()}
-  def spans(text, language, timeout_ms \\ @default_timeout_ms)
-      when is_binary(text) and is_binary(language) and is_integer(timeout_ms) and timeout_ms >= 0 do
-    with {:ok, %{spans: spans}} <- overlay(text, language, timeout_ms), do: {:ok, spans}
-  end
-
-  @doc """
-  What the highlight pass keeps for `text` in `language`: the syntax spans (`spans/3`'s) and the
-  ranges under geex's TypeScript query's captures (ADR-0056 §3), merged by
-  `Geex.Highlight.Ranges.merge/2` (sorted, none overlapping, a same-line gap of spaces or tabs
-  joined). `ranges` is `[]` for a grammar geex keeps no such query for. Errors as `spans/3`'s.
-  """
   @spec overlay(String.t(), String.t(), non_neg_integer()) ::
-          {:ok, %{spans: [Span.t()], ranges: [Ranges.range()]}} | {:error, term()}
+          {:ok, Layers.found()} | {:error, term()}
   def overlay(text, language, timeout_ms \\ @default_timeout_ms)
       when is_binary(text) and is_binary(language) and is_integer(timeout_ms) and timeout_ms >= 0 do
-    with {:ok, grammar} <- Grammars.handle(language),
-         {:ok, raw} <- engine_highlight(grammar, text, timeout_ms) do
-      ts = TypeScript.capture()
+    all = [{0, byte_size(text)}]
 
-      {marked, syntax} = Enum.split_with(raw, fn {_s, _e, capture} -> capture == ts end)
-      spans = for {s, e, c} <- syntax, do: %Span{start_byte: s, end_byte: e, capture: c}
-      ranges = Ranges.merge(for({s, e, _} <- marked, do: {s, e}), text)
-
-      {:ok, %{spans: spans, ranges: ranges}}
-    end
+    with {:ok, syntax} <- Syntax.read(text, language, all, timeout_ms: timeout_ms),
+         do: Syntax.window(syntax, all, timeout_ms)
   end
 
   @doc """
@@ -108,15 +94,6 @@ defmodule Geex.Highlight do
           %{"display" => display} -> {:available, display}
           nil -> :none
         end
-    end
-  end
-
-  defp engine_highlight(grammar, text, timeout_ms) do
-    case TreeSitterWasm.highlight(grammar, text, timeout_ms) do
-      {:ok, raw} -> {:ok, raw}
-      {:error, :timeout} -> {:error, :timeout}
-      # Normalize the engine's human-readable string into a tagged reason.
-      {:error, message} when is_binary(message) -> {:error, {:engine, message}}
     end
   end
 end

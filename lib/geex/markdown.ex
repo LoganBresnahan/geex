@@ -10,7 +10,7 @@ defmodule Geex.Markdown do
   never loaded for an ABI this geex doesn't take, and dropped when either package is replaced.
   """
 
-  alias Geex.Highlight.Grammars
+  alias Geex.Highlight.{Grammars, Injections}
   alias Geex.Markdown.Parse
 
   @block "markdown"
@@ -63,51 +63,16 @@ defmodule Geex.Markdown do
   defp builds,
     do: Enum.map(grammars(), &get_in(Geex.Installed.grammar(&1) || %{}, ["installed", "sha256"]))
 
-  @aliases %{
-    "sh" => "bash",
-    "shell" => "bash",
-    "console" => "bash",
-    "zsh" => "bash",
-    "js" => "javascript",
-    "ts" => "typescript",
-    "py" => "python",
-    "ex" => "elixir",
-    "exs" => "elixir",
-    "iex" => "elixir",
-    "md" => "markdown",
-    "jsonc" => "json",
-    "yml" => "yaml",
-    "erl" => "erlang",
-    "rs" => "rust"
-  }
-
-  @doc """
-  The grammar a fenced block's info string names (its first word): the one alias table, shared
-  by the preview and `mix geex.render` (ADR-0043 §4).
-
-      iex> Geex.Markdown.language("sh")
-      "bash"
-      iex> Geex.Markdown.language("Rust")
-      "rust"
-  """
-  @spec language(String.t()) :: String.t()
-  def language(info) do
-    word = String.downcase(info)
-    Map.get(@aliases, word, word)
-  end
-
   @typedoc """
   One read of a document, what the preview keeps between layouts (ADR-0043 §2, §3): the text
-  (each `\r\n` turned to `\n`, each byte that isn't UTF-8 to U+FFFD), its tree, each fenced
-  block's highlight spans by `{code, info word}` (capture names, not colours, §5) and, built from
-  them once, the captures covering each byte (`Geex.Markdown.Layout.captures/1`), the grammars
-  its code blocks name (whether installed or not: installing one re-renders), and the parse's
-  stats.
+  (each `\r\n` turned to `\n`, each byte that isn't UTF-8 to U+FFFD), its tree, the captures over
+  each byte of each fenced block by `{code, info word}` (`Geex.Markdown.Layout.captures/1`:
+  capture names, not colours, §5), the grammars its code blocks name (whether installed or not:
+  installing one re-renders), and the parse's stats.
   """
   @type parsed :: %{
           text: String.t(),
           tree: Parse.tree(),
-          code: %{{String.t(), String.t()} => [Geex.Highlight.Span.t()]},
           captures: %{{String.t(), String.t()} => map()},
           languages: [String.t()],
           stats: map()
@@ -126,28 +91,26 @@ defmodule Geex.Markdown do
     with {:ok, tree, stats} <- Parse.parse(text, grammars) do
       blocks = Geex.Markdown.Layout.code_blocks(tree, text)
       installed = MapSet.new(Grammars.available())
-      {us, code} = :timer.tc(fn -> highlight(blocks, installed) end)
+      {us, captures} = :timer.tc(fn -> captures(blocks, installed) end)
 
       {:ok,
        %{
          text: text,
          tree: tree,
-         code: code,
-         captures:
-           Map.new(code, fn {key, spans} -> {key, Geex.Markdown.Layout.captures(spans)} end),
-         languages: blocks |> Enum.map(&language(elem(&1, 1))) |> Enum.uniq(),
+         captures: captures,
+         languages: blocks |> Enum.map(&Injections.language(elem(&1, 1))) |> Enum.uniq(),
          stats: Map.merge(stats, %{code_blocks: length(blocks), code_us: us})
        }}
     end
   end
 
-  defp highlight(blocks, installed) do
+  defp captures(blocks, installed) do
     for {code, info} <- Enum.uniq(blocks),
-        lang = language(info),
+        lang = Injections.language(info),
         lang in installed,
-        {:ok, spans} <- [Geex.Highlight.spans(code, lang)],
+        {:ok, highlighted} <- [Geex.Highlight.overlay(code, lang)],
         into: %{},
-        do: {{code, info}, spans}
+        do: {{code, info}, Geex.Markdown.Layout.captures(highlighted)}
   end
 
   @doc "The rows of a parsed document at `width` columns (`Geex.Markdown.Layout.rows/4`)."
@@ -238,18 +201,18 @@ defmodule Geex.Markdown do
   end
 
   @doc """
-  The label a companion grammar is listed under where grammars are listed as languages (Alt+Y's
-  Languages tab, `geex install --list`): `"<display> (preview)"`. Any other grammar keeps its
-  display name.
+  The label Markdown's companion grammar is listed under where grammars are listed as languages
+  (Alt+Y's Languages tab, `geex install --list`): with what it adds to a Markdown file, the preview
+  besides. Any other grammar keeps its display name.
 
       iex> Geex.Markdown.label(%{"display" => "Markdown inline", "for" => "markdown"})
-      "Markdown inline (preview)"
+      "Markdown inline (emphasis, links)"
       iex> Geex.Markdown.label(%{"display" => "Markdown"})
       "Markdown"
   """
   @spec label(map()) :: String.t()
   def label(%{"display" => display, "for" => for}) when is_binary(for),
-    do: display <> " (preview)"
+    do: display <> " (emphasis, links)"
 
   def label(%{"display" => display}), do: display
 end

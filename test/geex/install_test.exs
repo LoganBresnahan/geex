@@ -66,7 +66,7 @@ defmodule Geex.InstallTest do
                Installed.grammar("json")
 
       assert Installed.grammar("json")["dir"] == Installed.dir(:grammar, "json")
-      assert {:ok, [_ | _]} = Highlight.spans(~s({"a": 1}), "json")
+      assert {:ok, %{spans: [_ | _]}} = Highlight.overlay(~s({"a": 1}), "json")
       refute Installed.update?(Installed.grammar("json"))
 
       # Again, as a zip: replaced in place, nothing left beside it.

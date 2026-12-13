@@ -410,7 +410,8 @@ defmodule Geex.Loop do
     do: {:noreply, drag_to(put_in(state.drag.timer, nil), :scroll)}
 
   # A grammar was installed (`Geex.Install`, ADR-0040 §4): every open file it covers starts
-  # highlighting (or starts again with the new build), and the loop follows its new reactor.
+  # highlighting (or starts again with the new build), and the loop follows its new reactor. The
+  # others are read again, for the languages inside them (ADR-0059 §4).
   def handle_info({:geex_installed, :grammar, name}, %State{} = state) do
     paths = Map.new(safe_buffers(), &{&1.pid, &1.path})
 
@@ -423,6 +424,7 @@ defmodule Geex.Loop do
           Reactor.rewatch(pid, path)
           put_in(acc.watched[pid].reactor, follow_reactor(pid))
         else
+          if is_pid(entry.reactor), do: Reactor.refresh(entry.reactor)
           acc
         end
       end)
@@ -436,7 +438,7 @@ defmodule Geex.Loop do
 
     notice =
       case Geex.Installed.grammar(name) do
-        # Markdown's companion highlights nothing: it is what the preview needs (ADR-0043 §7).
+        # Markdown's companion is no language of a file: with it the preview is there (ADR-0043 §7).
         %{"display" => display, "for" => "markdown"} when is_binary(display) ->
           case Geex.Markdown.available() do
             :ok -> "#{display} installed: the Markdown preview is available"
@@ -2567,6 +2569,8 @@ defmodule Geex.Loop do
     root = safe_start().root
     layout = layout(state, root)
     active = with {:ok, view} <- active, do: view, else: (_ -> nil)
+    # Which frame a highlighter is asked for, since several panes can show one file.
+    frame = make_ref()
 
     %Reads{
       layout: layout,
@@ -2577,7 +2581,7 @@ defmodule Geex.Loop do
       root: root,
       candidates: if(state.minibuffer.mode in @pickers, do: candidates(state), else: []),
       now: now_ms(),
-      spans: &window_spans(reactor_of(state, &1), &2, state.typescript_background),
+      spans: &window_spans(reactor_of(state, &1), &2, frame, state.typescript_background),
       blame: &safe_blame/3
     }
   end
@@ -6482,25 +6486,16 @@ defmodule Geex.Loop do
     :exit, _ -> :ok
   end
 
-  # The overlay's spans and background ranges (ADR-0056) over byte `ranges`, ranges a few KB
-  # apart asked for as one, so a frame scrolled sideways asks once, not once per row.
-  # With the setting off (ADR-0056 §6) the ranges are left out, so none is drawn.
-  defp window_spans(nil, _ranges, _ts?), do: []
+  # What is highlighted over byte `ranges`. With the setting for the TypeScript background off
+  # (ADR-0056 §6) its ranges are left out, so none is drawn.
+  defp window_spans(nil, _ranges, _frame, _ts?), do: []
 
-  defp window_spans(reactor, ranges, ts?) do
-    windows =
-      ranges
-      |> Enum.reduce([], fn
-        {from, to}, [{f, t} | rest] when from - t < 4096 -> [{f, max(t, to)} | rest]
-        range, acc -> [range | acc]
-      end)
-      |> Enum.reverse()
-      |> Enum.map(fn {from, to} -> safe_highlights(reactor, from, to) end)
-
-    %{
-      spans: Enum.flat_map(windows, &((&1 && &1.spans) || [])),
-      ranges: if(ts?, do: Enum.flat_map(windows, &((&1 && &1[:ranges]) || [])), else: [])
-    }
+  defp window_spans(reactor, ranges, frame, ts?) do
+    case safe_highlights(reactor, ranges, frame) do
+      nil -> []
+      highlighted when ts? -> highlighted
+      highlighted -> %{highlighted | ranges: []}
+    end
   end
 
   # A transient/absent TerminalIO must not crash the loop on startup; fall back to
@@ -6587,8 +6582,8 @@ defmodule Geex.Loop do
   # The overlay to paint: the optimistically-shifted overlay when a recent edit's
   # exact re-highlight is still in flight, else the exact result — so the edited
   # line's colours stay aligned across a keystroke (ADR-0022; no tail flicker).
-  defp safe_highlights(reactor, from, to) do
-    Reactor.render(reactor, from, to)
+  defp safe_highlights(reactor, ranges, frame) do
+    Reactor.render(reactor, ranges, frame)
   catch
     :exit, _ -> nil
   end

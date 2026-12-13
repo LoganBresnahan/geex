@@ -88,6 +88,27 @@ defmodule Geex.ThemeTest do
       assert Theme.style_for(theme(), "comment.doc.__attribute__").fg == {:rgb, 107, 78, 50}
     end
 
+    test "Markdown's markup is styled by a theme that has Zed's names for it, and by its own" do
+      fg = fn theme, name -> with %{fg: fg} <- Theme.style_for(theme, name), do: fg end
+      birds = theme()
+      assert fg.(birds, "text.title") == {:rgb, 0xEF, 0xAC, 0x32}
+      assert Theme.style_for(birds, "text.strong") == Theme.style_for(birds, "emphasis.strong")
+      assert Theme.style_for(birds, "text.emphasis") == Theme.style_for(birds, "emphasis")
+      assert fg.(birds, "text.uri") == nil
+
+      own = put_in(birds.styles["text.title"], %Theme.Style{fg: {:rgb, 1, 2, 3}})
+      assert fg.(own, "text.title") == {:rgb, 1, 2, 3}
+
+      # A theme with neither: a plainer name for all of it still counts.
+      plain = %{birds | styles: %{"text" => %Theme.Style{fg: {:rgb, 4, 5, 6}}}}
+      assert fg.(plain, "text.title") == {:rgb, 4, 5, 6}
+
+      # The built-in theme draws each apart from plain text.
+      for name <- ~w(text.title text.emphasis text.strong text.literal text.uri text.reference) do
+        assert Theme.style_for(Theme.default(), name) not in [nil, %Theme.Style{}], name
+      end
+    end
+
     test "nil when neither the capture nor any prefix is styled" do
       assert Theme.style_for(theme(), "totally.unknown.capture") == nil
     end
@@ -136,8 +157,8 @@ defmodule Geex.ThemeTest do
     end
 
     test "end-to-end: real elixir highlighting renders truecolor" do
-      {:ok, spans} = Highlight.spans("def f, do: :ok\n", "elixir")
-      out = Ansi.highlight(theme(), "def f, do: :ok\n", spans)
+      {:ok, highlighted} = Highlight.overlay("def f, do: :ok\n", "elixir")
+      out = Ansi.highlight(theme(), "def f, do: :ok\n", highlighted)
       # `def` is a keyword (#EF5D32)
       assert out =~ "38;2;239;93;50"
       # and the bytes survive round-trip (strip SGR -> original text)

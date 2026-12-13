@@ -1,6 +1,7 @@
 # ADR-0022: The capability reactor — when highlighting & LSP fire
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended 2026-12-12 by [ADR-0059](0059-keep-the-syntax-tree.md): §3's
+  incremental reparse, and the screen asked first, as built
 - **Date:** 2026-06-07
 - **Refines:** [ADR-0021](0021-capability-connections.md), [ADR-0014](0014-editor-state-and-dispatch-ownership.md), [ADR-0010](0010-disk-truth-lsp-v05.md)
 
@@ -103,6 +104,14 @@ The trigger table:
 - **Open (build-time tuning, not architecture):** exact debounce/idle values; whether the reactor
   is one-process-per-buffer or a session reactor keyed by buffer; its relationship to the existing
   `Geex.Renderer`. Settle when the highlighter/LSP features are actually wired.
+
+## Amendment (2026-12-12): a pass reads what changed ([ADR-0059](0059-keep-the-syntax-tree.md))
+
+§3 wanted tree-sitter's incremental reparse and the viewport first; until now each pass read the
+whole file and found all of its spans. The reactor keeps the last pass's syntax tree. The next pass
+reads what changed, found by comparing the two texts and not from the command's range, and a frame
+asks the tree for the rows it shows. The table's "settle highlight" on idle is ADR-0059 §6: a text
+with a syntax error is read from nothing a second after its last change.
 
 ## See
 

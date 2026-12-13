@@ -247,6 +247,71 @@ defmodule Geex.Gen do
       else: cut(lines, [1 | cuts])
   end
 
+  # What the code in a Markdown text is made of, by the language its block names: lines that hold
+  # other languages, lines that only make sense together, and one no grammar knows.
+  @fenced %{
+    "elixir" => ["def f(x), do: :ok", ~S(~H"""), "<p :if={@a}>{@b + 1}</p>", ~S("""), "# c", ""],
+    "ts" => ["let x: number = 1;", "x as  const;", "interface A {", "  b?: string", "}", ""],
+    "json" => [~S({"a": [1,), "true]}", ""],
+    "html" => ["<p>a</p>", "<script>let a = 1</script>", "<!--", "-->", ""],
+    "markdown" => ["*a* `b`", "# c", "> d", "```json", "[1]", "```", ""],
+    "nosuch" => ["a b", ""],
+    "" => ["a b", ""]
+  }
+
+  @doc """
+  A Markdown text of up to `:max_blocks` blocks (default 6) with other languages in it: markup in
+  headings, paragraphs and tables, fenced code, HTML and front matter, some of it in quotes and
+  list items, whose own marks then run through it. Not all of it is well formed: a fence or a
+  bracket can be left open. `:invalid` as `text/1` takes it.
+  """
+  @spec markdown(keyword()) :: StreamData.t(binary())
+  def markdown(opts \\ []) do
+    gen all(
+          front <- frequency([{4, constant([])}, {1, constant(["---", "a: 1", "---"])}]),
+          blocks <- list_of(block(opts), max_length: Keyword.get(opts, :max_blocks, 6)),
+          newline <- frequency([{6, constant("\n")}, {1, constant("\r\n")}])
+        ) do
+      Enum.join(front ++ Enum.concat(blocks), newline)
+    end
+  end
+
+  # A block's lines.
+  defp block(opts) do
+    frequency([
+      {3, map(markup(opts), &["# " <> &1, ""])},
+      {5, map(list_of(markup(opts), min_length: 1, max_length: 3), &(&1 ++ [""]))},
+      {5, fenced()},
+      {2, map(markup(opts), &["<div>", &1, "</div>", ""])},
+      {1, map(markup(opts), &["| a | b |", "|---|---|", "| " <> &1 <> " | c |", ""])},
+      {3, map({member_of(["> ", ">"]), fenced_or_text(opts)}, fn {q, b} -> prefix(b, q, q) end)},
+      {2, map(fenced_or_text(opts), &prefix(&1, "- ", "  "))}
+    ])
+  end
+
+  defp fenced_or_text(opts),
+    do: one_of([fenced(), list_of(markup(opts), min_length: 1, max_length: 3)])
+
+  defp prefix([first | rest], a, b), do: [a <> first | Enum.map(rest, &(b <> &1))]
+
+  defp fenced do
+    gen all(
+          language <- member_of(Map.keys(@fenced)),
+          code <- list_of(member_of(@fenced[language]), max_length: 6),
+          close <- frequency([{9, constant(["```"])}, {1, constant([])}])
+        ) do
+      ["```" <> language | code] ++ close
+    end
+  end
+
+  defp markup(opts) do
+    ["a", "*b*", "**c**", "`d`", "[e](f)", "<i>", "*", "`", "_g_"]
+    |> member_of()
+    |> then(&frequency([{4, &1}, {1, piece(opts)}]))
+    |> list_of(min_length: 1, max_length: 5)
+    |> map(&Enum.join(&1, " "))
+  end
+
   @doc "Text an edit inserts: a character, a newline, a few lines, or awkward text."
   @spec insertion(keyword()) :: StreamData.t(binary())
   def insertion(opts \\ []) do

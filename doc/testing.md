@@ -9317,3 +9317,53 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
 - `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2087 tests + 106
   properties + 257 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
 - **Not checked:** macOS.
+
+### 2026-12-12 — The syntax tree is kept, and the languages inside a file have colours (ADR-0059, BUG-59, BUG-60)
+
+- **A part of a text has the colours it has in the whole.** 25,300 stretches of real files, each asked of
+  the tree alone and cut out of all of the file's colours: the same. So were 379,000 in 31,600 texts that
+  are nested deep or can be read in many ways.
+- **Reading what changed finds what reading it all does.** Over real files in 14 languages edited at random,
+  the two differed in 2 of 253,543 texts without a syntax error and in 169 of 333,593 with one. That is why
+  a text at rest is read from nothing (ADR-0059 §6).
+- **The line changed in tree-sitter,** with it and without: whole trees of 85,959 readings of files on this
+  machine, 17 grammars, 1 GB, thousands of them with errors. None differs, and none is slower by 0.3 s.
+- **Texts made to be hard,** each run under a cap of 6 GB: 100 KB of every construct that nests, in all 17
+  grammars. None ended the VM, and the most one took was 328 MB.
+- **Live, the installed `a298bd9` against this checkout,** in a private tmux with scratch files and state:
+
+  | | `a298bd9`, installed | this checkout |
+  |---|---|---|
+  | 24 KB of `a=>` in an Erlang file, a key typed | "Segmentation fault" | opens, takes typing |
+  | 32 KB of `[a]([a](` in Markdown, previewed | "Segmentation fault" | shown |
+  | 128 KB of pasted Python signatures, previewed | 23 s and 5.8 GB | 0.75 s, 75 MB more |
+  | a Markdown file with front matter, markup and five fenced languages | the blocks one colour, the markup none | each in its own colours, `~H` in the Elixir block too |
+
+  The scripted session's 56 screens have the same text as before. The colours of 30 differ, and only in
+  Markdown: its headings, emphasis, inline code and the Elixir in a fenced block.
+- **Files that want one parser at once:** 30 of 899 KB, 80 of 248 KB, and 20 with three other programs on
+  each core, nine times. None was left unread. While 24 Markdown files were read whole again, the slowest of
+  1,000 frames took 16 ms.
+- **By a second session, which didn't write it:** 693 random sessions over 1,622 files, with parsers kept
+  busy and three other programs on each core: no pane was left plain or in wrong colours. Nor was one in the
+  editor itself, the same keys typed in `1b603ba` and here, or after 36 rounds of editing redrawn and opened
+  afresh. Grammars replaced while passes waited: 1,144 texts, the same. It found three faults, each fixed
+  with a test. A text left alone lost a block's colours for a moment if that language's parser was busy. One
+  whose grammar file couldn't be read was read again every second. And a block that no parser gets through
+  held up the colours of every key typed in its file by five seconds.
+- **What it found and is left:** with three other programs on each core, a frame in some thousands goes
+  without colours once, and is drawn again. A grammar installed while a block's parser is at another file
+  leaves that block plain until it is free, up to a second.
+- **The tests, checked by undoing the fix:** each rule was broken on its own in a scratch copy, over 200
+  times in geex and 68 in the library. A test failed each time but for 6 and 7, which change nothing a test
+  could see, need a text of over 4 MB, or are about a panic nothing raises.
+- **`reactor_test.exs` and `reactor_compile_test.exs`** 40 times beside another suite: 40 passed. An earlier
+  version had failed once in 40, which is how it was found that two files could each compile a grammar, and
+  hold parsers of their own (ADR-0059 §7).
+- **`frame_cost_test.exs`** holds the Elixir and TypeScript files to 10,000 words copied into the
+  highlighter for a typed character. 300 are usual. On a busy machine the library answers a frame's
+  look-up from a thread of its own, and the screen's spans come in a message, up to 3,400 words.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2176 tests + 109
+  properties + 263 doctests, 0 failures, twice, the second with `--warnings-as-errors`. The library's 52
+  tests passed twice, and in a fresh clone.
+- **Not checked:** macOS, and days of real use.

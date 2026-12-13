@@ -60,8 +60,10 @@ One Mix app, `:geex`, under `lib/geex/`:
   the tree, the file panes and the edits pane go), `Loop.Panes` (pure: the split file panes
   and each one's tabs, ADR-0038), `Loop.Mouse` (pure: where a mouse event lands, ADR-0039), `Loop.Settings` (the `Alt+Y` view, ADR-0040), `Loop.Bindings` (pure: which named command each key runs, translated as a key arrives, ADR-0047), `Geex.Finder` (`Alt+F`'s fuzzy file ranking, run off the loop), `Geex.Tree` (the tree's files, from `git
   ls-files`; `Tree.Watcher` re-reads them as files come and go), and `Geex.Edits` (the in-memory edits list behind the edits pane, ADR-0034).
-- **Capabilities** — `Geex.Highlight.*` (reactor + tree-sitter-on-wasm via the
-  sibling path dep `../tree_sitter_wasm`), `Geex.Theme` (+ `Theme.Terminal`, the terminal's own
+- **Capabilities** — `Geex.Highlight.*` (tree-sitter-on-wasm via the sibling path dep
+  `../tree_sitter_wasm`; a `Reactor` per buffer keeps the file's syntax tree, `Syntax`, which a frame
+  asks about the rows it shows, and `Injections` finds the languages inside another, ADR-0059),
+  `Geex.Theme` (+ `Theme.Terminal`, the terminal's own
   colours), `Geex.Catalog` (the embedded `catalog/catalog.json`), `Geex.Install` /
   `Geex.Installed` (installing and listing grammars and themes, ADR-0040), `Geex.Markdown.*` (the
   read-only markdown preview, ADR-0043: geex's own tree-sitter render queries, a pure layout, a
@@ -117,7 +119,7 @@ One Mix app, `:geex`, under `lib/geex/`:
 
 ```sh
 mix compile --warnings-as-errors   # the bar locally, Elixir 1.20's type warnings too; ci.yml runs it and the suite on every push
-mix test                           # ~2070 tests + ~105 properties + ~255 doctests, ~65s; green TWICE is the ship bar
+mix test                           # ~2170 tests + ~110 properties + ~260 doctests, ~75s; green TWICE is the ship bar
 mix test --warnings-as-errors      # CI's form: a warning in a test file fails it too
 mix test test/geex/mcp/grid_test.exs
 GEEX_PROPERTY_RUNS=10000 mix test --only property   # a deep run of the properties (ADR-0044)

@@ -1,0 +1,1 @@
+{"abi":14,"display":"HTML","extensions":[".html",".htm"],"filenames":[],"kind":"grammar","license":"MIT","name":"html","tree_sitter_cli":"0.26.9","upstream":{"commit":"5a5ca8551a179998360b4a4ca2c0f366a35acc03","repo":"https://github.com/tree-sitter/tree-sitter-html","tag":"v0.23.2"}}

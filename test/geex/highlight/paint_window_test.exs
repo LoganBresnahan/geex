@@ -8,7 +8,7 @@ defmodule Geex.Highlight.PaintWindowTest do
 
   alias Geex.{Gen, PaintReference, Selection, Width}
   alias Geex.Buffer.Doc
-  alias Geex.Highlight.{Paint, Span}
+  alias Geex.Highlight.{Paint, Ranges, Span}
 
   defp theme, do: Geex.Fixtures.birds()
 
@@ -80,53 +80,68 @@ defmodule Geex.Highlight.PaintWindowTest do
     end
   end
 
-  property "spans fetched for the painted ranges paint what all of them do" do
+  # A language inside: some bytes of the text, and spans over any.
+  defp layer(text) do
+    size = byte_size(text)
+
+    gen all(
+          over <- boolean(),
+          parts <- list_of(tuple({integer(0..size), integer(1..30)}), max_length: 3),
+          spans <- spans(text)
+        ) do
+      parts = Ranges.join(for {from, len} <- parts, do: {from, min(from + len, size)})
+      %{over: over, parts: parts, spans: spans}
+    end
+  end
+
+  property "what is over the painted ranges paints what all there is does" do
     check all(
             lines <- list_of(row(), min_length: 1, max_length: 6),
             text = Enum.join(lines, "\n"),
-            # In start order, as the reactor's index answers (`Geex.Highlight.SpanIndex`): a
-            # span seen first in a later window then starts after every span of an earlier one.
-            spans <- map(spans(text), &Enum.sort_by(&1, fn s -> s.start_byte end)),
+            spans <- spans(text),
+            marked <- map(layer(text), & &1.parts),
+            inner <- list_of(layer(text), max_length: 2),
             w <- integer(1..50),
             hscroll <- integer(0..120),
             tab <- member_of([2, 4])
           ) do
-      # A reactor answers a range with the spans that overlap it (`Reactor.render/3`).
+      all = %{spans: spans, ranges: marked, inner: inner}
+
+      # A reactor answers with what is over the ranges a frame asks about (`Reactor.render/2`).
       fetch = fn ranges ->
-        Enum.flat_map(ranges, fn {from, to} ->
-          Enum.filter(spans, &(&1.end_byte > from and &1.start_byte < to))
-        end)
+        over = fn spans ->
+          Enum.filter(spans, &Ranges.over?(ranges, {&1.start_byte, &1.end_byte}))
+        end
+
+        %{
+          spans: over.(spans),
+          ranges: Enum.filter(marked, &Ranges.over?(ranges, &1)),
+          inner: for(layer <- inner, do: %{layer | spans: over.(layer.spans)})
+        }
       end
 
       assert Paint.to_screen(Doc.new(text), fetch, theme(), w, 6, 0, 2, hscroll, nil, tab) ==
-               Paint.to_screen(Doc.new(text), spans, theme(), w, 6, 0, 2, hscroll, nil, tab)
+               Paint.to_screen(Doc.new(text), all, theme(), w, 6, 0, 2, hscroll, nil, tab)
     end
   end
 
-  test "a span over two windows, fetched for each, is counted once" do
-    # Scrolled sideways, the rows' windows are bytes 5–8 and 16–19. The highlighter lists spans in
-    # start order: the string, then the keyword. Both are 12 bytes wide, so the one listed later,
-    # the keyword, wins the bytes they share (6 to 11). Fetched per window the keyword comes twice,
-    # once before the string; counted once at its place in start order, it still wins.
+  test "a span over two rows' windows is painted in both, whatever lies between" do
+    # Scrolled sideways, the rows' windows are bytes 5–8 and 16–19. Both spans are 12 bytes wide,
+    # so the one listed later, the keyword, wins the bytes they share (6 to 11).
     text = "aaaaaaaaaa\nbbbbbbbbbb"
     string = %Span{start_byte: 0, end_byte: 12, capture: "string"}
     keyword = %Span{start_byte: 6, end_byte: 18, capture: "keyword"}
-    all = [string, keyword]
-    assert Paint.visible_ranges(Doc.new(text), 0, 2, 3, 5) == [{5, 8}, {16, 19}]
+    doc = Doc.new(text)
+    assert Paint.visible_ranges(doc, 0, 2, 3, 5) == [{5, 8}, {16, 19}]
 
-    # The second window's answer first, so the keyword's first copy comes before the string.
-    fetch = fn ranges ->
-      ranges
-      |> Enum.reverse()
-      |> Enum.flat_map(fn {from, to} ->
-        Enum.filter(all, &(&1.end_byte > from and &1.start_byte < to))
-      end)
-    end
+    screen = Paint.to_screen(doc, [string, keyword], theme(), 3, 2, 0, 0, 5, nil, 2)
+    colour = &Geex.Theme.style_for(theme(), &1).fg
+    plain = theme().palette.fg
 
-    assert fetch.([{5, 8}, {16, 19}]) == [keyword, string, keyword]
-
-    assert Paint.to_screen(Doc.new(text), fetch, theme(), 3, 2, 0, 0, 5, nil, 2) ==
-             Paint.to_screen(Doc.new(text), all, theme(), 3, 2, 0, 0, 5, nil, 2)
+    assert for(y <- 0..1, do: for(x <- 0..2, do: Geex.Screen.get_cell(screen, x, y).fg)) == [
+             [colour.("string"), colour.("keyword"), colour.("keyword")],
+             [colour.("keyword"), colour.("keyword"), plain]
+           ]
   end
 
   test "a span listed twice counts once, at its last place" do
@@ -208,27 +223,5 @@ defmodule Geex.Highlight.PaintWindowTest do
     {reductions, _} = Geex.Cost.reductions(paint)
     # About 40,000.
     assert reductions < 1_000_000, "#{reductions} reductions"
-  end
-
-  # mod-verify's review: the windows' answers can come in any order. Without the sort by start,
-  # the keyword (fetched for the later window first) wins bytes 13–17 that the whole list gives
-  # the string, the two being the same width.
-  test "spans fetched in reverse window order paint as the whole list does" do
-    text = "aaaaaaaaaa\n" <> String.duplicate("b", 50)
-    keyword = %Span{start_byte: 3, end_byte: 43, capture: "keyword"}
-    string = %Span{start_byte: 9, end_byte: 49, capture: "string"}
-    all = [keyword, string]
-    assert Paint.visible_ranges(Doc.new(text), 0, 2, 5, 2) == [{2, 7}, {13, 18}]
-
-    fetch = fn ranges ->
-      ranges
-      |> Enum.reverse()
-      |> Enum.flat_map(fn {from, to} ->
-        Enum.filter(all, &(&1.end_byte > from and &1.start_byte < to))
-      end)
-    end
-
-    assert Paint.to_screen(Doc.new(text), fetch, theme(), 5, 2, 0, 0, 2, nil, 4) ==
-             PaintReference.to_screen(text, all, theme(), 5, 2, 0, 0, 2, nil, 4)
   end
 end

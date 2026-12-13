@@ -39,6 +39,14 @@ defmodule Geex.Markdown.LayoutTest do
     refute Enum.any?(hrefs, fn {t, _} -> t =~ "none" end)
   end
 
+  # What a quote puts before each line isn't the link's text: with it there `[c]` would be one by
+  # reference, to nothing.
+  test "a link over two lines of a quote or a list item is whole" do
+    md = "> a\n> [c](d\n> \"e\")\n\n- [g](h\n  \"i\")\n\n> [j](k\n> \"l\") m\n"
+    hrefs = for r <- rows(md), {t, roles} <- r.runs, {:href, d} <- roles, do: {t, d}
+    assert hrefs == [{"c", "d"}, {"g", "h"}, {"j", "k"}]
+  end
+
   test "slice 5 review 3: a link's destination is decoded: escapes and entities" do
     md = "[a](my\\_file.md) [b](x&amp;y.md) [c][r]\n\n[r]: q\\_r&amp;s.md\n"
     hrefs = for r <- rows(md), {_t, roles} <- r.runs, {:href, d} <- roles, uniq: true, do: d
@@ -152,25 +160,41 @@ defmodule Geex.Markdown.LayoutTest do
     end
   end
 
+  test "a heading and the rule under it are one colour, whatever the theme has for headings" do
+    for theme <- [Geex.Fixtures.birds(), Geex.Theme.Terminal.theme(nil)],
+        text <- ["# Title\n", "## Title\n"] do
+      [heading, rule] = rows(text)
+      colour = fn row -> Style.run(theme, hd(row.runs)) |> elem(1) |> Map.fetch!(:fg) end
+      assert colour.(rule) == colour.(heading)
+    end
+  end
+
   describe "F30/F18: code runs carry capture names, resolved against the theme when drawn" do
     @code "```elixir\ndefmodule A do\n  def f(x), do: :ok\nend\n```\n"
 
+    # Markdown has languages inside it, one of them laid over its own colours (ADR-0059 §5).
+    @mixed "# A *b* `c`\n\n> *d*\n\n```elixir\ndef g, do: 1\n```"
+
     test "no colours in the rows, and the theme picks the same colour the editor would" do
-      {parsed, rows} = render(@code)
-      refute Enum.any?(roles(rows), &match?({:style, _}, &1))
-      assert Enum.any?(roles(rows), &match?({:captures, [_ | _]}, &1))
+      italic = %Geex.Theme.Style{attrs: [:italic]}
+      with_markup = put_in(Geex.Fixtures.birds().styles["text.emphasis"], italic)
 
-      # The same bytes, highlighted for the editor: Paint's choice per byte.
-      code = "defmodule A do\n  def f(x), do: :ok\nend"
-      {:ok, spans} = Geex.Highlight.spans(code, "elixir")
-      assert parsed.code[{code, "elixir"}] == spans
+      for {code, language} <- [
+            {"defmodule A do\n  def f(x), do: :ok\nend", "elixir"},
+            {@mixed, "markdown"}
+          ],
+          theme <- [Geex.Fixtures.birds(), Geex.Theme.Terminal.theme(nil), with_markup] do
+        {_parsed, rows} = render("````#{language}\n#{code}\n````\n")
+        refute Enum.any?(roles(rows), &match?({:style, _}, &1))
+        assert Enum.any?(roles(rows), &match?({:captures, [_ | _]}, &1))
 
-      for theme <- [Geex.Fixtures.birds(), Geex.Theme.Terminal.theme(nil)] do
-        paint = Geex.Highlight.Paint.styles(theme, spans)
+        # The same bytes, highlighted for the editor: Paint's choice per byte.
+        {:ok, highlighted} = Geex.Highlight.overlay(code, language)
+        paint = Geex.Highlight.Paint.styles(theme, highlighted)
         lines = String.split(code, "\n")
+        offsets = Enum.scan(lines, 0, fn line, at -> at + byte_size(line) + 1 end)
         # Code rows follow the label row; each starts with the gutter run.
-        for {line, row} <- Enum.zip(lines, Enum.drop(rows, 1)) do
-          offset = line_offset(code, line)
+        for {line, offset, row} <- Enum.zip([lines, [0 | offsets], Enum.drop(rows, 1)]) do
           [_gutter | runs] = row.runs
 
           Enum.reduce(runs, 0, fn {t, roles} = run, at ->
@@ -180,6 +204,7 @@ defmodule Geex.Markdown.LayoutTest do
               want = paint[offset + at]
               fg = if want && want.fg != :default, do: want.fg, else: theme.palette.fg
               assert style.fg == fg, "#{inspect(t)} #{inspect(roles)} in #{inspect(line)}"
+              assert style.attrs == if(want, do: want.attrs, else: [])
             end
 
             at + byte_size(t)
@@ -189,7 +214,8 @@ defmodule Geex.Markdown.LayoutTest do
     end
 
     test "captures are narrowest first, the most dotted first at equal width" do
-      {_parsed, rows} = render(@code)
+      # A string in a string: the one name, once.
+      {_parsed, rows} = render(@code <> "\n```elixir\n\"a\#{\"b\"}\"\n```\n")
 
       for {:captures, names} <- roles(rows) do
         assert names == Enum.uniq(names)
@@ -197,21 +223,11 @@ defmodule Geex.Markdown.LayoutTest do
     end
 
     test "an info string reaches its grammar through the alias table" do
-      assert Markdown.language("ex") == "elixir"
-      assert Markdown.language("sh") == "bash"
-      assert Markdown.language("Elixir") == "elixir"
-      assert Markdown.language("cobol") == "cobol"
-
       {parsed, rows} = render("```ex\n:ok\n```\n")
-      assert Map.has_key?(parsed.code, {":ok", "ex"})
+      assert Map.has_key?(parsed.captures, {":ok", "ex"})
       assert Enum.any?(roles(rows), &match?({:captures, [_ | _]}, &1))
       assert "elixir" in parsed.languages
     end
-  end
-
-  defp line_offset(code, line) do
-    {at, _} = :binary.match(code, line)
-    at
   end
 
   describe "F29: rows name the source line they draw, and the reader keeps their place" do

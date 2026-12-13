@@ -2,7 +2,8 @@
 
 - **Status:** Accepted 2026-12-07 (the maintainer's ask and answers; the design accepted at their
   word the same day); built 2026-12-07 on the branch `typescript-backgrounds`; merged and
-  released in 0.9.0 (2026-12-08)
+  released in 0.9.0 (2026-12-08). Amended 2026-12-12 by [ADR-0059](0059-keep-the-syntax-tree.md): how
+  §3's ranges are kept, and TypeScript inside Markdown
 - **Date:** 2026-12-07
 - **Amends:** [ADR-0023](0023-theming-and-extension-loading.md) (a palette slot, `typescript`),
   [ADR-0040](0040-bare-geex-and-the-catalog.md) §7 (a General setting) and its 2026-11-06
@@ -198,11 +199,22 @@ Built 2026-12-07 on `typescript-backgrounds`, in six steps, each verified by a s
   - By that measure a few other themes sit about 4–5.5 from one of those colours (Nord, One
     Dark, Catppuccin Latte, Dracula's cursor line): close but distinct, left as they are.
 
+## Amendment (2026-12-12): the ranges come from the kept tree ([ADR-0059](0059-keep-the-syntax-tree.md))
+
+§3's index of the ranges is gone with the one for the spans. A frame asks the file's tree for the
+bytes it shows, so a long declaration costs no more than a short one. Two ranges are still one when
+only blanks lie between, so a frame that begins or ends among blanks asks as far as the next byte that
+isn't one.
+
+TypeScript in a Markdown file's code block has the background too, in the file pane, its own
+indentation left unmarked (§4) also in a quote, where it comes after the `> `. The preview's code
+blocks still don't draw it.
+
 ## See
 
 - `lib/geex/highlight/typescript.ex` (the query), `lib/geex/highlight/grammars.ex` (the handle),
-  `lib/geex/highlight/ranges.ex` (the ranges), `lib/geex/highlight/reactor.ex` (the pass and its
-  overlay), `lib/geex/highlight/span_index.ex`, `lib/geex/highlight/paint.ex` (drawing),
+  `lib/geex/highlight/ranges.ex` (the ranges), `lib/geex/highlight/syntax.ex` (finding them),
+  `lib/geex/highlight/reactor.ex` (the pass and its overlay), `lib/geex/highlight/paint.ex` (drawing),
   `lib/geex/theme.ex`, `lib/geex/theme/palette.ex` and `lib/geex/theme/terminal.ex` (the slot),
   `lib/geex/loop/settings.ex` and `lib/geex/loop.ex` (the setting),
   `lib/mix/tasks/geex.catalog.ex` (the load check)

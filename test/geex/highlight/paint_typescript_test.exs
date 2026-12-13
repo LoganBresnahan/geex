@@ -63,6 +63,14 @@ defmodule Geex.Highlight.PaintTypeScriptTest do
     assert bgs(screen, 3, 0..0) == [@ts]
   end
 
+  test "nor is the code's own indentation marked in a quote, whose marks aren't in the range" do
+    text = "> interface A {\n>     x: number;"
+    hl = %{spans: [], ranges: [{2, 15}, {18, 32}]}
+    screen = Paint.to_screen(Doc.new(text), hl, theme(), 20, 2)
+    assert bgs(screen, 0, 0..14) == [bg(), bg()] ++ List.duplicate(@ts, 13)
+    assert bgs(screen, 1, 0..15) == List.duplicate(bg(), 6) ++ List.duplicate(@ts, 10)
+  end
+
   test "a grapheme partly in a range is marked whole (ts-verifier's N1 on fc24f1b)" do
     # The range starts inside the ZWJ family's bytes [1, 19): the cluster is tinted, `a` and `b`
     # are not.
@@ -110,12 +118,15 @@ defmodule Geex.Highlight.PaintTypeScriptTest do
     assert bgs(screen, 0, 0..3) == List.duplicate(theme.palette.bg, 4)
   end
 
-  test "given by a function, a range listed by two windows is drawn once, as it is whole" do
+  test "given by a function of the bytes drawn, a range is drawn as it is given" do
     text = "type A = {\n  a: string;\n};\nconst x = 1;"
     range = {0, 26}
 
-    # Each window answers with the range it reaches: the same range, twice.
-    fetch = fn windows -> %{spans: [], ranges: Enum.map(windows, fn _ -> range end)} end
+    fetch = fn drawn ->
+      assert drawn == [{0, byte_size(text)}]
+      %{spans: [], ranges: [range]}
+    end
+
     by_fun = Paint.to_screen(Doc.new(text), fetch, theme(), 20, 4)
     whole = Paint.to_screen(Doc.new(text), %{spans: [], ranges: [range]}, theme(), 20, 4)
 

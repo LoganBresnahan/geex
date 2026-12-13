@@ -29,7 +29,7 @@ defmodule Geex.MixProject do
   # The tree_sitter_wasm commit geex is built against: CI and release builds check it out beside
   # this checkout (`../tree_sitter_wasm`, the path dep), and a release build stops when the one
   # there is another (ADR-0041 §5). A local build uses whatever is there, and names it.
-  @tree_sitter_wasm_ref "89a872365aa02b7c5e1b29327c799cac26bde5c8"
+  @tree_sitter_wasm_ref "c7aa985b39edeead15540764380f49a9599e7a62"
 
   # A local prod build carries its commits in its version: geex's and the tree_sitter_wasm NIF's
   # (`0.3.0+1a2b3c4d.5e6f7a8b`), plus `.dirty` when either tree is uncommitted. Each version

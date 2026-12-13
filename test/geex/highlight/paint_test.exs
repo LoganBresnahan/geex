@@ -4,6 +4,7 @@ defmodule Geex.Highlight.PaintTest do
   alias Geex.{Highlight, Renderer, Screen}
   alias Geex.Buffer.Doc
   alias Geex.Highlight.{Paint, Span}
+  alias Geex.Theme.Style
 
   doctest Paint
 
@@ -115,9 +116,9 @@ defmodule Geex.Highlight.PaintTest do
 
     test "the selection bg spans lines but keeps each cell's syntax fg" do
       src = "def f\nx = 1"
-      {:ok, spans} = Highlight.spans(src, "elixir")
+      {:ok, highlighted} = Highlight.overlay(src, "elixir")
       sel = Selection.new({0, 0}) |> Selection.extend({1, 1})
-      screen = Paint.to_screen(Doc.new(src), spans, theme(), 20, 2, 0, 0, 0, sel)
+      screen = Paint.to_screen(Doc.new(src), highlighted, theme(), 20, 2, 0, 0, 0, sel)
 
       # "def" keyword keeps its red fg AND gains the selection bg
       assert %{fg: @keyword_red, bg: sel_bg} = Screen.get_cell(screen, 0, 0)
@@ -170,12 +171,56 @@ defmodule Geex.Highlight.PaintTest do
     end
   end
 
-  describe "end-to-end: reactor-shaped spans render to truecolor on screen" do
+  describe "the languages inside a text (ADR-0059 §5)" do
+    # A theme with the two captures that Markdown's heading and its markup get, the second with
+    # no colour of its own, and one that code's gets.
+    defp themed do
+      styles = %{
+        "title" => %Style{fg: {:rgb, 1, 1, 1}, bg: {:rgb, 9, 9, 9}, attrs: [:bold]},
+        "em" => %Style{attrs: [:italic]},
+        "keyword" => %Style{fg: {:rgb, 2, 2, 2}}
+      }
+
+      %{theme() | styles: styles}
+    end
+
+    defp cells(screen, cols),
+      do: for(x <- cols, do: screen |> Screen.get_cell(x, 0) |> Map.take([:fg, :bg, :attrs]))
+
+    test "markup laid over a heading keeps its colours, and shows the attributes of both" do
+      title = %Span{start_byte: 0, end_byte: 6, capture: "title"}
+      em = %Span{start_byte: 3, end_byte: 5, capture: "em"}
+      highlighted = %{spans: [title], inner: [%{over: true, parts: [{2, 6}], spans: [em]}]}
+      screen = Paint.to_screen(Doc.new("# *bc*"), highlighted, themed(), 8, 1)
+
+      assert [bold, bold, bold, both, both, bold] = cells(screen, 0..5)
+      assert bold == %{fg: {:rgb, 1, 1, 1}, bg: {:rgb, 9, 9, 9}, attrs: [:bold]}
+      assert both == %{bold | attrs: [:bold, :italic]}
+    end
+
+    test "code has its own colours only, over the bytes that are its own" do
+      title = %Span{start_byte: 0, end_byte: 6, capture: "title"}
+      keyword = %Span{start_byte: 0, end_byte: 6, capture: "keyword"}
+      # Bytes 1 and 2, then 4: the one between is the text's around it.
+      highlighted = %{
+        spans: [title],
+        inner: [%{over: false, parts: [{1, 3}, {4, 5}], spans: [%{keyword | end_byte: 2}]}]
+      }
+
+      screen = Paint.to_screen(Doc.new("abcdef"), highlighted, themed(), 8, 1)
+      outer = %{fg: {:rgb, 1, 1, 1}, bg: {:rgb, 9, 9, 9}, attrs: [:bold]}
+      inner = %{fg: {:rgb, 2, 2, 2}, bg: theme().palette.bg, attrs: []}
+      plain = %{inner | fg: theme().palette.fg}
+      assert cells(screen, 0..5) == [outer, inner, plain, outer, plain, outer]
+    end
+  end
+
+  describe "end-to-end: what is highlighted renders to truecolor on screen" do
     test "real elixir highlighting projects + renders as 24-bit SGR" do
       src = "def f, do: :ok\n"
-      {:ok, spans} = Highlight.spans(src, "elixir")
+      {:ok, highlighted} = Highlight.overlay(src, "elixir")
 
-      screen = Paint.to_screen(Doc.new(src), spans, theme(), 40, 3)
+      screen = Paint.to_screen(Doc.new(src), highlighted, theme(), 40, 3)
       assert %{char: "d", fg: @keyword_red} = Screen.get_cell(screen, 0, 0)
 
       out = IO.iodata_to_binary(Renderer.diff(Screen.new(40, 3), screen))

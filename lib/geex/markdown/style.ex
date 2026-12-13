@@ -34,10 +34,8 @@ defmodule Geex.Markdown.Style do
     Enum.reduce(roles, %Style{fg: p.fg, bg: p.bg, attrs: []}, &role(&1, &2, theme))
   end
 
-  defp role(:heading, st, t),
-    do: %{st | fg: pick(t, ["markup.heading", "text.title"], t.palette.accent)} |> attr(:bold)
-
-  defp role(:heading_rule, st, t), do: %{st | fg: t.palette.accent}
+  defp role(:heading, st, t), do: %{st | fg: heading(t)} |> attr(:bold)
+  defp role(:heading_rule, st, t), do: %{st | fg: heading(t)}
   defp role(:strong, st, _t), do: attr(st, :bold)
   defp role(:em, st, _t), do: attr(st, :italic)
   defp role(:strike, st, _t), do: attr(st, :strike)
@@ -81,6 +79,8 @@ defmodule Geex.Markdown.Style do
   defp role(_role, st, _t), do: st
 
   defp attr(st, a), do: %{st | attrs: Enum.uniq(st.attrs ++ [a])}
+
+  defp heading(t), do: pick(t, ["markup.heading", "text.title"], t.palette.accent)
 
   # The first of `captures` the theme gives a foreground, else `fallback`.
   defp pick(theme, captures, fallback) do

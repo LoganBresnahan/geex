@@ -20,7 +20,7 @@ defmodule Geex.Edit.Shift do
 
   alias Geex.Edit.Footprint
 
-  # No text is this long: `Geex.Highlight.SpanIndex` keeps a byte's place in 40 bits.
+  # No text is this long: a terabyte.
   @past 0x100_0000_0000
 
   @typedoc "Old bytes `[from, to)`, which all move `by` an amount or all land `at` one byte."

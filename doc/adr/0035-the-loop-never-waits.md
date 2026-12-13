@@ -11,7 +11,8 @@
   BUG-35, BUG-38, BUG-39, BUG-40); amended 2026-12-12 (the highlighter keeps no file on its heap,
   and the edits since its last pass as one move: BUG-45); again (a diff's time follows the texts,
   not how much they differ: BUG-51); again (the ASCII of a long line is read by its bytes
-  wherever it is: BUG-53); and again (the start reads its files outside the session: BUG-55).
+  wherever it is: BUG-53); again (the start reads its files outside the session: BUG-55); and again
+  (the highlighter keeps the syntax tree and a frame asks it, [ADR-0059](0059-keep-the-syntax-tree.md)).
   First instance built: the file tree's reader (`6a6e3df`,
   [ADR-0034](0034-panes-tree-edits-hold.md)'s 2026-10-16 amendment).
 - **Date:** 2026-10-16
@@ -810,3 +811,30 @@ two panes holding it came back as one pane of two tabs, and now comes back whole
 **Left.** A file opened from inside: the session reads that one, and the loop waits for it.
 
 **See** `lib/geex.ex` (`open_each/1`), [bugs-fixed.md](../bugs-fixed.md) BUG-55 and BUG-56.
+
+## Amendment (2026-12-12, the kept tree): the highlighter keeps no spans, and a frame asks its tree ([ADR-0059](0059-keep-the-syntax-tree.md))
+
+The "Left" of the BUG-45 amendment, that a pass reads and walks the whole file, is done: a pass reads
+what changed, and walks nothing. With no list of spans there is none to index or pack, so
+`SpanIndex`, `Ranges.index/1` and what the 2026-10-18 and later amendments say of them are gone. The
+edits since a pass are one move, as they were.
+
+**A frame waits for the look-up now**, in the highlighter's process: 0.1 to 0.5 ms for a screen. The
+parser could take seconds over a text nested thousands deep, so a look-up has 20 ms, and reading the
+languages inside that a frame came to first has 4. Past those the frame is drawn without, and drawn
+again when they are there. A slow text and a busy machine look the same to a deadline, so a text goes
+without colours only after three slow look-ups in a row, and then for a second at first.
+
+**A frame waits for no other file's pass.** One parser reads one text at a time, and a call into it
+used to hold one of the BEAM's schedulers for dirty work, of which there is one for each core. With 24
+files read at once, a frame that asked for 3 KB of one waited up to 700 ms. Each long call now has a
+thread of its own, and the slowest such frame took 8 to 22 ms.
+
+**The guard** (`frame_cost_test.exs`) has a third file: 466 KB of Markdown with 12,000 stretches of
+other languages in it. The highlighter's work is under 20,000 reductions (8,000 to 13,000 measured)
+and under 40,000 for that file (11,000 to 16,000); looking up the whole file instead costs 5.0 M, 3.4
+M and 5.7 M. A typed character and its pass copy about 300 words into the highlighter, and 11,600 for
+that file, the stretches around the screen; all of them would be 634,000. On a busy machine it can be
+3,000 more: a look-up that takes over a millisecond is answered from the library's own thread, and the
+screen's spans come in a message. The loop's own work for a frame came down from about 250,000 to
+220,000 on the Elixir file, and its bound with it, to 320,000.

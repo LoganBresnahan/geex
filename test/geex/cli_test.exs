@@ -58,6 +58,16 @@ defmodule Geex.CLITest do
       assert out |> String.replace(~r/\e\[[0-9;]*m/, "") == ~s|{"key": [1, true, "s"]}\n|
     end
 
+    test "a byte that isn't UTF-8 prints as the editor draws it, the rest in colour (BUG-59)",
+         %{dir: dir} do
+      path = Path.join(dir, "latin1.ex")
+      File.write!(path, <<"def f, do: :caf", 0xE9, " # caf", 0xE9, "\n">>)
+
+      out = ExUnit.CaptureIO.capture_io(fn -> assert CLI.highlight([path]) == 0 end)
+      assert String.replace(out, ~r/\e\[[0-9;]*m/, "") == "def f, do: :caf� # caf�\n"
+      assert out =~ ~r/\e\[[0-9;]*mdef\e/
+    end
+
     test "a file no installed grammar covers, or none at all, fails and says why", %{dir: dir} do
       path = Path.join(dir, "a.unknown-ext")
       File.write!(path, "x")

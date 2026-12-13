@@ -4,7 +4,7 @@ defmodule Geex.Highlight.ReactorTest do
   alias Geex.{Buffer, Command, ShiftReference}
   alias Geex.Command.Meta
   alias Geex.Commands.Insert
-  alias Geex.Highlight.{Reactor, ReactorSupervisor, SpanIndex}
+  alias Geex.Highlight.{Ranges, Reactor, ReactorSupervisor, Syntax}
 
   defp insert(line, col, text) do
     {:ok, cmd} = Insert.parse(%{line: line, col: col, text: text})
@@ -102,7 +102,8 @@ defmodule Geex.Highlight.ReactorTest do
     %{
       version: version,
       spans: ShiftReference.spans(overlay.spans, footprint),
-      ranges: ShiftReference.ranges(overlay.ranges, footprint)
+      ranges: ShiftReference.ranges(overlay.ranges, footprint),
+      inner: []
     }
   end
 
@@ -121,28 +122,29 @@ defmodule Geex.Highlight.ReactorTest do
     assert highlights == exact
   end
 
-  test "render/3 is render/1 with only the spans over the window, exact or moved", %{
+  test "render/2 is render/1 with only the spans over the ranges, exact or moved", %{
     buf: buf,
     reactor: reactor
   } do
     {:ok, _exact} = Reactor.await(reactor, 0)
 
-    over = fn %{spans: spans} = whole, from, to ->
-      %{whole | spans: Enum.filter(spans, &(&1.end_byte > from and &1.start_byte < to))}
+    over = fn %{spans: spans} = whole, ranges ->
+      spans = Enum.filter(spans, &Ranges.over?(ranges, {&1.start_byte, &1.end_byte}))
+      %{whole | spans: spans}
     end
 
-    windows = [{0, 9}, {10, 15}, {15, 19}, {100, 200}]
+    shown = [[{0, 9}], [{10, 15}], [{15, 19}], [{0, 3}, {15, 17}], [{100, 200}], []]
 
-    for {from, to} <- windows,
-        do: assert(Reactor.render(reactor, from, to) == over.(Reactor.render(reactor), from, to))
+    for ranges <- shown,
+        do: assert(Reactor.render(reactor, ranges) == over.(Reactor.render(reactor), ranges))
 
     # Across an edit too: the window is of the moved overlay, not the pass as it was.
     edit = fn -> {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "ab")) end
-    asks = [(&Reactor.render/1) | for({from, to} <- windows, do: &Reactor.render(&1, from, to))]
-    [whole | shown] = just_after(reactor, edit, asks)
+    asks = [(&Reactor.render/1) | for(ranges <- shown, do: &Reactor.render(&1, ranges))]
+    [whole | answers] = just_after(reactor, edit, asks)
 
     assert whole.version == 1
-    assert shown == for({from, to} <- windows, do: over.(whole, from, to))
+    assert answers == for(ranges <- shown, do: over.(whole, ranges))
   end
 
   test "an :unknown-footprint edit keeps the moves of the edits before it (no version regression)",
@@ -190,7 +192,7 @@ defmodule Geex.Highlight.ReactorTest do
     {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "# note\n"))
     {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "\n"))
     assert_receive {:geex_highlights, ^buf, _}
-    %{version: 2, spans: spans} = Reactor.render(reactor, 0, 25)
+    %{version: 2, spans: spans} = Reactor.render(reactor, [{0, 25}])
     {:ok, exact} = Reactor.await(reactor, 2)
 
     assert %{start_byte: 1, end_byte: 7, capture: "comment"} =
@@ -230,7 +232,7 @@ defmodule Geex.Highlight.ReactorTest do
     {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "# note\n"))
 
     assert_receive {:geex_highlights, ^buf, _}
-    %{version: 1, spans: spans} = Reactor.render(reactor, 7, 24)
+    %{version: 1, spans: spans} = Reactor.render(reactor, [{7, 24}])
     {:ok, exact} = Reactor.await(reactor, 1)
 
     assert spans != []
@@ -407,21 +409,18 @@ defmodule Geex.Highlight.ReactorTest do
       assert "keyword" in captures(overlay)
     end
 
-    test "the ranges are indexed apart: the long declaration doesn't widen the spans' look-up",
-         %{ts: reactor, overlay: overlay} do
-      [{s, e} | _] = overlay.ranges
+    test "a frame gets the range it is inside, whatever the range's length", %{
+      ts: reactor,
+      overlay: overlay
+    } do
       tail = :binary.match(@ts, "const x") |> elem(0)
-
-      window = Reactor.render(reactor, tail, tail + 5)
+      window = Reactor.render(reactor, [{tail, tail + 5}])
       assert window.ranges == []
       assert window.spans != []
 
-      %{overlay: %{pass: %{spans: %SpanIndex{longest: longest}}}} = :sys.get_state(reactor)
-      assert longest < e - s
-
-      # A window inside the declaration gets the range; one over both gets both.
-      assert Reactor.render(reactor, 100, 110).ranges == [{s, e}]
-      assert length(Reactor.render(reactor, 0, byte_size(@ts)).ranges) == 2
+      # One over both gets both.
+      assert Reactor.render(reactor, [{100, 110}]).ranges == [hd(overlay.ranges)]
+      assert length(Reactor.render(reactor, [{0, byte_size(@ts)}]).ranges) == 2
     end
 
     test "an edit moves the ranges with the spans until the next pass lands",
@@ -429,7 +428,7 @@ defmodule Geex.Highlight.ReactorTest do
       edit = fn -> {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "ab\n")) end
 
       [whole, window] =
-        just_after(reactor, edit, [&Reactor.render/1, &Reactor.render(&1, 0, 10)])
+        just_after(reactor, edit, [&Reactor.render/1, &Reactor.render(&1, [{0, 10}])])
 
       assert whole == moved(exact, 1, %{at: 0, removed: 0, added: 3})
       assert window.ranges == [hd(whole.ranges)]
@@ -438,5 +437,406 @@ defmodule Geex.Highlight.ReactorTest do
 
   test "a language geex keeps no TypeScript query for has no ranges", %{reactor: reactor} do
     assert {:ok, %{ranges: []}} = Reactor.await(reactor, 0)
+  end
+
+  defp start(text, language, opts \\ []) do
+    id = make_ref()
+    buf = start_supervised!({Buffer, text: text}, id: {:buffer, id})
+    opts = [buffer: buf, language: language] ++ opts
+    reactor = start_supervised!({Reactor, opts}, id: {:reactor, id})
+    {:ok, _} = Reactor.await(reactor, 0)
+    {buf, reactor}
+  end
+
+  # The syntax of the pass that landed last, and the version of the text it read.
+  defp pass(reactor), do: :sys.get_state(reactor).overlay.pass
+
+  # Nothing running, and nothing due.
+  defp idle(reactor) do
+    idle = fn -> match?(%{in_flight: nil, pending: false}, :sys.get_state(reactor)) end
+    Geex.Wait.until(idle, "the highlighter is still at work")
+  end
+
+  # How much parsing made the last pass's tree.
+  defp work(reactor), do: TreeSitterWasm.work(pass(reactor).syntax.tree)
+
+  describe "a text that is kept read (ADR-0059)" do
+    @code String.duplicate("def f(a), do: {a, :b}\n", 3_000)
+
+    defp whole_work(text) do
+      {:ok, syntax} = Syntax.read(text, "elixir", [])
+      TreeSitterWasm.work(syntax.tree)
+    end
+
+    test "a pass after an edit reads what changed" do
+      {buf, reactor} = start(@code, "elixir", settle_ms: 60_000)
+      assert work(reactor) == whole_work(@code)
+      {:ok, _} = Buffer.dispatch(buf, insert(1_500, 4, "b"))
+      {:ok, _} = Reactor.await(reactor, 1)
+      # 241 steps of 1,771.
+      assert work(reactor) < whole_work(@code) / 4
+    end
+
+    test "a while after the last change it is read from nothing, if it has a syntax error" do
+      {buf, reactor} = start(@code, "elixir", settle_ms: 0)
+      {:ok, _} = Buffer.dispatch(buf, insert(1_500, 4, "("))
+      whole = whole_work(Buffer.snapshot(buf).text)
+      settled = fn -> work(reactor) == whole and pass(reactor).version == 1 end
+      Geex.Wait.until(settled, "the text was never read whole")
+      # And that is the end of it.
+      assert :sys.get_state(reactor).settle == nil
+    end
+
+    test "with none it stays as it is, and one that was mended is left alone too" do
+      {buf, reactor} = start(@code, "elixir", settle_ms: 60_000)
+      {:ok, _} = Buffer.dispatch(buf, insert(1_500, 4, "b"))
+      {:ok, _} = Reactor.await(reactor, 1)
+      assert :sys.get_state(reactor).settle == nil
+
+      {:ok, _} = Buffer.dispatch(buf, insert(1_500, 4, "("))
+      {:ok, _} = Reactor.await(reactor, 2)
+      timer = :sys.get_state(reactor).settle
+      assert is_integer(Process.read_timer(timer))
+
+      {:ok, _, _} = Buffer.undo(buf)
+      {:ok, _} = Reactor.await(reactor, 3)
+      assert :sys.get_state(reactor).settle == nil
+      assert Process.read_timer(timer) == false
+    end
+
+    test "but not for a change that another followed, nor while nothing changed" do
+      {buf, reactor} = start("a = 1\n", "elixir", settle_ms: 60_000)
+      {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "b"))
+      {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "b"))
+      {:ok, _} = Reactor.await(reactor, 2)
+      passes = :sys.get_state(reactor).pass_counter
+
+      # When the time since the first change, or since the file was opened, is up.
+      send(reactor, {:settle, 1})
+      send(reactor, {:settle, 0})
+      assert :sys.get_state(reactor).pass_counter == passes
+      send(reactor, {:settle, 2})
+      assert :sys.get_state(reactor).pass_counter == passes + 1
+    end
+
+    test "and it is read from nothing after all if another change comes first" do
+      {buf, reactor} = start(@code, "elixir", settle_ms: 60_000)
+
+      # A pass runs for the first change when a grammar is installed, and the second comes.
+      changes = fn ->
+        {:ok, _} = Buffer.dispatch(buf, insert(1_500, 4, "b"))
+        :ok = Reactor.refresh(reactor)
+        {:ok, _} = Buffer.dispatch(buf, insert(1_500, 4, "b"))
+      end
+
+      [] = just_after(reactor, changes, [])
+      {:ok, _} = Reactor.await(reactor, 2)
+      idle(reactor)
+      assert work(reactor) == whole_work(Buffer.snapshot(buf).text)
+    end
+
+    test "nor when the time since the last is up as another change is being read" do
+      {buf, reactor} = start("a = 1\n", "elixir", settle_ms: 60_000)
+      {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "("))
+      {:ok, _} = Reactor.await(reactor, 1)
+
+      up = fn ->
+        {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "("))
+        send(reactor, {:settle, 1})
+      end
+
+      [] = just_after(reactor, up, [])
+      {:ok, _} = Reactor.await(reactor, 2)
+      idle(reactor)
+      # One for the file as it was opened, and one for each change.
+      assert :sys.get_state(reactor).pass_counter == 3
+    end
+
+    test "the text before an edit is let go once the pass after it landed" do
+      {buf, reactor} = start(@code, "elixir")
+      size = byte_size(@code)
+      held = fn -> for {_, bytes, _} <- elem(Process.info(reactor, :binary), 1), do: bytes end
+      assert size in held.()
+
+      {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "x"))
+      {:ok, _} = Reactor.await(reactor, 1)
+      Geex.Wait.until(fn -> size not in held.() end, "the old text is still there")
+      assert (size + 1) in held.()
+    end
+  end
+
+  describe "the languages inside (ADR-0059 §4)" do
+    @markdown "# A *b*\n\n" <>
+                String.duplicate("a `b`\n\n", 2_000) <> "```elixir\ndef f, do: 1\n```\n"
+
+    defp layers(reactor, ranges), do: length(Reactor.render(reactor, ranges).inner)
+
+    test "are read around what the frames show, and no further" do
+      {_buf, reactor} = start(@markdown, "markdown")
+      assert pass(reactor).syntax.inner == []
+
+      # The title's line, and the paragraph after the next.
+      assert layers(reactor, [{0, 10}]) == 2
+      idle(reactor)
+      first = pass(reactor).syntax
+      assert Syntax.filled?(first, [{0, 4_000}])
+      refute Syntax.filled?(first, [{0, 8_000}])
+
+      # A second pane on the end of the file.
+      size = byte_size(@markdown)
+      assert layers(reactor, [{size - 20, size}]) == 1
+      idle(reactor)
+      assert Syntax.filled?(pass(reactor).syntax, [{0, 4_000}, {size - 4_000, size}])
+    end
+
+    test "scrolled a row at a time, they are read a few KB at a time" do
+      {_buf, reactor} = start(@markdown, "markdown")
+
+      for at <- 0..8_000//40 do
+        Reactor.render(reactor, [{at, at + 800}])
+        idle(reactor)
+      end
+
+      # The first pass, a fill for the first frame, and one for each 2 KB further: not for each of
+      # the 201 frames.
+      assert :sys.get_state(reactor).pass_counter == 5
+    end
+
+    test "are forgotten as the file is scrolled on: what is held is for the last frames" do
+      paragraph = "a `b`" <> String.duplicate(" c", 100) <> "\n\n"
+      {_buf, reactor} = start(String.duplicate(paragraph, 1_500), "markdown")
+      page = 2_000
+
+      held =
+        for at <- 0..(1_500 * byte_size(paragraph) - page)//(2 * page) do
+          assert layers(reactor, [{at, at + page}]) >= 9
+          idle(reactor)
+          length(pass(reactor).syntax.inner)
+        end
+
+      # Two pages of them and what is around those: without this, all 1,500 at the end.
+      assert Enum.max(held) < 2 * (page + 8_192) / byte_size(paragraph) + 4
+    end
+
+    # Each pane shows a block of its own. With no time for a frame to read it, or one too big for
+    # that, a fill does, which forgets what no pane shows: it forgot what some of them did, they
+    # asked for it again, and so on for ever.
+    test "are kept for every pane on the file, however many there are" do
+      part = "```elixir\ndef f, do: 1\n```\n" <> String.duplicate("a\n\n", 5_000)
+      size = byte_size(part)
+      {buf, reactor} = start(String.duplicate(part, 7), "markdown", fill_ms: 0)
+      Reactor.subscribe(reactor)
+
+      # One frame: what each of the seven panes has of the code in it, its first scrolled by `by`.
+      draw = fn by ->
+        frame = make_ref()
+
+        for at <- 0..6 do
+          from = at * size + if(at == 0, do: by, else: 0)
+          length(Reactor.render(reactor, [{from, from + 20}], frame).inner)
+        end
+      end
+
+      assert draw.(0) == [0, 0, 0, 0, 0, 0, 0]
+      idle(reactor)
+      assert_received {:geex_highlights, ^buf, 0}
+      assert draw.(0) == [1, 1, 1, 1, 1, 1, 1]
+      idle(reactor)
+      refute_received {:geex_highlights, ^buf, _}
+      fills = :sys.get_state(reactor).pass_counter
+
+      # When one is scrolled, to seven short paragraphs, a fill reads those, and forgets nothing the
+      # others show, though it starts before they have asked for this frame.
+      assert draw.(8_000) == [0, 1, 1, 1, 1, 1, 1]
+      idle(reactor)
+      assert :sys.get_state(reactor).pass_counter == fills + 1
+      assert draw.(8_000) == [7, 1, 1, 1, 1, 1, 1]
+    end
+
+    test "are there with the pass that lands after an edit, around what was shown last" do
+      {buf, reactor} = start(@markdown, "markdown")
+      size = byte_size(@markdown)
+      Reactor.render(reactor, [{size - 20, size}])
+      {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "x"))
+      {:ok, _} = Reactor.await(reactor, 1)
+      idle(reactor)
+      assert %{inner: [%{spans: spans}]} = Reactor.render(reactor, [{size - 10, size}])
+      assert Enum.any?(spans, &(&1.capture == "number"))
+    end
+
+    test "are moved by an edit with the rest until then" do
+      {buf, reactor} = start("# A *b*\n", "markdown")
+      [%{parts: [{2, 7}], spans: spans}] = Reactor.render(reactor, [{0, 8}]).inner
+      edit = fn -> {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "\n\n")) end
+      [%{inner: [layer]}] = just_after(reactor, edit, [&Reactor.render(&1, [{0, 10}])])
+
+      assert layer.parts == [{4, 9}]
+      assert layer.spans == ShiftReference.spans(spans, %{at: 0, removed: 0, added: 2})
+    end
+
+    # With no time at all for a frame to read them itself.
+    test "a frame goes without those it has no time to read, and is told when they are read" do
+      {buf, reactor} = start(@markdown, "markdown", fill_ms: 0)
+      Reactor.subscribe(reactor)
+      assert layers(reactor, [{0, 10}]) == 0
+      assert_receive {:geex_highlights, ^buf, 0}
+      assert layers(reactor, [{0, 10}]) == 2
+
+      # The page after it was read with it. What is around that one is read too, and nobody waits
+      # for that, so nobody is told.
+      assert layers(reactor, [{3_000, 4_000}]) > 100
+      idle(reactor)
+      assert Syntax.filled?(pass(reactor).syntax, [{4_000, 8_000}])
+      refute_received {:geex_highlights, ^buf, _}
+
+      # A pass reads them as well: the frame after an edit has them, and no fill has to follow.
+      work = :sys.get_state(reactor).pass_counter
+      {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "x"))
+      assert_receive {:geex_highlights, ^buf, 1}
+      assert layers(reactor, [{3_000, 4_000}]) > 100
+      idle(reactor)
+      assert :sys.get_state(reactor).pass_counter == work + 1
+    end
+
+    test "a frame reads those it shows itself, but for a text that is about to be read" do
+      {buf, reactor} = start("# A *b*\n", "markdown")
+      edit = fn -> {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "x")) end
+      assert just_after(reactor, edit, [&layers(&1, [{0, 9}])]) == [0]
+
+      {_buf, reactor} = start("# A *b*\n", "markdown")
+      assert layers(reactor, [{0, 8}]) == 1
+      # And that was all there is to read.
+      idle(reactor)
+      assert :sys.get_state(reactor).pass_counter == 1
+    end
+
+    test "a frame that went without is told, though another that has all came after it" do
+      {buf, reactor} = start(@markdown, "markdown", fill_ms: 0)
+      Reactor.render(reactor, [{0, 10}])
+      idle(reactor)
+      Reactor.subscribe(reactor)
+
+      # Two panes: one jumps to the end of the file, the other stays.
+      size = byte_size(@markdown)
+      panes = for ranges <- [[{size - 20, size}], [{0, 10}]], do: &layers(&1, ranges)
+      assert just_after(reactor, fn -> send(reactor, :no_matter) end, panes) == [0, 2]
+      assert_receive {:geex_highlights, ^buf, 0}
+      assert layers(reactor, [{size - 20, size}]) == 1
+    end
+
+    # What ends the process that reads them would end the next one's too, and the one after that.
+    test "aren't read again at once when what read them died, but a change made meanwhile is" do
+      {_buf, reactor} = start(@markdown, "markdown")
+
+      died = fn due ->
+        ref = make_ref()
+        at_work = %{id: 0, ref: ref, kind: :fill, version: 0}
+        shown = [{make_ref(), [[{0, 10}]]}]
+        :sys.replace_state(reactor, &%{&1 | in_flight: at_work, pending: due, frames: shown})
+        passes = :sys.get_state(reactor).pass_counter
+        send(reactor, {:DOWN, ref, :process, self(), :killed})
+        state = :sys.get_state(reactor)
+        {state.pass_counter - passes, state.in_flight[:kind]}
+      end
+
+      assert died.(false) == {0, nil}
+      refute Syntax.filled?(pass(reactor).syntax, [{0, 10}])
+      assert died.(true) == {1, :read}
+
+      # The next frame that comes to them does.
+      idle(reactor)
+      assert layers(reactor, [{4_000, 4_010}]) > 0
+    end
+
+    test "are read again when a grammar is installed; a text that has none isn't", %{
+      reactor: elixir
+    } do
+      {_buf, json} = start("[1]", "json")
+      {_buf, markdown} = start("a `b`", "markdown")
+      {:ok, _} = Reactor.await(elixir, 0)
+
+      for {reactor, again?} <- [{json, false}, {markdown, true}, {elixir, true}] do
+        tree = pass(reactor).syntax.tree
+        :ok = Reactor.refresh(reactor)
+        idle(reactor)
+        assert pass(reactor).syntax.tree != tree == again?
+      end
+    end
+  end
+
+  describe "a text that takes long to look up" do
+    @describetag :capture_log
+    @all [{0, byte_size(@code)}]
+
+    # How long a frame waits from now on: 0 ms makes every text slow.
+    defp waits(reactor, ms), do: :sys.replace_state(reactor, &%{&1 | look_ms: ms})
+
+    # How long until it is asked about again, or `nil` when it is at every frame.
+    defp rest(reactor) do
+      with timer when timer != nil <- :sys.get_state(reactor).rest, do: Process.read_timer(timer)
+    end
+
+    test "is asked about again in case the machine was busy, then is let rest" do
+      {buf, reactor} = start(@code, "elixir", look_ms: 0, rest_ms: 1_000_000)
+      Reactor.subscribe(reactor)
+
+      # Each of the first two frames brings word to ask again, the third none.
+      for _ <- 1..2 do
+        assert Reactor.render(reactor, @all) == nil
+        assert_receive {:geex_highlights, ^buf, 0}
+        assert rest(reactor) == nil
+      end
+
+      assert Reactor.render(reactor, @all) == nil
+      assert rest(reactor) in 500_000..1_000_000
+      refute_received {:geex_highlights, ^buf, _}
+
+      # Not a frame waits for it, though it would be quick now.
+      waits(reactor, 60_000)
+      assert Reactor.render(reactor, @all) == nil
+
+      # Then word comes to ask again, and it has its colours.
+      send(reactor, :rested)
+      assert_receive {:geex_highlights, ^buf, 0}
+      assert %{spans: [_ | _]} = Reactor.render(reactor, @all)
+
+      # Three have to be slow in a row again.
+      waits(reactor, 0)
+      for _ <- 1..2, do: assert(Reactor.render(reactor, @all) == nil)
+      assert rest(reactor) == nil
+    end
+
+    test "rests twice as long each time, up to a minute or so" do
+      {_buf, reactor} = start(@code, "elixir", look_ms: 0, rest_ms: 1_000_000)
+      for _ <- 1..2, do: Reactor.render(reactor, @all)
+
+      rests =
+        for _ <- 1..9 do
+          Reactor.render(reactor, @all)
+          rested = rest(reactor)
+          send(reactor, :rested)
+          round(:math.log2(rested / 1_000_000))
+        end
+
+      assert rests == [0, 1, 2, 3, 4, 5, 6, 6, 6]
+    end
+
+    test "is given one frame's time when it changed" do
+      {buf, reactor} = start(@code, "elixir", look_ms: 0, rest_ms: 1_000_000)
+      for _ <- 1..3, do: Reactor.render(reactor, @all)
+      Reactor.subscribe(reactor)
+
+      {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "x"))
+      assert_receive {:geex_highlights, ^buf, 1}
+      assert rest(reactor) == nil
+      assert Reactor.render(reactor, @all) == nil
+      assert rest(reactor) != nil
+      refute_received {:geex_highlights, ^buf, _}
+
+      waits(reactor, 60_000)
+      {:ok, _} = Buffer.dispatch(buf, insert(0, 0, "x"))
+      assert_receive {:geex_highlights, ^buf, 2}
+      assert %{spans: [_ | _]} = Reactor.render(reactor, @all)
+    end
   end
 end

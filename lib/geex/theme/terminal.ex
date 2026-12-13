@@ -62,6 +62,8 @@ defmodule Geex.Theme.Terminal do
     "string.special.symbol" => {6, []},
     "tag" => {4, []},
     "text.literal" => {2, []},
+    "text.reference" => {4, []},
+    "text.uri" => {4, [:underline]},
     "title" => {4, [:bold]},
     "type" => {6, []},
     "variable" => {:default, []},

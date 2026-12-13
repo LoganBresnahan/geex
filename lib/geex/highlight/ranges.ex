@@ -1,25 +1,16 @@
 defmodule Geex.Highlight.Ranges do
   @moduledoc """
-  The byte ranges a background is drawn under ([ADR-0056](../../../doc/adr/0056-a-background-under-typescript-only-syntax.md)
-  §3): sorted, none overlapping, kept apart from the syntax spans. Pure.
+  Ranges of a text's bytes, sorted and none overlapping: what a background is drawn under
+  ([ADR-0056](../../../doc/adr/0056-a-background-under-typescript-only-syntax.md) §3), which bytes
+  a language is read from, and which a frame asks about
+  ([ADR-0059](../../../doc/adr/0059-keep-the-syntax-tree.md)). Pure.
 
-  `merge/2` makes them from a query's captures, in the highlight pass. They are indexed apart
-  from the colours (`index/1`, `window/3`): one long declaration among the spans would widen every
-  frame's look-up of them, since `Geex.Highlight.SpanIndex` searches back by the longest span
-  (ADR-0035). Sorted and disjoint, their ends are sorted too, so a window is found by binary
-  search however long a range is. They are packed into a binary, as the spans are and for the same
-  reason. Until the next pass lands, the edits move them as they move the colours
-  (`Geex.Highlight.Optimistic`).
+  `merge/2` makes the first from a query's captures, kept apart from the syntax spans. Until the
+  next pass lands, the edits move them as they move the colours (`Geex.Highlight.Optimistic`).
   """
-
-  # A range is 10 bytes: its start and its end, 40 bits each.
-  @size 10
 
   @typedoc "A range of bytes, `[start, end)`."
   @type range :: {non_neg_integer(), non_neg_integer()}
-
-  @typedoc "Ranges indexed for a frame's look-up: `index/1`."
-  @type index :: binary()
 
   @doc """
   The captured byte `ranges` of `text` as sorted ranges that don't overlap: overlapping and
@@ -33,16 +24,30 @@ defmodule Geex.Highlight.Ranges do
       [{0, 1}, {3, 4}]
   """
   @spec merge([range()], binary()) :: [range()]
-  def merge(ranges, text) when is_binary(text) do
+  def merge(ranges, text) when is_binary(text), do: join(ranges, &blank_gap?(text, &1, &2))
+
+  @doc """
+  `ranges`, in any order and overlapping or not, as sorted ranges that don't: two that overlap,
+  touch or are at most `gap` bytes apart are one, and empty ones are dropped.
+
+      iex> Geex.Highlight.Ranges.join([{8, 9}, {0, 4}, {2, 5}, {5, 6}, {7, 7}])
+      [{0, 6}, {8, 9}]
+      iex> Geex.Highlight.Ranges.join([{0, 6}, {8, 9}, {20, 21}], 2)
+      [{0, 9}, {20, 21}]
+  """
+  @spec join([range()], non_neg_integer() | (non_neg_integer(), non_neg_integer() -> boolean())) ::
+          [range()]
+  def join(ranges, gap \\ 0)
+
+  def join(ranges, gap) when is_integer(gap), do: join(ranges, &(&2 - &1 <= gap))
+
+  def join(ranges, joined?) do
     ranges
     |> Enum.filter(fn {s, e} -> e > s end)
     |> Enum.sort()
     |> Enum.reduce([], fn
-      {s, e}, [{ps, pe} | rest] when s <= pe ->
-        [{ps, max(e, pe)} | rest]
-
       {s, e}, [{ps, pe} | rest] = acc ->
-        if blank_gap?(text, pe, s), do: [{ps, e} | rest], else: [{s, e} | acc]
+        if s <= pe or joined?.(pe, s), do: [{ps, max(e, pe)} | rest], else: [{s, e} | acc]
 
       range, [] ->
         [range]
@@ -61,46 +66,58 @@ defmodule Geex.Highlight.Ranges do
   defp blank?(<<c, rest::binary>>) when c in [?\s, ?\t], do: blank?(rest)
   defp blank?(_), do: false
 
-  @doc "Index sorted, disjoint `ranges` for `window/3`."
-  @spec index([range()]) :: index()
-  def index(ranges), do: for({from, to} <- ranges, into: <<>>, do: <<from::40, to::40>>)
+  @doc """
+  The bytes in both.
 
-  @doc "The indexed ranges, in order."
-  @spec to_list(index()) :: [range()]
-  def to_list(index), do: for(<<from::40, to::40 <- index>>, do: {from, to})
+      iex> Geex.Highlight.Ranges.cut([{0, 10}, {12, 20}], [{4, 14}, {19, 30}])
+      [{4, 10}, {12, 14}, {19, 20}]
+  """
+  @spec cut([{integer(), integer()}], [range()]) :: [range()]
+  def cut(ranges, others) do
+    for {a, b} <- ranges,
+        {c, d} <- others,
+        {from, to} = {max(a, c), min(b, d)},
+        from < to,
+        do: {from, to}
+  end
 
   @doc """
-  The ranges that overlap bytes `[from, to)`, in order.
+  What is left of `[from, to)` without `holes`.
+
+      iex> Geex.Highlight.Ranges.without({2, 12}, [{0, 3}, {5, 7}, {7, 8}, {11, 14}])
+      [{3, 5}, {8, 11}]
+  """
+  @spec without(range(), [range()]) :: [range()]
+  def without({from, to}, holes) do
+    {parts, last} =
+      holes
+      |> join()
+      |> Enum.flat_map_reduce(from, fn {s, e}, at -> {[{at, min(s, to)}], max(at, e)} end)
+
+    for {s, e} <- parts ++ [{last, to}], s < e, do: {s, e}
+  end
+
+  @doc """
+  Whether every byte of `ranges` is in one of `others`.
 
       iex> alias Geex.Highlight.Ranges
-      iex> index = Ranges.index([{0, 2}, {3, 300}, {310, 312}])
-      iex> Ranges.window(index, 200, 311)
-      [{3, 300}, {310, 312}]
-      iex> Ranges.window(index, 300, 310)
-      []
+      iex> {Ranges.within?([{2, 4}, {7, 9}], [{0, 5}, {6, 9}]), Ranges.within?([{2, 7}], [{0, 5}, {6, 9}])}
+      {true, false}
   """
-  @spec window(index(), integer(), integer()) :: [range()]
-  def window(index, from, to) do
-    before = search(index, from, 0, div(byte_size(index), @size)) * @size
-    index |> binary_part(before, byte_size(index) - before) |> take(to)
-  end
+  @spec within?([range()], [range()]) :: boolean()
+  def within?(ranges, others),
+    do: Enum.all?(ranges, fn {s, e} -> Enum.any?(others, fn {a, b} -> a <= s and e <= b end) end)
 
-  # How many ranges end at `from` or before it (ends are sorted, the ranges being sorted and
-  # disjoint).
-  defp search(_index, _from, lo, hi) when lo >= hi, do: lo
+  @doc """
+  Whether `[from, to)` overlaps one of `ranges`.
 
-  defp search(index, from, lo, hi) do
-    mid = div(lo + hi, 2)
-    before = mid * @size
-    <<_::binary-size(^before), _start::40, last::40, _::binary>> = index
+      iex> Enum.map([{0, 3}, {3, 5}, {4, 20}, {9, 12}], &Geex.Highlight.Ranges.over?([{3, 4}, {6, 9}], &1))
+      [false, true, true, false]
+  """
+  @spec over?([{integer(), integer()}], range()) :: boolean()
+  def over?(ranges, {from, to}), do: Enum.any?(ranges, fn {s, e} -> s < to and e > from end)
 
-    if last <= from,
-      do: search(index, from, mid + 1, hi),
-      else: search(index, from, lo, mid)
-  end
-
-  defp take(<<from::40, last::40, rest::binary>>, to) when from < to,
-    do: [{from, last} | take(rest, to)]
-
-  defp take(_index, _to), do: []
+  @doc "Each of `ranges`, `by` bytes on."
+  @spec move([{integer(), integer()}], integer()) :: [{integer(), integer()}]
+  def move(ranges, by), do: for({s, e} <- ranges, do: {s + by, e + by})
 end

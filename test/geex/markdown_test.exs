@@ -76,7 +76,7 @@ defmodule Geex.MarkdownTest do
     query = Parse.query("markdown")
     assert {:ok, h} = Grammars.render_handle("markdown", query)
     assert {:ok, ^h} = Grammars.render_handle("markdown", query)
-    assert {{"fixture", _}, ^h} = :persistent_term.get({Grammars, :render, "markdown"})
+    assert {{"fixture", _}, {:ok, ^h}} = :persistent_term.get({Grammars, :render, "markdown"})
 
     # The package is replaced: its build differs, so the cached handle is never used again.
     File.write!(
@@ -125,12 +125,11 @@ defmodule Geex.MarkdownTest do
 
     assert {:error, {:engine, message}} = Grammars.render_handle("markdown", broken.("markdown"))
     assert message =~ "Query"
-    # The failure isn't cached (the good query's handle may be: anything may have asked for it).
-    tag = :erlang.phash2(broken.("markdown"))
-    refute match?({{_, ^tag}, _}, :persistent_term.get({Grammars, :render, "markdown"}, :miss))
-
     assert Markdown.handles(query: broken) == {:error, :update}
     refute Markdown.describe(:update) =~ "Query"
+
+    # It is that query the engine rejects, not the grammar.
+    assert {:ok, _} = Grammars.render_handle("markdown", Parse.query("markdown"))
   end
 
   test "slice 5 review 4: a render query that failed to compile withdraws the preview, per install" do

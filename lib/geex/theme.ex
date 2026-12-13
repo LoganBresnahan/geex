@@ -28,7 +28,8 @@ defmodule Geex.Theme do
 
   Resolution is **longest-prefix**: a capture like `string.escape` falls back to
   `string` if the theme doesn't style the more specific name, and
-  `comment.doc.__attribute__` falls back through `comment.doc` to `comment`.
+  `comment.doc.__attribute__` falls back through `comment.doc` to `comment`. Markdown's markup
+  has two sets of names: its grammar's (`text.title`), which fall back to Zed's (`title`).
   """
 
   alias Geex.Theme.{Palette, Style}
@@ -44,13 +45,36 @@ defmodule Geex.Theme do
           palette: Palette.t()
         }
 
+  # What Markdown's grammar captures its markup as (nvim-treesitter's names), and what a theme
+  # ported from Zed styles the same thing as.
+  @zed %{
+    "text.title" => "title",
+    "text.emphasis" => "emphasis",
+    "text.strong" => "emphasis.strong",
+    "text.uri" => "link_uri",
+    "text.reference" => "link_text"
+  }
+
   @doc """
   Resolve a capture name to a `Style` via longest-prefix fallback, or `nil` if
   neither it nor any prefix is styled (the renderer then leaves default fg).
+
+      iex> {:ok, theme} = Geex.Theme.from_json(%{
+      ...>   "name" => "t",
+      ...>   "palette" => %{"bg" => "#000000", "fg" => "#FFFFFF"},
+      ...>   "syntax" => %{"string" => "#00FF00", "title" => "#FF0000"}
+      ...> })
+      iex> colour = fn name -> with %{fg: fg} <- Geex.Theme.style_for(theme, name), do: fg end
+      iex> {colour.("string.escape"), colour.("text.title"), colour.("text.uri")}
+      {{:rgb, 0, 255, 0}, {:rgb, 255, 0, 0}, nil}
   """
   @spec style_for(t(), String.t()) :: Style.t() | nil
   def style_for(%__MODULE__{styles: styles}, capture) when is_binary(capture) do
-    resolve(styles, capture)
+    case {styles, @zed} do
+      {%{^capture => style}, _} -> style
+      {_, %{^capture => zed}} -> resolve(styles, zed) || resolve(styles, capture)
+      _ -> resolve(styles, capture)
+    end
   end
 
   defp resolve(styles, capture) do
