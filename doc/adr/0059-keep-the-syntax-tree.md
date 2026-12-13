@@ -83,7 +83,8 @@ does (ADR-0043 §4), for where a text has another language in it:
 - **One that takes too long is given up too.** A stretch has a second, and 4 ms more for each KB,
   where the file has 5 s. A few words that make no sense in a language can keep its parser at them for
   a minute (`for p-*/*/*/*/*/*/e in`, read as Python), and the colours of all the file wait for the
-  stretch you type in. It is tried again once its text is another. Of 86,000 real files none took more
+  stretch you type in. The next read tries it once more, since the machine may have stood still the
+  first time, and after that it is left until its text is another. Of 86,000 real files none took more
   than 5 % of that limit, but for whole files read as one paragraph of Markdown.
 - `mix geex.catalog` compiles each query against the grammar it builds, so an upstream release that
   renames a node stops the build, not a user's colours.

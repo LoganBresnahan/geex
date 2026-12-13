@@ -9396,3 +9396,18 @@ snapshot of the buffer for a line or a flag (5 ms on a 900 KB file with 5,000 ed
 - `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2181 tests + 109
   properties + 263 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
 - **Not checked:** macOS.
+
+### 2026-12-12 — A block given up once is tried once more (ADR-0059)
+
+- **Why:** a block inside a file has its second to be read, on the clock. With geex stopped (`SIGSTOP`) for
+  three seconds at a random moment of the first 120 ms, one block in 36 files lost its colours, and had them
+  back only when it was edited itself. A machine short of memory, or a virtual one whose host slept, could
+  do that. A busy one didn't: with 60 busy loops on geex's one core, none of 88 blocks was given up.
+- **A healthy block given up,** its limit set to nothing for a moment, has its colours back after a key or a
+  new line above it, a page down and back, or a key in it. With nothing typed it stays plain.
+- **A block no parser gets through** costs the first key typed elsewhere one second more, 1,011 ms, and the
+  next ones 0 or 1 ms, as before. In the block each key still takes its second.
+- **The test, checked by undoing the rule** five ways in a scratch copy: caught each time.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2181 tests + 109
+  properties + 263 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+- **Not checked:** a machine that really slept.

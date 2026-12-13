@@ -39,6 +39,10 @@ defmodule Geex.Highlight.Syntax do
   # at them for a minute, and the colours of all the file wait for the stretch that was edited.
   @stretch_timeout_ms 1_000
 
+  # How often one is read as it is before it is left alone. The first time may have been the machine
+  # that stood still meanwhile: one short of memory, or a virtual one whose host slept.
+  @tries 2
+
   @enforce_keys [:language, :text, :parts, :tree, :injections]
   defstruct [:language, :text, :parts, :tree, :injections, inner: [], known: []]
 
@@ -46,8 +50,8 @@ defmodule Geex.Highlight.Syntax do
   `parts` are the bytes of `text` read as `language`, all of them but in a stretch with holes.
   `inner` is what is known of the languages inside, in order: where each stretch lies, and its
   syntax, or `nil` if it couldn't be read (no grammar, say). One that took too long has what it
-  was read as under `slow`, so that it isn't tried again as it is. Over the bytes `known`, that is
-  all there are.
+  was read as under `slow`, and how often, so that it isn't tried again and again as it is. Over the
+  bytes `known`, that is all there are.
   """
   @type t :: %__MODULE__{
           language: String.t(),
@@ -63,7 +67,7 @@ defmodule Geex.Highlight.Syntax do
           required(:from) => non_neg_integer(),
           required(:to) => non_neg_integer(),
           required(:syntax) => t() | nil,
-          optional(:slow) => {String.t(), [Ranges.range()]}
+          optional(:slow) => {String.t(), [Ranges.range()], 1..2}
         }
 
   @doc """
@@ -83,7 +87,8 @@ defmodule Geex.Highlight.Syntax do
 
   A stretch that isn't read for one of the last three is left unread, for a later `fill/3`. One
   that can't be read is given up: its text keeps the colours of the language around it. If it took
-  too long it is tried again when its text is another, or with no `:after`.
+  too long, the next read or fill tries it once more. After that it is left until its text is
+  another, or a read has no `:after`.
 
   Errors are `Geex.Highlight.overlay/3`'s, for the text's own language.
   """
@@ -254,12 +259,13 @@ defmodule Geex.Highlight.Syntax do
     read_as = {language, parts, text}
     same = kept.same[read_as]
     before = same || kept.at[{language, from}]
+    tries = Map.get(kept.slow, read_as, 0)
     context = %{context | deeper: context.deeper - 1}
 
     read =
       cond do
         same -> {:ok, cut_from(same, text)}
-        read_as in kept.slow -> {:error, :slow}
+        tries == @tries -> {:error, :slow}
         true -> parse(text, parts, language, before, own(context, text, before))
       end
 
@@ -274,7 +280,7 @@ defmodule Geex.Highlight.Syntax do
         :unread
 
       {:error, reason} when reason in [:timeout, :slow] ->
-        %{from: from, to: to, syntax: nil, slow: {language, parts}}
+        %{from: from, to: to, syntax: nil, slow: {language, parts, min(tries + 1, @tries)}}
 
       {:error, _reason} ->
         %{from: from, to: to, syntax: nil}
@@ -290,8 +296,9 @@ defmodule Geex.Highlight.Syntax do
   end
 
   # The languages inside an earlier version: by what they read, to find one that is unchanged
-  # wherever it went, and by where they were, to find one that was edited. And what took too long.
-  defp kept(nil), do: %{same: %{}, at: %{}, slow: []}
+  # wherever it went, and by where they were, to find one that was edited. And how often one took
+  # too long.
+  defp kept(nil), do: %{same: %{}, at: %{}, slow: %{}}
 
   defp kept(%__MODULE__{inner: inner, text: text}) do
     read = for %{syntax: %__MODULE__{} = syntax, from: from} <- inner, do: {from, syntax}
@@ -301,8 +308,9 @@ defmodule Geex.Highlight.Syntax do
       at: Map.new(read, fn {from, s} -> {{s.language, from}, s} end),
       slow:
         for(
-          %{slow: {language, parts}, from: from, to: to} <- inner,
-          do: {language, parts, binary_part(text, from, to - from)}
+          %{slow: {language, parts, tries}, from: from, to: to} <- inner,
+          into: %{},
+          do: {{language, parts, binary_part(text, from, to - from)}, tries}
         )
     }
   end

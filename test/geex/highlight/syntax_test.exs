@@ -430,19 +430,24 @@ defmodule Geex.Highlight.SyntaxTest do
 
     # A few words that make no sense in a language can keep its parser at them for a minute, and what
     # is typed elsewhere would have its colours only after that, each time.
-    test "one that took too long is read again only once it is another text, or from nothing" do
+    test "one that took too long is tried once more, then once it is another text, or from nothing" do
       {:ok, _} = Grammars.handle("json")
       long = String.duplicate("true", 250_000)
       file = fn above, json -> above <> "\n\n```json\n" <> json <> "\n```\n" end
       size = byte_size(long) + 1
 
       text = file.("one", long)
-      slow = Syntax.fill(read(text, "markdown", []), everything(text), timeout_ms: 20)
-      refute Enum.any?(inside(slow), &match?({"json", _}, &1))
+      fill = &Syntax.fill(%{&1 | known: []}, everything(text), timeout_ms: 20)
+      once = fill.(read(text, "markdown", []))
+      refute Enum.any?(inside(once), &match?({"json", _}, &1))
 
-      # Typed above it, twice, and a frame's look: it is there, and nothing reads it.
+      # The machine may have stood still meanwhile: a key typed above it brings it back.
+      typed = read_all(file.("one more", long), "markdown", after: once)
+      assert {"json", long <> "\n"} in inside(typed)
+
+      # Too long again. Typed above it, twice, and a frame's look: it is there, and nothing reads it.
       now =
-        for above <- ["one more", "two"], reduce: slow do
+        for above <- ["one more", "two"], reduce: fill.(once) do
           before ->
             text = file.(above, long)
             {limits, now} = limits(fn -> read_all(text, "markdown", after: before) end)
