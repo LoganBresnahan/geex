@@ -12,7 +12,7 @@ undo, replay, collab, provenance, MCP export, and the dogfood loop all fall out 
 
 ## Where we are
 
-**Current (2026-12-12):** 2210 tests + 110 properties + 266 doctests green, `--warnings-as-errors`
+**Current (2026-12-12):** 2218 tests + 110 properties + 268 doctests green, `--warnings-as-errors`
 clean, under Elixir 1.20.5. The latest release is 0.10.0 (2026-12-12), naming the catalog's
 `catalog-v4`. What lands after it goes under "Unreleased" in [CHANGELOG.md](../CHANGELOG.md).
 
@@ -40,7 +40,6 @@ theirs when they are done: commits and ADRs name them.
 | | 4 | Completing a path with Tab in the minibuffer, and `select` over grid coordinates |
 | **To decide,** the maintainer's | 7 | What Ctrl+←/→ and Shift+arrows do, and Page Up/Down outside a preview |
 | | 8 | `revert-call` from a line you have rewritten; credit for two agent writes in a row to a CRLF file |
-| | bugs | BUG-68: the licences of what a release ships, which need a build tool more ([bugs.md](bugs.md)) |
 | **Parked** | 9 | A fast-forward still runs in the key loop, several files open one after the other, and reconcile takes one file at a time: each when a real file makes it slow |
 | | 23 | Checks on save ([adr/0055](adr/0055-checks-on-save.md)) |
 | | 21 | geex with pharos ([stack.md](stack.md), [geex#1](https://github.com/LoganBresnahan/geex/issues/1)) |

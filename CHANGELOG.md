@@ -4,6 +4,14 @@ What each release of geex changed, for someone using it. Newest first. Each entr
 decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install or upgrade with
 `geex self update`, or see [doc/install.md](doc/install.md).
 
+## Unreleased
+
+### Fixed
+
+- **A release carries the licences of what is in it.** geex's own, and those of Erlang/OTP, Elixir,
+  OpenSSL, the packages and the Rust crates it is made of, each with its version: `LICENSE`, `NOTICE` and
+  `licenses/` in each version's folder. No release had any (BUG-68, ADR-0041).
+
 ## 0.10.0 — 2026-12-12
 
 A key, a frame and an undo take about as long in a big file as in a small one, a language inside another

@@ -9565,3 +9565,30 @@ is no catalog release. What did change is in the changelog.
   is the same.
 
 **Not checked:** the macOS and arm64 builds beyond CI's smokes.
+
+### 2026-12-12 — The licences of what a release ships (BUG-68, ADR-0041)
+
+- **What the list says is right, checked against others'.** For the parts of Erlang/OTP that geex ships it names
+  the same terms as the bill of materials OTP 28.1.1 is published with, and for Elixir the same as 1.20.5's. Every
+  one of the 44 crates whose paths the compiled library still has in it is in the list. No file OTP's bill leaves
+  without a licence is one geex ships: the rest are for Windows.
+- **What a part didn't say, traced to where it came from.** `file_system`'s program for macOS is byte for byte
+  synrc/fs's of April 2017, ISC then, and its two compatibility files are rb-fsevent 0.9.4's, MIT. The C library
+  inside tree-sitter's source names its functions in a list beside it, and all but the allocator are wasi-libc's.
+  Rust's own page leaves out five crates its standard library is built with, `miniz_oxide` and `adler2` among
+  them, which are nowhere else in geex.
+- **`rel/build-runtime.sh` for real,** twice, on this machine: 1.4 MB in `PREFIX/licenses`, all 26 of
+  `public_key`'s files that aren't under OTP's licence among them.
+- **A release built with that runtime:** 17 parts with Erlang/OTP, 12 with Elixir and the Hex packages, and 113
+  crates, 84 texts in all, each once. 47 KB of the 16.8 MB package. No Windows program in it.
+- **`rel/smoke.sh` on that package,** from install to uninstall, passed, with its new check; and the form of that
+  check a public version gets, by itself, on the same files.
+- **A release build's rule** (`GEEX_RELEASE=1`), on the step by itself: it stops with this machine's OTP, which
+  has no licences, and names it; with the runtime above it goes on.
+- **The bug, as it was:** the public 0.3.0, 0.4.0 and 0.8.0 for linux-x64 have no licence file either, and each
+  has the Windows program.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2218 tests + 110
+  properties + 268 doctests, 0 failures, twice, the second with `--warnings-as-errors`. The new tests pass on that
+  runtime too, where they check its parts as well.
+- **Not checked:** macOS and arm64, and the release workflow. CI's runtimes are built anew for this, since the
+  script changed.

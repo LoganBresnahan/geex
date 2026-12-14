@@ -138,6 +138,7 @@ mix geex.deploy --rollback         # switch back to the previous version (instal
 rel/smoke.sh --version X           # install a release into a temp HOME and run it (CI's smoke)
 mix geex.catalog                   # build the grammar/theme packages from catalog/*.exs into
                                    # _build/catalog/dist, write catalog/catalog.json (ADR-0040)
+MIX_ENV=prod mix geex.licenses     # what a release carries from others, and its licences (ADR-0041)
 ```
 
 Feature gates live in `config/config.exs` (`start_terminal` / `start_reconcile`
@@ -275,7 +276,9 @@ session's `Co-Authored-By` trailer.
   version is `<mix.exs version>+<geex sha8>.<tree_sitter_wasm sha8>` (`.dirty` when either tree is
   uncommitted); a release build (`GEEX_RELEASE=1`) is the plain version, at
   `@tree_sitter_wasm_ref`. The launcher passes `-geex standalone true` (`Geex.CLI.standalone?/0`).
-  Each version carries its `install.sh`; `geex self update|rollback|prune|uninstall` is the
+  Each version carries its `install.sh`, and the licences of what is in it (`LICENSE`, `NOTICE`,
+  `licenses/`: `Mix.Tasks.Geex.Licenses`, which stops a release build on a part without one);
+  `geex self update|rollback|prune|uninstall` is the
   launcher's own (sh, no VM: a running geex is what prune and uninstall leave alone), and only a
   bad `self` or a release install.sh didn't install reaches `Geex.CLI`
 - releases: `v*` tags are geex versions (`release.yml` publishes, `smoke.yml` checks from the

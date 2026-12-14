@@ -8,10 +8,11 @@ defmodule Mix.Tasks.Geex.Deploy do
       mix geex.deploy --no-build  install the last build (_build/package) as it is
       mix geex.deploy --rollback  switch back to the previous version
 
-  1. **Build:** `MIX_ENV=prod mix release --overwrite`. Mix assembles the release, then two
+  1. **Build:** `MIX_ENV=prod mix release --overwrite`. Mix assembles the release, then three
      steps of geex's own run: `trim_release/1` drops the VM programs geex never runs, strips the
      rest, and stops the build if a module geex calls is missing, a native library is one the
-     release can't count on, or the boot script names something that isn't there. `package/1`
+     release can't count on, or the boot script names something that isn't there.
+     `Mix.Tasks.Geex.Licenses.add/1` adds the licences of what is in it. `package/1`
      puts the launcher in `bin/geex` and packs the release into
      `_build/package/geex-<version>-<os>-<arch>.tar.gz`, with its `SHA256SUMS`. The first prod
      build compiles the tree_sitter_wasm NIF in release mode, which takes a few minutes. The old
@@ -156,6 +157,7 @@ defmodule Mix.Tasks.Geex.Deploy do
     Mix => "the mix tasks under lib/mix, compiled into geex but run only under mix",
     Mix.Task => "the same",
     Mix.Project => "the same (mix geex.catalog reads catalog_release from it)",
+    Mix.Release => "the same (mix geex.licenses asks it what a release carries)",
     # A bare `:Dict`, not `Elixir.Dict`: Elixir's own Enum and URI name it, and no OTP or
     # Elixir release defines it.
     :Dict => "named in Elixir's Enum and URI; defined nowhere",
@@ -174,12 +176,15 @@ defmodule Mix.Tasks.Geex.Deploy do
   # The oldest glibc the Linux release supports: Ubuntu 22.04's, where CI builds it.
   @glibc_floor {2, 35}
 
-  # Files in a release that are test scaffolding, never loaded: crypto's test engine links
-  # libcrypto on its own.
-  @release_drop ["lib/crypto-*/priv/lib/otp_test_engine.so"]
+  # Files in a release that nothing in it uses: crypto's test engine, which links libcrypto on its
+  # own, and the program file_system runs on Windows.
+  @release_drop [
+    "lib/crypto-*/priv/lib/otp_test_engine.so",
+    "lib/file_system-*/priv/inotifywait.exe"
+  ]
 
   @doc """
-  A release step, between Mix's `:assemble` and `package/1`: drop the VM programs geex never
+  A release step, after Mix's `:assemble`: drop the VM programs geex never
   runs, strip the debug information from the ones it does (`beam.smp` carries ~43 MB of it), and
   check what the release needs: every module geex's code reaches (`unresolved/1`), every shared
   library its native code links (`native_problems/2`), and what its boot script loads
@@ -218,24 +223,26 @@ defmodule Mix.Tasks.Geex.Deploy do
     end
   end
 
-  # A release build (GEEX_RELEASE=1) stops on a native problem; a local one, which carries
-  # whatever OTP built it and runs only here, says what it links.
   defp check_native(path) do
     case native_problems(path, :os.type()) do
-      [] ->
-        :ok
-
-      problems ->
-        message = "the release's native code " <> Enum.join(problems, "; ")
-
-        if System.get_env("GEEX_RELEASE") == "1",
-          do: Mix.raise("geex deploy: " <> message),
-          else: Mix.shell().info("geex deploy: (a local build, so only a note) " <> message)
+      [] -> :ok
+      problems -> problem("the release's native code " <> Enum.join(problems, "; "))
     end
   end
 
   @doc """
-  A release step, after `trim_release/1`: write the launcher to `bin/geex`, copy `install.sh`
+  Something about the release that only a local build may have: a release build (`GEEX_RELEASE=1`)
+  stops; a local one, which carries whatever OTP built it and runs only here, says what it is.
+  """
+  @spec problem(String.t()) :: :ok
+  def problem(message) do
+    if System.get_env("GEEX_RELEASE") == "1",
+      do: Mix.raise("geex deploy: " <> message),
+      else: Mix.shell().info("geex deploy: (a local build, so only a note) " <> message)
+  end
+
+  @doc """
+  The last release step: write the launcher to `bin/geex`, copy `install.sh`
   beside it (`geex self`) and the captAInHook payload into `integrations/captainhook/`, drop
   what Mix generated for its own scripts, and pack the release as
   `_build/package/geex-<version>-<os>-<arch>.tar.gz`, with a `SHA256SUMS` beside it.

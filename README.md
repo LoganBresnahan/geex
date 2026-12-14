@@ -333,4 +333,4 @@ mix geex.deploy
 
 [Apache-2.0](LICENSE). Third-party material in the tree, the catalog's themes and the test
 fixtures, keeps its own licence, and [NOTICE](NOTICE) lists each one. Each catalog package
-carries its own licence too.
+carries its own licence too, and each release those of everything in it, in its `licenses/` folder.

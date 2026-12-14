@@ -9,6 +9,7 @@
 #   PREFIX/bin/erl, PREFIX/lib/erlang   OTP
 #   PREFIX/elixir/bin/elixir, mix …     Elixir
 #   PREFIX/deps                         the static OpenSSL (and ncurses) OTP links in
+#   PREFIX/licenses                     the licences of all that, for the release to carry
 #
 # Every source is downloaded from its own project and checked against the sha256 pinned here.
 # Changing a version or a flag here changes the CI cache key (it hashes this file).
@@ -56,6 +57,16 @@ fetch() {
   echo "$file"
 }
 
+# part DIR NAME VERSION LICENSE: say what a part of the runtime is, in PREFIX/licenses/DIR, where its
+# licence goes too. `mix geex.licenses` reads them for the release. The file is OTP's own kind, a
+# vendor.info, so that what OTP took from others is told the same way.
+part() {
+  mkdir -p "$PREFIX/licenses/$1"
+  printf '{"name": "%s", "versionInfo": "%s", "licenseDeclared": "%s"}\n' "$2" "$3" "$4" \
+    >"$PREFIX/licenses/$1/vendor.info"
+}
+rm -rf "$PREFIX/licenses"
+
 # OpenSSL, static only: the crypto NIF links it in, so the release needs no libcrypto.
 src=$(fetch "https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL_VSN/openssl-$OPENSSL_VSN.tar.gz" "$OPENSSL_SHA256")
 tar -xzf "$src" -C "$WORK"
@@ -65,6 +76,8 @@ tar -xzf "$src" -C "$WORK"
   make -j"$JOBS" >/dev/null
   make install_sw >/dev/null
 )
+part openssl OpenSSL "$OPENSSL_VSN" Apache-2.0
+cp "$WORK/openssl-$OPENSSL_VSN/LICENSE.txt" "$PREFIX/licenses/openssl"
 
 # ncurses, static only (Linux): `:prim_tty` looks the terminal up with tgetent, so OTP needs a
 # termcap library, and a static one leaves no libtinfo to depend on. The terminfo database is the
@@ -92,9 +105,12 @@ if [ "$OS" = Linux ]; then
     # The library and headers only: the terminfo database stays the system's.
     make install.libs install.includes >/dev/null
   )
+  part ncurses ncurses "$NCURSES_VSN" X11-distribute-modifications-variant
+  cp "$WORK/ncurses-$NCURSES_VSN/COPYING" "$PREFIX/licenses/ncurses"
   # The C++ runtime the JIT is written against goes in statically too, so beam.smp needs only
   # the C library (and libgcc_s, ADR-0041 §1).
   LDFLAGS="$LDFLAGS -static-libstdc++ -static-libgcc"
+  part gcc "GCC's C++ runtime" "$(g++ -dumpfullversion)" "GPL-3.0-or-later WITH GCC-exception-3.1"
 fi
 
 src=$(fetch "https://github.com/erlang/otp/releases/download/OTP-$OTP_VSN/otp_src_$OTP_VSN.tar.gz" "$OTP_SHA256")
@@ -109,6 +125,30 @@ tar -xzf "$src" -C "$WORK"
     CPPFLAGS="$CPPFLAGS" LDFLAGS="$LDFLAGS" >/dev/null
   make -j"$JOBS" >/dev/null
   make install >/dev/null
+
+  # OTP's licence, and those of what it took from others: each is in a vendor.info, with its licence
+  # files beside it. (Autoconf's scripts and the tests' data aren't in an installed OTP.)
+  part otp Erlang/OTP "$OTP_VSN" Apache-2.0
+  cp LICENSE.txt "$PREFIX/licenses/otp"
+  find erts lib -name vendor.info ! -path '*/autoconf/*' ! -path '*/test/*' |
+    while read -r info; do
+      from=$(dirname "$info")
+      mkdir -p "$PREFIX/licenses/otp/$from"
+      find "$from" -maxdepth 1 \( -name vendor.info -o -name 'LICEN[CS]E*' \) \
+        -exec cp {} "$PREFIX/licenses/otp/$from" \;
+    done
+  # Two have their terms only in a source file's first comment.
+  for file in erts/emulator/zlib/zlib.h erts/emulator/beam/erl_posix_str.c; do
+    sed '/\*\//q' "$file" >"$PREFIX/licenses/otp/$file"
+  done
+  # So do the files in its applications that aren't under OTP's licence, such as public_key's from
+  # the IETF's and RSA's documents. A line there names the licence.
+  grep -rI 'SPDX-License-Identifier: ' lib/*/asn1 lib/*/include lib/*/src |
+    grep -vE ': Apache-2\.0( OR .*)?$' | cut -d: -f1 |
+    while read -r file; do
+      mkdir -p "$PREFIX/licenses/otp/$(dirname "$file")"
+      sed '/%CopyrightEnd%/q' "$file" >"$PREFIX/licenses/otp/$file"
+    done
 )
 
 src=$(fetch "https://github.com/elixir-lang/elixir/releases/download/v$ELIXIR_VSN/elixir-otp-28.zip" "$ELIXIR_SHA256")

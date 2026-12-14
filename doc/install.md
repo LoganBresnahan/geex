@@ -62,6 +62,9 @@ You can read the script before running it:
 | edit history, ledgers, the log (`geex.log`), a crash dump | `${XDG_STATE_HOME:-~/.local/state}/geex/` | |
 | compiled grammars (a cache) | `${XDG_CACHE_HOME:-~/.cache}/geex/` | |
 
+Each version's directory also has geex's `LICENSE` and `NOTICE`, and in `licenses/` the licences of
+everything it is made of.
+
 ## captAInHook: who wrote that?
 
 geex can credit an agent's edits to the agent that made them, through a captAInHook payload

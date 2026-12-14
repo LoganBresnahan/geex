@@ -13,6 +13,7 @@
 #   - `geex --version` is `geex VERSION` (or any `geex X.Y.Z` with no --version);
 #   - $XDG_DATA_HOME/geex/integrations/geex-attest.sh links to this version's captAInHook
 #     payload, which runs;
+#   - the release has geex's licence and notice, and the licences of what others made in it;
 #   - `geex --frob` exits 2;
 #   - in a folder that was deleted, geex says so, exits 1 and leaves no crash dump;
 #   - `geex install json` installs the JSON grammar from the catalog;
@@ -113,6 +114,18 @@ attest=$share/integrations/geex-attest.sh
   fail "$attest links to $(readlink "$attest"), not geex $version's payload"
 "$attest" </dev/null || fail "$attest exited $?"
 ok "the captAInHook payload is linked at $attest"
+
+# The licences (BUG-68): one part of each kind is looked for. A local build, whose version has a +,
+# is made with the machine's own Erlang/OTP, which keeps no licences to carry.
+dir=$share/versions/$version
+for f in LICENSE NOTICE licenses/THIRD-PARTY.txt licenses/rust-library.html; do
+  [ -s "$dir/$f" ] || fail "the release has no $f"
+done
+for part in Erlang/OTP OpenSSL zlib Elixir bandit wasmtime; do
+  case $version:$part in *+*:OpenSSL | *+*:zlib) continue ;; esac
+  grep -q "^  $part [0-9]" "$dir/licenses/THIRD-PARTY.txt" || fail "THIRD-PARTY.txt doesn't list $part"
+done
+ok "the release carries its licences"
 
 status=0
 geex --frob >/dev/null 2>&1 || status=$?

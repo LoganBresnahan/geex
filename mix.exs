@@ -29,7 +29,7 @@ defmodule Geex.MixProject do
   # The tree_sitter_wasm commit geex is built against: CI and release builds check it out beside
   # this checkout (`../tree_sitter_wasm`, the path dep), and a release build stops when the one
   # there is another (ADR-0041 §5). A local build uses whatever is there, and names it.
-  @tree_sitter_wasm_ref "c7aa985b39edeead15540764380f49a9599e7a62"
+  @tree_sitter_wasm_ref "05e9d4e1562a490046e6682dd71a0303a31401ce"
 
   # A local prod build carries its commits in its version: geex's and the tree_sitter_wasm NIF's
   # (`0.3.0+1a2b3c4d.5e6f7a8b`), plus `.dirty` when either tree is uncommitted. Each version
@@ -99,10 +99,12 @@ defmodule Geex.MixProject do
       geex: [
         # After assembling: the VM programs geex never runs go, the rest lose their debug
         # information, and the release is checked (ADR-0036's 2026-10-18 amendment, ADR-0041 §1);
-        # then the launcher and the tarball (ADR-0041 §2).
+        # then the licences of what is in it (ADR-0041's 2026-12-12 amendment), the launcher and
+        # the tarball (ADR-0041 §3).
         steps: [
           :assemble,
           &Mix.Tasks.Geex.Deploy.trim_release/1,
+          &Mix.Tasks.Geex.Licenses.add/1,
           &Mix.Tasks.Geex.Deploy.package/1
         ],
         # Mix's default, stated: no debug information or docs in the .beam files.

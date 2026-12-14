@@ -8,6 +8,25 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-68 — A release doesn't carry the licences of what is in it  ✅ FIXED (2026-12-12)
+
+- **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, while 0.10.0 was being
+  published. In every release up to that one.
+- **Symptom:** nothing you see as geex runs. But its tarball held no licence at all: not geex's own
+  `LICENSE` and `NOTICE`, nor those of what it ships: Erlang/OTP and Elixir; OpenSSL and, on Linux,
+  ncurses, both linked in; the Hex packages; and the Rust crates in the highlighter's library, tree-sitter and
+  wasmtime among them. Most of those licences ask that their text go with a copy.
+- **Cause (verified):** `mix release` copies an application's compiled code and its `priv`, and geex's
+  own steps added the launcher, `install.sh` and the captAInHook payload. Nothing gathered licences.
+- **Fix:** a release step does, from what each part says of itself, and a release build stops on one whose
+  licence nobody has read or whose text isn't there
+  ([ADR-0041](adr/0041-release-without-burrito.md)'s last amendment).
+- **What was ruled out:** `cargo about`, which the first plan named for the crates. `cargo metadata` lists
+  them with their licences, and their texts are in the sources cargo downloaded to build them.
+- **Found with it:** a Windows program in every release, `file_system`'s `inotifywait.exe`. It is gone.
+
+---
+
 ## BUG-67 — A folder among the files named opens an empty tab, and can end geex  ✅ FIXED (2026-12-12)
 
 - **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, in a review of the start.

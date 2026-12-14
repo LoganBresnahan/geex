@@ -291,4 +291,6 @@ SOFTWARE.
 
 -------------------------------------------------------------------------------
 Dependencies (Hex packages, and tree_sitter_wasm's Rust crates) are not part of
-this tree; each keeps its own licence. See mix.lock and ../tree_sitter_wasm.
+this tree; each keeps its own licence. See mix.lock and ../tree_sitter_wasm. A
+release carries them, and the Erlang/OTP and Elixir it runs on: in it,
+licenses/THIRD-PARTY.txt names each one and has its licence.

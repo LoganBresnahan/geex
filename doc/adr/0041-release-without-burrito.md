@@ -111,7 +111,8 @@ changing it would buy nothing.
 
 ### 3. The package
 
-`MIX_ENV=prod mix release` runs `[:assemble, &trim_release/1, &package/1]`:
+`MIX_ENV=prod mix release` runs `[:assemble, &trim_release/1, &package/1]` (and, between the last two, the
+step that adds the licences: the 2026-12-12 amendment):
 
 - `trim_release/1` (ADR-0036 §5, extended): the four VM programs stay, stripped with `strip -S`
   (GNU's and Apple's alike), signed again on macOS; crypto's `otp_test_engine.so` goes; then
@@ -366,10 +367,40 @@ VM, which is the same hole moved to another process. (Closed later that day: a s
 guards the first; ADR-0034's last amendment.) bosun stays out. `rel/smoke.sh`'s check now
 guards geex's own shell, and `test/geex/watch_test.exs` checks it on every CI run.
 
+**Amended 2026-12-12: a release carries the licences of what is in it (BUG-68).** None did, though
+most of those licences ask for their text to go with every copy. Each release now has geex's own
+`LICENSE` and `NOTICE` at its root, and a `licenses/` folder: `THIRD-PARTY.txt`, which lists every
+part with its version and licence and then has each licence text once, and `rust-library.html`, the
+notices of Rust's standard library as Rust installs them with its compiler. That is 47 KB more to
+download. A release step of its own writes them, `Mix.Tasks.Geex.Licenses.add/1`, and
+`mix geex.licenses` prints the list without a build.
+
+- **Each part says what it is and under which licence,** so a new dependency or version needs no list to
+  be kept: a Hex package in its metadata, a crate in `cargo metadata`, and what Erlang/OTP took from
+  others in the `vendor.info` files of its source. An installed OTP has neither those nor any licence,
+  so `rel/build-runtime.sh` copies them from the sources it builds to `PREFIX/licenses`, and
+  describes OTP itself, OpenSSL, ncurses and GCC's C++ runtime there in the same form.
+- **A release build stops** on a part whose licence isn't one that has been read (`@licenses`), or
+  whose text isn't there. The text is known by words only it has, because a file called `LICENSE` can
+  hold no more than "MIT or Apache-2.0". 17 crates carry no file at all. Each of those offers the Apache
+  licence, some with LLVM's exception to it, and that text is the same for everyone. The suite makes the
+  same check, so a new dependency fails there first. A local build carries its machine's OTP, which keeps
+  no licences, and only says so.
+- **No `cargo about`,** nor another tool that gathers licences. It would see the crates and nothing else,
+  and cargo says by itself which those are.
+- **What a part doesn't say, nothing here finds.** Two were found by hand. `file_system` compiles its
+  program for macOS from others' code: synrc/fs's (ISC) as of April 2017, which came from rb-fsevent (MIT).
+  Their notices are in `rel/licenses/mac_listener.txt`. tree-sitter carries a C library for its
+  grammars, compiled from wasi-libc and so from musl (MIT): the notice is in tree_sitter_wasm's `NOTICE`.
+  And Rust's page leaves out crates of its own backtraces, which `THIRD-PARTY.txt` names. The list agrees
+  with the bills of materials that OTP 28.1.1 and Elixir 1.20.5 publish.
+- **Gone from the release:** `file_system`'s `inotifywait.exe`, which only runs on Windows.
+
 ## See
 
 - `rel/build-runtime.sh`, `rel/launcher.sh.eex`, `install.sh`, `CHANGELOG.md`
 - `Mix.Tasks.Geex.Deploy` (`trim_release/1`, `package/1`, `native_problems/2`)
+- `Mix.Tasks.Geex.Licenses`, `rel/licenses/`
 - `Geex.CLI` (`standalone?/0`, `highlight/1`)
 - `.github/workflows/`
 - [doc/install.md](../install.md): installing, upgrading, rolling back, uninstalling
