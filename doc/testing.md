@@ -9814,3 +9814,20 @@ is no catalog release. What did change is in the changelog.
   properties + 280 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
 - **Not checked:** the maintainer's own terminal (Windows Terminal), where the look is for them to judge; macOS's; and a
   theme from elsewhere, beyond what the tests make up.
+
+### 2026-12-14 — 0.11.0, naming `catalog-v5` (ADR-0041)
+
+At the maintainer's word: `@version` 0.11.0 and `catalog_release` `catalog-v5`, on the eight commits since 0.10.0,
+with tree_sitter_wasm at the pinned `05e9d4e`, whose NOTICE is all that changed in it. What changed in geex is in
+the changelog.
+
+- **catalog-v5,** `mix geex.catalog` with the bump: 17 grammars and 15 themes, the full set (32 assets). Beside
+  catalog-v4 every grammar is the same, byte for byte. Every theme has the two colours for what git says, Birds of
+  Paradise its picked row, its tree and its links besides, and no colour that was there is another.
+  `test/fixtures/catalog/` has its package.
+- **The project's folder,** which the last session is found by, as 0.10.0 works it out and as this one does: the same
+  for 30 folders, in repositories, work trees, submodules and bare repositories, by links and outside git.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2316 tests + 114
+  properties + 280 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+- **Not yet:** the release workflow on all four targets, catalog-v5 published, which its smoke installs `json` from,
+  the `v0.11.0` tag with its release run, and the smoke from the public URL.

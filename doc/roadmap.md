@@ -12,9 +12,9 @@ undo, replay, collab, provenance, MCP export, and the dogfood loop all fall out 
 
 ## Where we are
 
-**Current (2026-12-13):** 2316 tests + 114 properties + 280 doctests green, `--warnings-as-errors`
-clean, under Elixir 1.20.5. The latest release is 0.10.0 (2026-12-12), naming the catalog's
-`catalog-v4`. What lands after it goes under "Unreleased" in [CHANGELOG.md](../CHANGELOG.md).
+**Current (2026-12-14):** 2316 tests + 114 properties + 280 doctests green, `--warnings-as-errors`
+clean, under Elixir 1.20.5. The latest release is 0.11.0 (2026-12-14), naming the catalog's
+`catalog-v5`. What lands after it goes under "Unreleased" in [CHANGELOG.md](../CHANGELOG.md).
 
 **What is built.** The editor: split panes with tabs, the file tree, search and replace, a markdown
 preview, shell commands, the mouse, and highlighting and themes from a catalog, with every key a
@@ -487,7 +487,7 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
    Cheap on the rule, not decided: **project search** (files in parallel, results streamed into a
    pane, a new query kills the old search); **idle housekeeping** (`Ledger.compact`, highlighting
    buffers that aren't shown). **What git says of the tree's files** was here too, and is **built
-   2026-12-13** ([adr/0060](adr/0060-what-git-says-in-the-tree.md)): `git status` off the loop, the
+   2026-12-13**, in 0.11.0 ([adr/0060](adr/0060-what-git-says-in-the-tree.md)): `git status` off the loop, the
    changed files yellow and the new ones green. `Geex.Git`, through which geex now asks git anything, is
    where the diff view (item 21) starts.
 
@@ -550,11 +550,12 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
       Markdown, HTML, Elixir and HEEx are read by queries of geex's own. Left, when somebody misses
       them: a template in JavaScript, SQL in a string, the Markdown in Elixir's docs; and a block
       written across EEx tags, whose `else` and `end` aren't keywords.
-   - **For the next catalog** (and the geex that names it): Birds of Paradise's picked row and links in its
-     Zed original's colours, and the yellow and green each theme has for what git says, in `catalog/themes`
-     since 2026-12-13 ([adr/0023](adr/0023-theming-and-extension-loading.md)'s amendment,
-     [adr/0060](adr/0060-what-git-says-in-the-tree.md) §6). With the themes of `catalog-v4` geex works both
-     out from the theme, and the rest of the new look needs no catalog.
+   9. **Every theme's tree and bottom panes a little darker than its files,** its names in the theme's own
+      yellow and green for what git says, and Birds of Paradise's picked row and links as in its Zed original
+      — **built 2026-12-13**, in 0.11.0 with `catalog-v5`
+      ([adr/0023](adr/0023-theming-and-extension-loading.md)'s amendment,
+      [adr/0060](adr/0060-what-git-says-in-the-tree.md) §6). With the themes of an older catalog geex works
+      the colours out from the theme.
    - The user config (`config.toml`, [adr/0025](adr/0025-user-config-layer.md)) is still unbuilt;
      ADR-0023's `[grammars]` path line waits for it. `geex install ./path` is the offline path
      meanwhile.
@@ -642,7 +643,7 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
    making a missing directory), `new DIR/` and `mkdir DIR`, `delete` (y/n, naming unsaved edits)
    and `rename PATH` / `mv PATH` (the buffer, history and cursor move with it; never overwrites).
    In the tree: `a`, `d` (an empty directory only) and `r`. Paths are from the project root,
-   and every step runs off the key loop. For the next release.
+   and every step runs off the key loop. In 0.3.4.
    - **Done the same day** (the maintainer's answer): `open PATH` resolves from the project root
      too, as the finder (`Alt+O`) already did ([adr/0037](adr/0037-pane-and-file-keys.md)'s
      amendment).
@@ -651,7 +652,7 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
    in the project root with no terminal and its own process group (Ctrl-G stops it), the output
    pane (follows at the bottom, Enter opens `path:line`, `!` again, `q` closes), `!!`, `|cmd`
    replacing the selection as one undoable edit, and the minibuffer's history kept in
-   `history.json`. For the next release.
+   `history.json`. In 0.3.4.
    - **2026-11-13, on `tsc-locations`** ([ADR-0042](adr/0042-shell-commands.md)'s amendment):
      Enter also opens tsc's `path(line,col): error` (what `!tsc` prints with no terminal), and
      MSBuild's; built.

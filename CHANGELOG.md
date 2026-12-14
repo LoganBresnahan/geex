@@ -4,15 +4,19 @@ What each release of geex changed, for someone using it. Newest first. Each entr
 decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install or upgrade with
 `geex self update`, or see [doc/install.md](doc/install.md).
 
-## Unreleased
+## 0.11.0 — 2026-12-14
+
+A folder you were sent can no longer have geex run a program, so update if you open folders from others. The
+file tree shows what git says, and in every theme what is around your files has a shade of its own.
 
 ### Security
 
 - **Opening a file no longer runs what its repository says to.** A folder you were sent, with a `.git` made
   for it, could have geex run a program as soon as you opened a file there: git starts one its configuration
   names, and geex asks git which files there are. It now asks in a way that starts nothing (BUG-69, ADR-0060).
-  The captAInHook script, which looks at a repository before an agent's shell command runs, kept to this
-  already, but for a few odd cases (BUG-70, ADR-0032). **Update geex if you open folders from others.**
+  The captAInHook script, which looks at a repository before an agent's shell command runs, had this rule
+  already, but a repository made for it could get past it (BUG-70, ADR-0032). **Update geex if you open
+  folders from others.**
 - **Nor does such a repository choose the folder you are in.** One that named another for its files, your home
   say, had the tree show that one, and the commands you type (`!`) ran there (BUG-78, ADR-0060). Nor can it put
   files from outside the folder in the tree (BUG-84).
