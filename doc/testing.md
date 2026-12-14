@@ -9831,3 +9831,30 @@ the changelog.
   properties + 280 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
 - **Not yet:** the release workflow on all four targets, catalog-v5 published, which its smoke installs `json` from,
   the `v0.11.0` tag with its release run, and the smoke from the public URL.
+
+### 2026-12-14 — 0.11.0 published, smoke green (ADR-0041)
+
+- **catalog-v5** published first, since the smoke installs `json` from it: the 32 packages of `_build/catalog/dist`,
+  checked against the committed `catalog.json`, as a pre-release, not latest, on `489915d`. All 32, downloaded from
+  their public addresses, have the sha256 that geex pins.
+- **Before the tag:** CI on `489915d` green (49222919207), and the release workflow dry on the same commit, all four
+  targets (49222966003). Their runtimes were built anew, so the licences were gathered on both Macs and on arm64 for
+  the first time: each package has them, and none a Windows program. On this machine a build of that commit, with the
+  release's own runtime, passed `rel/smoke.sh`. Every property 10,000 times: 114 of them, 0 failures (seed 664471).
+- **v0.11.0** tagged ("geex 0.11.0") on `489915d` and pushed: release run 49224004129 green in six minutes, with four
+  builds, the publish, and six post-release smokes from the public URL. Latest is v0.11.0: four tarballs, install.sh,
+  SHA256SUMS.
+- **From the public 0.10.0 with a plain `geex self update`,** over a session with a theme, two panes, unsaved words and an
+  edits list: the same first screen, but for the dot before an open file's name, with the new colours on the theme
+  file it had. `geex install birds-of-paradise` then brings the new one. The build above went back with
+  `geex self rollback` too, where 0.10.0 showed what it had, with the new theme file in place, and forward again. No
+  warning in the log, either way.
+- **On a copy of the maintainer's own state,** three kept sessions, in 0.10.0 and in that build: every tab back, and no
+  warning.
+- **BUG-69 and BUG-78 on the public programs.** In a folder whose git settings name a program, 0.10.0 runs it when a
+  file is opened; in one that says its files are in another folder, its tree shows that one and `!pwd` says it ran
+  there. 0.11.0 does neither.
+- **Its code:** all 152 of geex's and the library's modules are the same as in the build checked before the tag.
+
+**Not checked:** the macOS and arm64 builds beyond CI's smokes. Not installed on the maintainer's machine: that is
+theirs to do.
