@@ -76,11 +76,16 @@ defmodule Geex.Loop.Popup do
   end
 
   # One candidate row: its name, then from column `col` its description, dimmer so the name stands
-  # out, on the theme bg, or the active-line tint when highlighted (the Enter target).
+  # out, on the theme bg. Highlighted (the Enter target), it is on the palette's `picked`, and the
+  # description as bright as the name: a theme's dim colour can be the bar's own (Birds of
+  # Paradise's is).
   defp draw_row(screen, entry, y, selected?, %State{w: w, theme: %Theme{palette: pal}}, col) do
-    {bg, attrs} = if selected?, do: {pal.active_line_bg, pal.mark}, else: {pal.bg, []}
-    style = %Cell{fg: pal.line_number, bg: bg, attrs: attrs}
-    name_fg = if selected?, do: pal.fg, else: pal.active_line_number
+    {name_fg, fg, bg, attrs} =
+      if selected?,
+        do: {pal.fg, pal.fg, pal.picked, pal.mark},
+        else: {pal.active_line_number, pal.line_number, pal.bg, []}
+
+    style = %Cell{fg: fg, bg: bg, attrs: attrs}
 
     screen
     |> Screen.fill_rect(0, y, w, 1, %{style | char: " ", fg: pal.fg})

@@ -484,18 +484,18 @@ defmodule Geex.Loop.Settings do
   end
 
   @doc """
-  Draw the view over the whole `w` × `h` screen in `palette`'s colours. The highlighted row and
-  the current tab use the palette's active-line colour (or its `mark`). An installed row's text
-  is in the palette's `accent` colour, highlighted or not: the highlight is its background
-  (or reverse video), so both show. A row, a message or the help line too long for the screen
-  ends in "…" where it is cut.
+  Draw the view over the whole `w` × `h` screen in `palette`'s colours. The highlighted row and the
+  current tab are on the palette's `picked` (or have its `mark`). An installed row's text is in the
+  palette's `accent` colour, highlighted or not: the highlight is its background (or reverse
+  video), so both show. A row, a message or the help line too long for the screen ends in "…" where
+  it is cut.
   """
   @spec draw(t(), [map()], Geex.Theme.Palette.t(), {pos_integer(), pos_integer()}, Bindings.t()) ::
           Screen.t()
   def draw(view, rows, pal, {w, h}, bindings \\ Bindings.defaults()) do
     plain = %Cell{char: " ", fg: pal.fg, bg: pal.bg}
     dim = %Cell{fg: pal.line_number, bg: pal.bg}
-    picked = %Cell{fg: pal.fg, bg: pal.active_line_bg, attrs: pal.mark}
+    picked = %Cell{fg: pal.fg, bg: pal.picked, attrs: pal.mark}
 
     screen = Screen.fill_rect(Screen.new(w, h), 0, 0, w, h, plain)
 

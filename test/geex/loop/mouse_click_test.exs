@@ -377,7 +377,7 @@ defmodule Geex.Loop.MouseClickTest do
 
       # Focused, the highlighted row (c.txt, row 4) is in the accent on the bar.
       _state = repaint(%{state | focus: :tree, tree: %{state.tree | sel: 3}})
-      assert {cell.(4).fg, cell.(4).bg} == {accent, pal.active_line_bg}
+      assert {cell.(4).fg, cell.(4).bg} == {accent, pal.picked}
       assert cell.(3).fg == pal.fg
     end
 
@@ -389,7 +389,7 @@ defmodule Geex.Loop.MouseClickTest do
 
       state = repaint(%{state | focus: :edits, edits_sel: 0})
       assert %{fg: fg, bg: bg} = Geex.Screen.get_cell(Renderer.current(), 32, 21)
-      assert {fg, bg} == {pal.accent, pal.active_line_bg}
+      assert {fg, bg} == {pal.accent, pal.picked}
 
       # Not focused: the plain colour.
       _state = repaint(%{state | focus: :editor})

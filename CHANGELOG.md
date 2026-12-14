@@ -6,6 +6,14 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 
 ## Unreleased
 
+### Changed
+
+- **Birds of Paradise looks more like it does in Zed.** The row you are on in the tree, the edits pane and
+  the pickers is a light brown that stands out, where it was a brown close to the background's; the tree is
+  darker than the file beside it; and a Markdown file's links have colours. Get it with
+  `geex install birds-of-paradise` (ADR-0023).
+- **The cursor has the theme's colour,** and the terminal's own back when geex is done (ADR-0023).
+
 ### Fixed
 
 - **A release carries the licences of what is in it.** geex's own, and those of Erlang/OTP, Elixir,

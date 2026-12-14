@@ -12,7 +12,7 @@ undo, replay, collab, provenance, MCP export, and the dogfood loop all fall out 
 
 ## Where we are
 
-**Current (2026-12-12):** 2218 tests + 110 properties + 268 doctests green, `--warnings-as-errors`
+**Current (2026-12-13):** 2223 tests + 110 properties + 269 doctests green, `--warnings-as-errors`
 clean, under Elixir 1.20.5. The latest release is 0.10.0 (2026-12-12), naming the catalog's
 `catalog-v4`. What lands after it goes under "Unreleased" in [CHANGELOG.md](../CHANGELOG.md).
 
@@ -545,8 +545,9 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
       Markdown, HTML, Elixir and HEEx are read by queries of geex's own. Left, when somebody misses
       them: a template in JavaScript, SQL in a string, the Markdown in Elixir's docs; and a block
       written across EEx tags, whose `else` and `end` aren't keywords.
-   - **For the next catalog:** Birds of Paradise has no colour for a Markdown file's links. Two lines of
-     its Zed original would give them one: `link_text` (`#7DAF9C`, italic) and `link_uri` (`#6C99BB`).
+   - **For the next catalog** (and the geex that names it): Birds of Paradise's picked row, tree and links
+     in its Zed original's colours, in `catalog/themes` since 2026-12-13
+     ([adr/0023](adr/0023-theming-and-extension-loading.md)'s amendment).
    - The user config (`config.toml`, [adr/0025](adr/0025-user-config-layer.md)) is still unbuilt;
      ADR-0023's `[grammars]` path line waits for it. `geex install ./path` is the offline path
      meanwhile.

@@ -45,6 +45,20 @@ defmodule Geex.TerminalIOTest do
     restored = %{restored: true}
     assert TerminalIO.handle_cast({:write, "frame"}, restored) == {:noreply, restored}
     assert TerminalIO.handle_cast({:mouse, true}, restored) == {:noreply, restored}
+    assert TerminalIO.handle_cast({:cursor, {:rgb, 1, 2, 3}}, restored) == {:noreply, restored}
+  end
+
+  # A state with no tty: writing to it would crash. So the terminal theme's cursor, which is the
+  # terminal's own, sends nothing to a terminal whose cursor geex never coloured.
+  test "the cursor's colour is sent only when it changes" do
+    for {colour, given} <- [
+          {{:rgb, 1, 2, 3}, {:rgb, 1, 2, 3}},
+          {{:ansi, 3}, nil},
+          {:default, nil}
+        ] do
+      state = %{restored: false, cursor: given}
+      assert TerminalIO.handle_cast({:cursor, colour}, state) == {:noreply, state}
+    end
   end
 
   test "before it, a new subscriber hears nothing of it" do

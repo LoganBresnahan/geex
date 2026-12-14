@@ -6,8 +6,18 @@ defmodule Geex.Theme.Palette do
   and the selection. Colours are opaque `{:rgb, …}` (alpha already flattened), or for the
   built-in terminal palette (`Geex.Theme.Terminal`) `:default` and `{:ansi, n}`.
 
-  `mark` is the attrs added to whatever is drawn on `active_line_bg` or `selection` (a picked
-  row, the selection, the minibuffer line): `[]` for a theme with real colours there, and
+  `picked` is the background of what is picked in a list: the highlighted row of the tree, the
+  edits pane, a command's output, the pickers and the settings view, and the shown tab of a pane
+  without focus. A theme sets it as `"picked"`; one that doesn't gets its `active_line_bg`.
+
+  `panel` is the background of the file tree, so it can be told from the files beside it. A theme
+  sets it as `"panel"`; one that doesn't gets its `bg` (ADR-0023's 2026-12-13 amendment).
+
+  `cursor` also colours the terminal's own cursor, when it is a real colour
+  (`Geex.TerminalIO.set_cursor/1`).
+
+  `mark` is the attrs added to whatever is drawn on `active_line_bg`, `picked` or `selection` (a
+  picked row, the selection, the minibuffer line): `[]` for a theme with real colours there, and
   `[:reverse]` for the terminal palette when it doesn't know the terminal's background, so the
   pick still shows.
 
@@ -34,6 +44,8 @@ defmodule Geex.Theme.Palette do
     :line_number,
     :active_line_number,
     :active_line_bg,
+    :picked,
+    :panel,
     :cursor,
     :selection,
     search: nil,
@@ -48,6 +60,8 @@ defmodule Geex.Theme.Palette do
           line_number: Geex.Cell.colour(),
           active_line_number: Geex.Cell.colour(),
           active_line_bg: Geex.Cell.colour(),
+          picked: Geex.Cell.colour(),
+          panel: Geex.Cell.colour(),
           cursor: Geex.Cell.colour(),
           selection: Geex.Cell.colour(),
           search: Geex.Cell.colour() | nil,

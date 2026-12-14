@@ -9592,3 +9592,23 @@ is no catalog release. What did change is in the changelog.
   runtime too, where they check its parts as well.
 - **Not checked:** macOS and arm64, and the release workflow. CI's runtimes are built anew for this, since the
   script changed.
+
+### 2026-12-13 — Birds of Paradise nearer to Zed's, and the cursor in the theme's colour (ADR-0023)
+
+- **Against the maintainer's pictures of Zed:** every pixel looked at is the colour the Zed theme's file gives
+  for it: the file, the tree, a picked row, the row under the mouse, the cursor's line, the selection, the
+  cursor, and the names git has something to say about. geex's two new colours are that file's.
+- **Live**, this checkout in a private tmux on a scratch project: the tree darker than the file, its picked row
+  plain to see, and readable in the edits pane, a command's output, the palette, the finder and the settings,
+  descriptions too; the tab of a pane without focus; a Markdown file's links in the file and in the preview.
+- **The cursor, byte by byte, on a pty of its own:** `OSC 12 #EF5D32` at the start with Birds of Paradise in the
+  settings, again after a stop and a continue, and `OSC 112` on Ctrl-X and on SIGTERM, both leaving with 0.
+  With the terminal theme nothing is sent; `theme birds-of-paradise` sends the colour, `theme terminal` gives the
+  terminal's back, and the way out then sends nothing.
+- **Selection and search in both colours**, geex's purple and Zed's brown, for the maintainer to choose from.
+  Zed's is 11.4 from the file by CIEDE2000, the purple 24.2; a comment on either is hard to read (contrast 1.4
+  and 1.1), being the dim brown.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2223 tests + 110
+  properties + 269 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+- **Not checked:** the maintainer's own terminal (Windows Terminal), where the cursor's colour is for them to
+  see; macOS's.

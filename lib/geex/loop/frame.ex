@@ -202,7 +202,7 @@ defmodule Geex.Loop.Frame do
             i == pane.at and focused? -> %Cell{fg: pal.fg, bg: pal.bg, attrs: [:reverse]}
             # With no tint (the terminal palette, unanswered), underlined instead.
             i == pane.at and pal.mark != [] -> %Cell{fg: pal.fg, bg: pal.bg, attrs: [:underline]}
-            i == pane.at -> %Cell{fg: pal.fg, bg: pal.active_line_bg}
+            i == pane.at -> %Cell{fg: pal.fg, bg: pal.picked}
             true -> %Cell{fg: pal.line_number, bg: pal.bg}
           end
 
@@ -277,7 +277,8 @@ defmodule Geex.Loop.Frame do
 
   ## The tree
 
-  # The file tree (ADR-0034 §5): a title row, then the rows, with a divider on its right edge.
+  # The file tree (ADR-0034 §5): a title row, then the rows, with a divider on its right edge, all
+  # on the palette's `panel`.
   defp draw_tree(screen, nil, _state, _reads), do: screen
 
   defp draw_tree(screen, %Rect{w: w, h: h}, %State{} = state, reads) do
@@ -291,17 +292,20 @@ defmodule Geex.Loop.Frame do
 
     screen =
       screen
-      |> Screen.fill_rect(0, 0, w, h, %Cell{char: " ", fg: pal.fg, bg: pal.bg})
-      |> Screen.draw_text(0, 0, Width.clip(title, inner), %Cell{fg: pal.line_number, bg: pal.bg})
+      |> Screen.fill_rect(0, 0, w, h, %Cell{char: " ", fg: pal.fg, bg: pal.panel})
+      |> Screen.draw_text(0, 0, Width.clip(title, inner), %Cell{
+        fg: pal.line_number,
+        bg: pal.panel
+      })
 
     screen =
       Enum.reduce(0..(h - 1)//1, screen, fn row, acc ->
-        Screen.draw_text(acc, inner, row, "│", %Cell{fg: pal.line_number, bg: pal.bg})
+        Screen.draw_text(acc, inner, row, "│", %Cell{fg: pal.line_number, bg: pal.panel})
       end)
       # Its handle (ADR-0039 step 3): drag the edge to resize.
       |> Screen.draw_text(inner, div(h, 2), @handle_cols, %Cell{
         fg: pal.active_line_number,
-        bg: pal.bg
+        bg: pal.panel
       })
 
     rows = state.tree.rows
@@ -312,7 +316,7 @@ defmodule Geex.Loop.Frame do
 
       Screen.draw_text(screen, 1, 1, Width.clip(empty, inner - 1), %Cell{
         fg: pal.line_number,
-        bg: pal.bg
+        bg: pal.panel
       })
     else
       sel = min(state.tree.sel, length(rows) - 1)
@@ -325,7 +329,7 @@ defmodule Geex.Loop.Frame do
       |> Enum.with_index(1)
       |> Enum.reduce(screen, fn {{row, i}, y}, acc ->
         {bg, attrs} =
-          if i == sel and focused?, do: {pal.active_line_bg, pal.mark}, else: {pal.bg, []}
+          if i == sel and focused?, do: {pal.picked, pal.mark}, else: {pal.panel, []}
 
         # A file open in a tab is in the accent; the current tab's in bold as well. Focused, the
         # highlighted row is in the accent too, as the edits pane's is.
@@ -438,7 +442,7 @@ defmodule Geex.Loop.Frame do
     |> Enum.reduce(screen, fn {text, i}, acc ->
       row = y + 1 + i
       selected? = focused? and out.top + i == out.sel
-      {fg, bg} = if selected?, do: {pal.accent, pal.active_line_bg}, else: {pal.fg, pal.bg}
+      {fg, bg} = if selected?, do: {pal.accent, pal.picked}, else: {pal.fg, pal.bg}
       attrs = if selected?, do: pal.mark, else: []
 
       acc
@@ -512,9 +516,9 @@ defmodule Geex.Loop.Frame do
       |> Enum.with_index(y + 1)
       |> Enum.reduce(screen, fn {{text, entry, selected?}, row}, acc ->
         {bg, attrs} =
-          if selected? and focused?, do: {pal.active_line_bg, pal.mark}, else: {pal.bg, []}
+          if selected? and focused?, do: {pal.picked, pal.mark}, else: {pal.bg, []}
 
-        # Focused, the highlighted entry is in the accent on the active-line bar, a "disk is
+        # Focused, the highlighted entry is in the accent on the picked row's bar, a "disk is
         # newer" one too. With the terminal theme's reverse video (its background unknown) the
         # accent becomes the bar itself, which still reads as one.
         fg =

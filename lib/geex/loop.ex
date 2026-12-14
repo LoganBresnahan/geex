@@ -147,6 +147,8 @@ defmodule Geex.Loop do
     # Say whether the mouse is on, in case this loop restarted after the `mouse` verb turned it
     # off, or the settings start it off.
     TerminalIO.set_mouse(state.mouse)
+    # And the cursor's colour, which a loop before this one may have set from another theme.
+    TerminalIO.set_cursor(state.theme.palette.cursor)
     {:ok, schedule_repaint(adopt_active(state, active))}
   end
 
@@ -3013,16 +3015,22 @@ defmodule Geex.Loop do
   defp retheme(%State{} = state, nil), do: retheme(state, state.theme_id)
 
   defp retheme(%State{} = state, "terminal" = id),
-    do: schedule_repaint(%{state | theme_id: id, theme: Theme.Terminal.theme(state.terminal_bg)})
+    do: put_theme(state, id, Theme.Terminal.theme(state.terminal_bg))
 
   defp retheme(%State{} = state, id) do
     case Theme.named(id) do
       {:ok, theme} ->
-        schedule_repaint(%{state | theme_id: id, theme: theme})
+        put_theme(state, id, theme)
 
       {:error, reason} ->
         schedule_repaint(say(state, "theme #{id} didn't load: #{inspect(reason)}"))
     end
+  end
+
+  # Draw in `theme`, the terminal's cursor in its colour too.
+  defp put_theme(%State{} = state, id, theme) do
+    TerminalIO.set_cursor(theme.palette.cursor)
+    schedule_repaint(%{state | theme_id: id, theme: theme})
   end
 
   # Read the root's files the first time the tree is drawn.

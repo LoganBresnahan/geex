@@ -64,6 +64,21 @@ defmodule Geex.Loop.ThemeTest do
     assert state.theme.name == "Birds of Paradise"
   end
 
+  test "the terminal's cursor takes the theme's colour, whichever way the theme is set" do
+    # What the loop asks of `Geex.TerminalIO`, which isn't running under test.
+    Process.register(self(), Geex.TerminalIO)
+    orange = {:rgb, 0xEF, 0x5D, 0x32}
+
+    state = Loop.apply_settings(Loop.new_state(120, 30), %{"theme" => "birds-of-paradise"})
+    assert_received {:"$gen_cast", {:cursor, ^orange}}
+
+    # The terminal theme's is an ANSI colour, for the scroll bar: the cursor stays the terminal's.
+    state = type(state, "theme terminal")
+    assert_received {:"$gen_cast", {:cursor, {:ansi, 3}}}
+    _state = type(state, "theme birds-of-paradise")
+    assert_received {:"$gen_cast", {:cursor, ^orange}}
+  end
+
   test "the terminal's background tints the terminal theme; another theme only keeps it",
        %{state: state} do
     answer = {:osc, "11", "rgb:0000/0000/0000"}

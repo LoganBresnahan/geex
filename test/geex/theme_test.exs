@@ -35,6 +35,13 @@ defmodule Geex.ThemeTest do
       assert Theme.Terminal.theme({:rgb, 30, 30, 46}).palette.selection == {:rgb, 80, 80, 92}
     end
 
+    test "a picked row is tinted as the current line is, and the tree is on the terminal's own" do
+      for bg <- [nil, {:rgb, 30, 30, 46}, {:rgb, 250, 250, 245}] do
+        pal = Theme.Terminal.theme(bg).palette
+        assert {pal.picked, pal.panel} == {pal.active_line_bg, :default}
+      end
+    end
+
     test "the TypeScript background: the blue mixed into the terminal's, none without it" do
       assert Theme.Terminal.theme(nil).palette.typescript == nil
 

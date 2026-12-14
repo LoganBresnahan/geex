@@ -7,8 +7,9 @@ defmodule Geex.Theme.Import.Zed do
   vocabulary geex uses — so the import is near-lossless: it reshapes a Zed theme
   JSON into geex's native map and hands it to `Geex.Theme.from_json/1`, reusing
   all of that validation + colour parsing. `font_style: "italic"` → `italic`,
-  `font_weight: 700` → `bold`; the UI palette comes from the `editor.*` keys and
-  the first `players` entry (cursor/selection).
+  `font_weight: 700` → `bold`; the UI palette comes from the `editor.*` keys, the first
+  `players` entry (cursor/selection), `panel.background`, and `ghost_element.selected`, what Zed
+  draws a list's picked row on.
 
   This is the importer-adapter pattern: geex owns the native format; an external
   format is a pure transform onto it. (A Helix importer would be the same shape;
@@ -50,6 +51,8 @@ defmodule Geex.Theme.Import.Zed do
     |> put_present("line_number", style["editor.line_number"])
     |> put_present("active_line_number", style["editor.active_line_number"])
     |> put_present("active_line_bg", style["editor.active_line.background"])
+    |> put_present("picked", first(style, ["ghost_element.selected", "element.selected"]))
+    |> put_present("panel", style["panel.background"])
     |> put_present("cursor", player(style, "cursor"))
     |> put_present("selection", player(style, "selection"))
   end

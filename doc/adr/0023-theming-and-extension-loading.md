@@ -4,7 +4,8 @@
   [ADR-0040](0040-bare-geex-and-the-catalog.md):** geex ships no grammar or theme, and installs
   them, on the user's word only, from a catalog each release pins by sha256. §4 and §6 stand.
   **Amended 2026-12-07 by [ADR-0056](0056-a-background-under-typescript-only-syntax.md):** a
-  palette slot, `typescript`, the background under TypeScript-only syntax.
+  palette slot, `typescript`, the background under TypeScript-only syntax. **Amended 2026-12-13**
+  (below): two more, `picked` and `panel`, and the terminal's cursor in the theme's colour.
 - **Date:** 2026-06-07
 - **Refines:** [ADR-0021](0021-capability-connections.md), [ADR-0009](0009-three-tier-extension-model.md)
 
@@ -158,6 +159,38 @@ must build it. Two decisions fix its *form*:
   distinct from the app/runtime config; a native `Theme` representation + renderer truecolor/alpha
   support; a curated default grammar bundle; the Zed/Helix importer + the lossy VS Code one are
   per-format, consumer-gated work.
+
+## Amendment (2026-12-13): a picked row, the tree and the cursor have colours of their own
+
+The maintainer asked for another colour than the dark brown behind the tree's highlighted row, and sent
+pictures of Birds of Paradise in Zed to go by: there a picked row is a light brown, the tree is darker
+than the file beside it, the line the cursor is on is darker than the file, and the cursor is orange.
+
+geex drew a picked row on `active_line_bg`, the colour of the cursor's line, so one couldn't be lighter
+than the file while the other was darker.
+
+- **`picked`** is the background of what is picked in a list: the highlighted row of the tree, the edits
+  pane, a command's output, the pickers and the settings view, and the shown tab of a pane without focus.
+  **`panel`** is the tree's. A theme sets them as `"picked"` and `"panel"`. Without them a theme has its
+  `active_line_bg` and its `bg` there, which is what every theme had before, and the terminal's own theme
+  the same.
+- **Still on `active_line_bg`:** the cursor's line, the minibuffer's row, and code in the Markdown preview.
+- **The cursor** is drawn by the terminal, and geex now asks for it in the theme's `cursor` (OSC 12), again
+  when the theme changes and after SIGCONT, and gives the terminal its own back on the way out (OSC 112).
+  geex's terminal theme leaves it alone. A terminal that knows neither sequence ignores them. A light theme
+  in a dark terminal gains most: the terminal's own cursor is usually light, on what is then a light page.
+- **A picked row in a picker** has its description as bright as its name: Birds of Paradise's dim colour is
+  the new bar's, so a dim description would be gone.
+- **Birds of Paradise** takes Zed's values: `picked` `#6B4E32`, `panel` `#2D1F1D`. By CIEDE2000, where under
+  2 takes a close look and 10 is plain, the picked row was 1.7 from the rows around it and is now 19.9.
+- **An imported Zed theme** gets them from `ghost_element.selected` (or `element.selected`) and
+  `panel.background`.
+
+Not taken from Zed: the border around the row the arrow keys are on, since a row of a terminal has no room
+for one, and the maintainer doesn't want it; the colour under the mouse, since geex asks for presses and
+drags only (ADR-0039 §1), and a hover needs every move; and Zed's brown selection, which the maintainer
+had geex leave for purple in 0.9.0 ([ADR-0056](0056-a-background-under-typescript-only-syntax.md), As
+built, 2026-12-08), as hard to see.
 
 ## See
 

@@ -16,6 +16,9 @@ defmodule Geex.Theme.Import.ZedTest do
       assert theme.palette.bg == {:rgb, 55, 39, 37}
       assert theme.palette.fg == {:rgb, 230, 225, 196}
       assert theme.palette.cursor == {:rgb, 239, 93, 50}
+      # What Zed draws a list's picked row on, and its side panels.
+      assert theme.palette.picked == {:rgb, 0x6B, 0x4E, 0x32}
+      assert theme.palette.panel == {:rgb, 0x2D, 0x1F, 0x1D}
 
       # Syntax: color -> fg; font_style/font_weight -> attrs.
       assert %{fg: {:rgb, 239, 93, 50}} = Theme.style_for(theme, "keyword")

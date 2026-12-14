@@ -112,6 +112,8 @@ defmodule Geex.Theme.Terminal do
       line_number: {:ansi, 8},
       active_line_number: :default,
       active_line_bg: :default,
+      picked: :default,
+      panel: :default,
       cursor: {:ansi, 3},
       selection: :default,
       # The accent (installed, open, focused): bright cyan, the terminal's light blue.
@@ -124,9 +126,12 @@ defmodule Geex.Theme.Terminal do
     dark? = appearance(bg) == :dark
     toward = if dark?, do: {:rgb, 255, 255, 255}, else: {:rgb, 0, 0, 0}
 
+    active_line = mix(bg, toward, @active_line)
+
     %{
       palette(nil)
-      | active_line_bg: mix(bg, toward, @active_line),
+      | active_line_bg: active_line,
+        picked: active_line,
         selection: mix(bg, toward, @selection),
         # A search's other matches: half the selection's shade (ADR-0053).
         search: mix(bg, toward, @selection / 2),

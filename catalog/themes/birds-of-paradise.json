@@ -7,6 +7,8 @@
     "line_number": "#6B4E32",
     "active_line_number": "#E6E1C4",
     "active_line_bg": "#281C1C66",
+    "picked": "#6B4E32",
+    "panel": "#2D1F1D",
     "cursor": "#EF5D32",
     "selection": "#603F7C",
     "accent": "#86B4BB"
@@ -26,6 +28,8 @@
     "hint": { "fg": "#8A9A95", "italic": true },
     "keyword": "#EF5D32",
     "label": "#EFAC32",
+    "link_text": { "fg": "#7DAF9C", "italic": true },
+    "link_uri": "#6C99BB",
     "module": "#EFAC32",
     "namespace": "#EFAC32",
     "number": "#6C99BB",

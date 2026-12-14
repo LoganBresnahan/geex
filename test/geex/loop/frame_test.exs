@@ -76,6 +76,65 @@ defmodule Geex.Loop.FrameTest do
     assert drawn.edits_view.entries == [edit]
   end
 
+  # ADR-0023's 2026-12-13 amendment. The tests' theme sets neither, so anywhere else in the suite a
+  # picked row is on the current line's tint, and the tree on the editor's background, as before.
+  test "the tree is on the theme's `panel`; picked rows, and the tab of a pane without focus, on `picked`" do
+    birds = Geex.Fixtures.birds()
+    {picked, panel} = {{:rgb, 1, 1, 1}, {:rgb, 2, 2, 2}}
+    pal = %{birds.palette | picked: picked, panel: panel}
+    state = %{open(100, 24, {1, 0}) | theme: %{birds | palette: pal}}
+    tree_row = &%{path: &1, name: &1, depth: 0, dir?: false, open?: false}
+    state = put_in(state.tree.rows, [tree_row.("a.ex"), tree_row.("b.ex")])
+    edit = %{kind: :edit, path: "/p/b.ex", name: "b.ex", who: "you", time: "10:00", row: nil}
+    out = Output.new("ls", :show, 0) |> Output.append("one\ntwo\n")
+
+    reads = fn state ->
+      candidates = [%{name: "copy", description: "Alt+C"}, %{name: "cut", description: "Alt+X"}]
+      %{reads(state, "one\ntwo") | entries: [edit], candidates: candidates}
+    end
+
+    # The columns on `colour`, by row, as ranges.
+    on = fn state, colour ->
+      {screen, _cursor, _drawn} = Frame.draw(state, reads.(state))
+
+      for y <- 0..23,
+          xs = Enum.filter(0..99, &(Screen.get_cell(screen, &1, y).bg == colour)),
+          xs != [],
+          into: %{},
+          do: {y, Enum.min(xs)..Enum.max(xs)}
+    end
+
+    %{tree: tree, editor: editor} = reads.(state).layout
+    tab = editor.x..(editor.x + String.length(" 1 a.ex [+] × ") - 1)
+    whole = Map.new(0..(tree.h - 1), &{&1, 0..(tree.w - 1)})
+
+    # With the editor focused: nothing picked, the tree all `panel`, the cursor's line its own tint.
+    assert on.(state, picked) == %{}
+    assert on.(state, panel) == whole
+    assert Map.keys(on.(state, pal.active_line_bg)) == [2]
+
+    # The tree's highlighted row, up to its divider, and the file pane's tab.
+    in_tree = %{state | focus: :tree, tree: %{state.tree | sel: 1}}
+    assert on.(in_tree, picked) == %{0 => tab, 2 => 0..(tree.w - 2)}
+    assert on.(in_tree, panel) == %{whole | 2 => (tree.w - 1)..(tree.w - 1)}
+
+    # The edits pane's entry, and a command's output.
+    in_edits = %{state | focus: :edits}
+    assert %{0 => ^tab, 16 => _entry} = on.(in_edits, picked)
+    assert map_size(on.(in_edits, picked)) == 2
+    in_output = %{state | focus: :output, output: %{out | sel: 1}}
+    assert %{0 => ^tab, 17 => _line} = on.(in_output, picked)
+    assert map_size(on.(in_output, picked)) == 2
+
+    # A picker's candidate. Its description is as bright as its name, the others' stay dim: a dim
+    # colour can be the bar's own.
+    palette = %{state | minibuffer: Minibuffer.open(:palette, "")}
+    assert %{21 => 0..99} = on.(palette, picked)
+    {screen, _cursor, _drawn} = Frame.draw(palette, reads.(palette))
+    fg = fn y, name -> Screen.get_cell(screen, String.length(name) + 2, y).fg end
+    assert {fg.(21, "copy"), fg.(22, "copy")} == {pal.fg, pal.line_number}
+  end
+
   test "a pane with no file says how to open one, or which one the start is reading (BUG-55)" do
     state = %{State.new(60, 12) | tree_shown: false, edits_shown: false}
     reads = %{reads(open(60, 12, {0, 0}), "") | active: nil, views: %{}, files: %{}}

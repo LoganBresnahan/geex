@@ -211,7 +211,7 @@ defmodule Geex.Loop.SettingsTest do
     end
 
     test "installed rows draw in the palette's accent, highlighted or not" do
-      pal = %{Geex.Fixtures.birds().palette | accent: {:rgb, 1, 2, 3}}
+      pal = %{Geex.Fixtures.birds().palette | accent: {:rgb, 1, 2, 3}, picked: {:rgb, 4, 5, 6}}
       fg_at = fn screen, y -> Screen.get_cell(screen, 1, y).fg end
 
       # Languages: Elixir is installed, Rust isn't. Rows start at screen row 2.
@@ -228,7 +228,7 @@ defmodule Geex.Loop.SettingsTest do
       # Highlighted, it keeps the colour, on the highlight's background.
       screen = Settings.draw(%{view | sel: elixir}, rows, pal, {120, 40})
       assert %{fg: {:rgb, 1, 2, 3}, bg: bg} = Screen.get_cell(screen, 1, 2 + elixir)
-      assert bg == pal.active_line_bg
+      assert bg == pal.picked
 
       # Themes: an installed one, and the one in use even when it is built in.
       view = Settings.open(:themes, %{theme_id: "terminal"})

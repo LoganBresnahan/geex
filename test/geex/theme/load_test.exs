@@ -60,6 +60,26 @@ defmodule Geex.Theme.LoadTest do
       assert {:error, _} = Theme.from_json(bad)
     end
 
+    test "a picked row's background and the tree's: the theme's, else the current line's and the bg" do
+      data = put_in(@ok, ["palette", "active_line_bg"], "#101010")
+      assert {:ok, %{palette: pal}} = Theme.from_json(data)
+      assert {pal.picked, pal.panel} == {{:rgb, 16, 16, 16}, {:rgb, 0, 0, 0}}
+
+      own =
+        data
+        |> put_in(["palette", "picked"], "#6B4E32")
+        |> put_in(["palette", "panel"], "#2D1F1D")
+
+      assert {:ok, %{palette: pal}} = Theme.from_json(own)
+      assert {pal.picked, pal.panel} == {{:rgb, 0x6B, 0x4E, 0x32}, {:rgb, 0x2D, 0x1F, 0x1D}}
+      assert pal.active_line_bg == {:rgb, 16, 16, 16}
+
+      for slot <- ["picked", "panel"] do
+        bad = put_in(@ok, ["palette", slot], "brown")
+        assert Theme.from_json(bad) == {:error, {:bad_color, slot, "brown"}}
+      end
+    end
+
     test "the TypeScript background (ADR-0056 §5): the theme's, else its blue mixed into the bg" do
       data = put_in(@ok, ["palette", "typescript"], "#123456")
       assert {:ok, %{palette: %{typescript: {:rgb, 0x12, 0x34, 0x56}}}} = Theme.from_json(data)
@@ -74,7 +94,11 @@ defmodule Geex.Theme.LoadTest do
     test "Birds of Paradise gets #363642, the maintainer's colour, from the rule alone" do
       # Its file sets no "typescript" (the fixture keeps the catalog's file), so this is the
       # fallback: #372725 with 18% of #3178C6 (ADR-0056 §5).
-      refute Map.has_key?(JSON.decode!(File.read!(Geex.Fixtures.birds_path()))["palette"], "typescript")
+      refute Map.has_key?(
+               JSON.decode!(File.read!(Geex.Fixtures.birds_path()))["palette"],
+               "typescript"
+             )
+
       assert Geex.Fixtures.birds().palette.typescript == {:rgb, 0x36, 0x36, 0x42}
     end
 

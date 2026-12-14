@@ -7,8 +7,9 @@ defmodule Geex.TerminalIO do
     * raw-mode terminal setup on init, restore on teardown; Ctrl-C, Ctrl-Z, Ctrl-\\, Ctrl-S
       and Ctrl-Q arrive as keys, not as the tty's signals and flow control
     * mouse reports ([ADR-0039](../../doc/adr/0039-mouse.md)): on at start, off on the way out
-      and while `set_mouse(false)`, on again after SIGCONT; and the system clipboard through
-      OSC 52 (`copy/1`)
+      and while `set_mouse(false)`, on again after SIGCONT; the system clipboard through
+      OSC 52 (`copy/1`); and the cursor in the theme's colour (`set_cursor/1`), the terminal's own
+      again on the way out
     * input bytes parsed into key/resize events via `Geex.Input.Parser`
     * event publication to subscribed processes
     * write API for downstream renderers
@@ -72,6 +73,14 @@ defmodule Geex.TerminalIO do
   @spec copy(String.t()) :: :ok
   def copy(text) when is_binary(text), do: write(osc52(text))
 
+  @doc """
+  Draw the terminal's cursor in `colour`, a theme's `cursor`: a `{:rgb, r, g, b}` through OSC 12,
+  anything else (an ANSI colour, the terminal's default) the cursor as the terminal has it, which
+  OSC 112 puts back, as the way out does. A terminal without them ignores both. Fire-and-forget.
+  """
+  @spec set_cursor(Geex.Cell.colour() | nil) :: :ok
+  def set_cursor(colour), do: GenServer.cast(__MODULE__, {:cursor, colour})
+
   # Mouse reports: 1000 presses and releases, 1002 drags with a button held, 1006 the SGR form
   # (decimal coordinates, any size; `Geex.Input.Parser`). Turned off in the reverse order.
   # 1005 and 1015 (other encodings) are turned off, in case something left them on.
@@ -106,6 +115,22 @@ defmodule Geex.TerminalIO do
   def osc52(text) when byte_size(text) > @osc52_max, do: ""
   def osc52(text), do: "\e]52;c;" <> Base.encode64(text) <> "\a"
 
+  # The terminal's own cursor colour back (OSC 112).
+  @cursor_off "\e]112\a"
+
+  @doc """
+  The sequence that colours the cursor `colour`: `ESC ] 12 ; #RRGGBB BEL`, or for anything but
+  an RGB colour the one that gives the terminal its own back, `ESC ] 112 BEL`.
+
+      iex> Geex.TerminalIO.osc12({:rgb, 0xEF, 0x5D, 0x32})
+      "\\e]12;#EF5D32\\a"
+      iex> {Geex.TerminalIO.osc12(nil), Geex.TerminalIO.osc12({:ansi, 3})}
+      {"\\e]112\\a", "\\e]112\\a"}
+  """
+  @spec osc12(Geex.Cell.colour() | nil) :: String.t()
+  def osc12({:rgb, r, g, b}), do: "\e]12;#" <> Base.encode16(<<r, g, b>>) <> "\a"
+  def osc12(_own), do: @cursor_off
+
   @doc """
   Get the current `{cols, rows}` of the terminal — width first, then height, the
   order `:prim_tty.window_size/1` itself returns (`{State#state.cols, rows}`).
@@ -131,7 +156,9 @@ defmodule Geex.TerminalIO do
     # Belt-and-suspenders: also restore when the VM's main script ends on its own. A halt
     # (`:erlang.halt/0`, `System.halt/1`, the `+Bd` SIGINT halt) runs no `at_exit` hook, so after
     # one the terminal stays as geex left it, as after a `kill -9`.
-    System.at_exit(fn _ -> IO.write(:stdio, [@mouse_off, @paste_off, "\e[?25h", "\e[?1049l"]) end)
+    System.at_exit(fn _ ->
+      IO.write(:stdio, [@mouse_off, @paste_off, @cursor_off, "\e[?25h", "\e[?1049l"])
+    end)
 
     tty = :prim_tty.init(%{input: :raw, output: :raw})
     %{read: reader_ref} = :prim_tty.handles(tty)
@@ -172,6 +199,9 @@ defmodule Geex.TerminalIO do
       restored: false,
       # Whether mouse reports are on (`set_mouse/1`), so SIGCONT turns them on only if they were.
       mouse: true,
+      # The colour the cursor was given (`set_cursor/1`), or nil for the terminal's own: given
+      # again after SIGCONT, and taken back on the way out only if it was given.
+      cursor: nil,
       esc_buf: <<>>,
       # The pending flush of `esc_buf` (a ref), stale once more bytes arrive.
       esc_flush: nil,
@@ -230,12 +260,18 @@ defmodule Geex.TerminalIO do
 
   # Once the terminal is put back (`restore/1`, the stop watchdog's), nothing more is drawn: a
   # frame from a loop still running would land on the shell's screen (mod-verify's review).
-  def handle_cast({op, _}, %{restored: true} = state) when op in [:mouse, :write],
+  def handle_cast({op, _}, %{restored: true} = state) when op in [:mouse, :cursor, :write],
     do: {:noreply, state}
 
   def handle_cast({:mouse, on?}, state) do
     :prim_tty.write(state.tty, if(on?, do: @mouse_on, else: @mouse_off))
     {:noreply, %{state | mouse: on?}}
+  end
+
+  def handle_cast({:cursor, colour}, state) do
+    colour = if match?({:rgb, _, _, _}, colour), do: colour
+    if colour != state.cursor, do: :prim_tty.write(state.tty, osc12(colour))
+    {:noreply, %{state | cursor: colour}}
   end
 
   def handle_cast({:write, iodata}, state) do
@@ -316,6 +352,7 @@ defmodule Geex.TerminalIO do
     # A shell that took the terminal back while geex was stopped may have reset its modes.
     if signal == :sigcont and state.mouse, do: :prim_tty.write(new_tty, @mouse_on)
     if signal == :sigcont, do: :prim_tty.write(new_tty, @paste_on)
+    if signal == :sigcont and state.cursor, do: :prim_tty.write(new_tty, osc12(state.cursor))
 
     # `:prim_tty.window_size/1` returns {cols, rows}; the resize event carries
     # {rows, cols} (its documented order), so swap on the way out.
@@ -349,7 +386,7 @@ defmodule Geex.TerminalIO do
 
   # The screen, the reader and the tty's modes as they were before geex.
   defp put_back(state) do
-    restore_screen(state.tty)
+    restore_screen(state.tty, if(state.cursor, do: @cursor_off, else: []))
     _ = :prim_tty.reader_stop(state.tty)
     if state.tty_modes, do: stty(state.sh, state.tty_dev, [state.tty_modes])
     %{state | restored: true}
@@ -391,11 +428,11 @@ defmodule Geex.TerminalIO do
   # terminal stays on the alternate screen. So wait, briefly, for the writer to say it wrote.
   @restore_timeout_ms 500
 
-  defp restore_screen(tty) do
+  defp restore_screen(tty, cursor) do
     %{write: writer_ref} = :prim_tty.handles(tty)
 
     {:ok, monitor} =
-      :prim_tty.write(tty, [@mouse_off, @paste_off, "\e[?25h", "\e[?1049l"], self())
+      :prim_tty.write(tty, [@mouse_off, @paste_off, cursor, "\e[?25h", "\e[?1049l"], self())
 
     receive do
       {^writer_ref, :ok} -> :ok
