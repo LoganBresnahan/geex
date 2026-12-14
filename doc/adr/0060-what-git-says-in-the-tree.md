@@ -1,11 +1,10 @@
 # ADR-0060: What git says, in the tree; and geex's own git runs nothing a repository configures
 
-- **Status:** Proposed 2026-12-13. It should have come before the code and was written with it, so it is for
-  the maintainer to accept, change or turn down, and nothing of it is released. They asked for the colours
+- **Status:** Accepted 2026-12-13. It should have come before the code and was written with it, so it stayed
+  Proposed, and nothing of it was released, until the maintainer said yes to it. They had asked for the colours
   with pictures of Zed: yellow "when there are git changes which we haven't built yet but we would want
   similar". The rule of §1 is their word of 2026-11-19 for the captAInHook payload, kept in the rest of geex
-  too. **§1 stands by itself, and is the urgent part:** it closes BUG-69 and BUG-78, which are in every release
-  so far, and can be accepted and released whatever becomes of §2 to §6
+  too. It closes BUG-69 and BUG-78, which are in every release up to 0.10.0
 - **Date:** 2026-12-13
 - **Amends:** [ADR-0034](0034-panes-tree-edits-hold.md) §5 (what the tree's watcher watches, and what it
   tells), [ADR-0040](0040-bare-geex-and-the-catalog.md) §7 (how the tree shows an open file),
