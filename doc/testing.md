@@ -9858,3 +9858,22 @@ the changelog.
 
 **Not checked:** the macOS and arm64 builds beyond CI's smokes. Not installed on the maintainer's machine: that is
 theirs to do.
+
+### 2026-12-14 — tree_sitter_wasm: v0.1.2 tagged, and its tests run on GitHub (ADR-0041)
+
+At the maintainer's word, this day. Nothing in geex's code changed.
+
+- **The tag:** `v0.1.2` ("tree_sitter_wasm 0.1.2") on `05e9d4e`, the commit geex 0.11.0 is built with, pushed. A fresh
+  clone of that commit, built cold here: 52 tests, 0 failures, twice. A new project that depends on it by
+  `tag: "v0.1.2"` got that commit, compiled it and gave the README's first answer.
+- **The library's `ci.yml`** (its `a3b8bad`), run 49344205268 on its master: 52 tests, 0 failures, on each of Linux x64, Linux
+  arm64, an Apple silicon Mac and an Intel one. A cold build took 1.5 to 11.5 minutes, the Intel Mac the longest, one from
+  the cache 8 s to a minute, and the tests 12 to 48 s.
+- **It was tried on a branch first,** where GitHub twice had no Apple silicon Mac to give within 15 minutes and ended that job as
+  "cancelled", so the run was red with no test failed. Such a job can be run again by itself
+  (`gh run rerun --job ID`). Of geex's 54 earlier jobs on those Macs, 47 waited 10 s or less, and the longest 10 minutes.
+- **geex:** `mix.exs` names the version in a comment above the pin, and CI's pattern still finds the pin.
+  `mix compile --warnings-as-errors` clean. `mix test`: 2316 tests + 114 properties + 280 doctests, 0 failures, twice,
+  both with `--warnings-as-errors`.
+
+**Not checked:** the library on an Erlang or Elixir older than geex's. Its `mix.exs` allows Elixir 1.17, and nothing tests that.

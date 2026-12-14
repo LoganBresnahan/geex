@@ -396,6 +396,20 @@ download. A release step of its own writes them, `Mix.Tasks.Geex.Licenses.add/1`
   with the bills of materials that OTP 28.1.1 and Elixir 1.20.5 publish.
 - **Gone from the release:** `file_system`'s `inotifywait.exe`, which only runs on Windows.
 
+**Amended 2026-12-14: tree_sitter_wasm has versions too.** It had no tags, and its version didn't
+name one commit: geex 0.3.0 to 0.9.0 carry its `0.0.0`, which six commits share, and 0.10.0 and
+0.11.0 both carry a `0.1.2`, the second with 30 lines more in its `NOTICE`. The maintainer's word, this day:
+
+- **A change to the library that a geex release carries gets a version of its own there,** however small,
+  and a `v<version>` tag on that commit, pushed. The tags begin with `v0.1.2`, on `05e9d4e`, the one
+  geex 0.11.0 carries. No geex release carried 0.1.0 or 0.1.1, so those have none.
+- **geex still pins the commit by its hash** (§5), because a tag can be moved. `mix.exs` names the version in
+  the comment above the pin. It can't be on the pin's own line, which CI reads with a pattern that ends there.
+- **The library's tests run on its own pushes,** in its own `ci.yml`, on the four systems geex ships for.
+  Only the maintainer's machine ran them before: geex's suite uses the library, and doesn't test it.
+  That workflow takes its Erlang and Elixir from `setup-beam`, in the versions geex ships, since nothing
+  it builds is shipped.
+
 ## See
 
 - `rel/build-runtime.sh`, `rel/launcher.sh.eex`, `install.sh`, `CHANGELOG.md`

@@ -29,6 +29,8 @@ defmodule Geex.MixProject do
   # The tree_sitter_wasm commit geex is built against: CI and release builds check it out beside
   # this checkout (`../tree_sitter_wasm`, the path dep), and a release build stops when the one
   # there is another (ADR-0041 §5). A local build uses whatever is there, and names it.
+  # It is the library's v0.1.2. The pin is the commit, because a tag can be moved. The version stays
+  # up here: CI finds the pin by its whole line.
   @tree_sitter_wasm_ref "05e9d4e1562a490046e6682dd71a0303a31401ce"
 
   # A local prod build carries its commits in its version: geex's and the tree_sitter_wasm NIF's

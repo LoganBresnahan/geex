@@ -294,6 +294,9 @@ session's `Co-Authored-By` trailer.
 - releases: `v*` tags are geex versions (`release.yml` publishes, `smoke.yml` checks from the
   public URL); catalog releases keep `v0.1.0`/`v0.2.0` and are `catalog-v<N>` from now on,
   published as not-latest (ADR-0041 §5)
-- sibling path dep: `~/tree_sitter_wasm` (Rustler NIF; must exist to compile)
+- sibling path dep: `~/tree_sitter_wasm` (Rustler NIF; must exist to compile). Every change to it
+  that a geex release carries, however small, gets a version of its own there (`mix.exs`, `Cargo.toml`,
+  `Cargo.lock`) and a pushed `v<version>` tag; geex pins that commit by its hash (ADR-0041's 2026-12-14
+  amendment). Its tests run on its own pushes, on the four systems geex ships for
 - harness presets: `presets/<harness>/` — copy into a *target* project, never
   geex's own root (it would deny your editor's writers here).
