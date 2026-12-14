@@ -320,6 +320,26 @@ defmodule Geex.Loop.SettingsTest do
       assert {_, {:choose_theme, "terminal"}} = key(view, {:key, :enter}, rows, 30)
     end
 
+    # The maintainer's report: a previewed theme said "✓ in use" before Enter chose it.
+    test "a previewed theme says so; the one in use stays the one chosen" do
+      marks = fn ctx ->
+        for %{name: name, cells: [_, _, mark]} <- Settings.rows(%Settings{tab: :themes}, ctx),
+            mark != "",
+            into: %{},
+            do: {name, mark}
+      end
+
+      ctx = %{theme_id: "birds-of-paradise", theme_in_use: "terminal"}
+      assert marks.(ctx) == %{"terminal" => "✓ in use", "birds-of-paradise" => "previewing"}
+      assert marks.(%{ctx | theme_id: "terminal"}) == %{"terminal" => "✓ in use"}
+
+      # Back on the tab, the highlight is on the theme on screen.
+      rows = Settings.rows(%Settings{tab: :themes}, ctx)
+
+      assert Enum.at(rows, Settings.reselect(%Settings{tab: :themes}, rows).sel).name ==
+               "birds-of-paradise"
+    end
+
     test "the mouse: a tab, a row (acting as Enter), the wheel" do
       view = Settings.open()
       rows = Settings.rows(view, %{})
@@ -364,12 +384,18 @@ defmodule Geex.Loop.SettingsTest do
       state = state |> send_io({:alt, ?y}) |> send_io({:key, :tab})
       state = send_io(state, {:key, :down})
       assert state.theme_id == "birds-of-paradise"
+      {state, screen} = frame(state)
+      assert row_text(screen, 2) =~ ~r/^terminal .*✓ in use$/
+      assert row_text(screen, 3) =~ ~r/^Birds of Paradise .*previewing$/
       state = send_io(state, {:key, :esc})
       assert state.theme_id == "terminal"
 
       state = state |> send_io({:alt, ?y}) |> send_io({:key, :tab}) |> send_io({:key, :down})
       state = send_io(state, {:key, :enter})
       assert state.settings.message == "theme birds-of-paradise kept"
+      {state, screen} = frame(state)
+      refute row_text(screen, 2) =~ "in use"
+      assert row_text(screen, 3) =~ ~r/^Birds of Paradise .*✓ in use$/
       state = send_io(state, {:key, :esc})
       assert state.theme_id == "birds-of-paradise"
 

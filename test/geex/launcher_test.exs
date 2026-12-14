@@ -76,6 +76,17 @@ defmodule Geex.LauncherTest do
     assert out == "new installer --version 1.2.3\n"
     assert {out, 0} = geex(ctx, Path.join(ctx.bin, "geex"), ~w(self update), env)
     assert out == "new installer \n"
+
+    # install.sh says "--force installs it again" of a version that is here: so it does.
+    for {args, got} <- [
+          {~w(--force), "--force"},
+          {~w(--force --version v1.2.3), "--version 1.2.3 --force"},
+          {~w(--version 1.2.3 --force), "--version 1.2.3 --force"}
+        ] do
+      assert {out, 0} = geex(ctx, Path.join(ctx.bin, "geex"), ~w(self update) ++ args, env)
+      assert out == "new installer #{got}\n"
+    end
+
     assert File.ls!(ctx.tmp) == []
 
     File.rm!(Path.join(dl, "install.sh"))
@@ -84,7 +95,18 @@ defmodule Geex.LauncherTest do
   end
 
   test "anything else goes to the VM", ctx do
-    for args <- [~w(self frob), ~w(self prune extra), ~w(a.txt), ~w(-- self)] do
+    for args <- [
+          ~w(self frob),
+          ~w(self prune extra),
+          ~w(self prune --force),
+          ~w(self update extra),
+          ~w(self update --version),
+          ~w(self update --force --force),
+          ~w(self update --force extra 1.2.3),
+          ~w(self update --version 1.2.3 extra),
+          ~w(a.txt),
+          ~w(-- self)
+        ] do
       assert {out, 0} = geex(ctx, Path.join(ctx.bin, "geex"), args)
       assert out =~ ~r/^vm .*-extra #{Enum.join(args, " ")}\n$/
     end

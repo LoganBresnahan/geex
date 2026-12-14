@@ -279,7 +279,8 @@ drawing, all pure. The loop carries out what it asks for. `Alt+Y` amends ADR-003
   "installing rust…", then "installed Rust" or what went wrong. An open file of that language
   highlights when the install lands (step 5's message).
 - **Themes** lists the built-in terminal theme, then the bundled, installed and catalog ones,
-  with "✓ in use". Moving the highlight previews a theme that's here. Enter, or a click,
+  with "✓ in use" (*since 2026-12-14* a theme only previewed says "previewing", and the mark stays on the
+  one chosen). Moving the highlight previews a theme that's here. Enter, or a click,
   chooses: one not yet installed is installed first, then chosen. The choice is kept in
   `settings.json`. Leaving with Esc or `Alt+Y` without choosing puts back the theme that was in
   use.

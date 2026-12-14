@@ -2764,6 +2764,8 @@ defmodule Geex.Loop do
   ## actions do to the editor.
 
   defp open_settings(%State{} = state) do
+    state = %{state | settings_theme: state.theme_id}
+
     view =
       case state.hinted do
         [lang | _] -> Settings.open(:languages, settings_ctx(state), lang)
@@ -2776,7 +2778,6 @@ defmodule Geex.Loop do
     %{
       state
       | settings: view,
-        settings_theme: state.theme_id,
         settings_saved: Geex.Settings.load()
     }
   end
@@ -2784,6 +2785,7 @@ defmodule Geex.Loop do
   defp settings_ctx(%State{} = state) do
     %{
       theme_id: state.theme_id,
+      theme_in_use: state.settings_theme,
       saved: state.settings_saved,
       tab_size: state.tab_size,
       indent_with: state.indent_with,

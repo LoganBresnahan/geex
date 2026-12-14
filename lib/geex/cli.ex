@@ -27,7 +27,8 @@ defmodule Geex.CLI do
       geex install --force rust  install it again though it's up to date
       geex install ./pkg   install a local package (a directory or a .zip)
       geex highlight FILE  print FILE highlighted (ANSI), with no editor
-      geex self update     install the latest release (or `--version X`) with its install.sh
+      geex self update     install the latest release (or `--version X`) with its install.sh;
+                           `--force` installs the version you have again
       geex self rollback   switch back to the previous version
       geex self prune      remove old versions no running geex uses
       geex self uninstall  remove geex's program files and its link
@@ -46,7 +47,7 @@ defmodule Geex.CLI do
   usage: geex [PATH ...]
          geex install [--force] NAME ... | --list | ./PACKAGE
          geex highlight FILE
-         geex self update [--version VERSION] | rollback | prune | uninstall
+         geex self update [--version VERSION] [--force] | rollback | prune | uninstall
 
   Opens each PATH (a file, or a directory for its file tree) and shows the first.
   With no PATH, opens the current directory. Paths after `--` are never options.
@@ -58,8 +59,9 @@ defmodule Geex.CLI do
   terminal colours, and exits.
 
   `self` manages this geex's install with the install.sh it came with: `update` to the
-  latest release (or VERSION), `rollback` to the previous version, `prune` old versions,
-  or `uninstall` (grammars, themes, settings and the edit history are kept).
+  latest release (or VERSION; `--force` installs the one you have again), `rollback` to
+  the previous version, `prune` old versions, or `uninstall` (grammars, themes, settings
+  and the edit history are kept).
 
     -v, --version   print the version
     -h, --help      print this help
@@ -312,12 +314,16 @@ defmodule Geex.CLI do
            curl -fsSL https://github.com/LoganBresnahan/geex/releases/latest/download/install.sh | sh
        """, 1}
     else
-      {"usage: geex self update [--version VERSION] | rollback | prune | uninstall\n", 2}
+      {"usage: geex self update [--version VERSION] [--force] | rollback | prune | uninstall\n",
+       2}
     end
   end
 
   defp self_command?([cmd]) when cmd in ~w(update rollback prune uninstall), do: true
+  defp self_command?(["update", "--force"]), do: true
   defp self_command?(["update", "--version", _]), do: true
+  defp self_command?(["update", "--version", _, "--force"]), do: true
+  defp self_command?(["update", "--force", "--version", _]), do: true
   defp self_command?(_), do: false
 
   @doc """

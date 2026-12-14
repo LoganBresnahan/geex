@@ -171,7 +171,8 @@ this; pharos and captAInHook take the same names.
   it removes nothing: the current one decides what stays.
 - **Each version carries its installer:** the tarball has `install.sh` at its top, so
   `versions/<v>/install.sh` can roll back, prune and uninstall offline.
-- **`geex self update [--version X] | rollback | prune | uninstall`** is the launcher's, in sh,
+- **`geex self update [--version X] [--force] | rollback | prune | uninstall`** (`--force` since
+  2026-12-14: install.sh's message named it, and the launcher refused it) is the launcher's, in sh,
   with no VM:
   - A running geex is what prune and uninstall leave alone, so from a VM, uninstall would
     refuse itself.

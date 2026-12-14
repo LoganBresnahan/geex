@@ -125,7 +125,8 @@ stay. Older versions are removed, except one a running geex still uses: that one
 install, or a `geex self prune`, once it's free. Running editors keep working through an upgrade.
 Restart them to get the new version.
 
-Installing the version you already have does nothing; add `--force` to install it again.
+Installing the version you already have does nothing; add `--force` to install it again
+(`geex self update --force`; up to 0.11.0, only `install.sh` takes it).
 
 ## Roll back
 

@@ -75,7 +75,7 @@ defmodule Geex.Loop.Settings do
     %{view | sel: sel}
   end
 
-  # On Themes, the theme in use; elsewhere, the top.
+  # On Themes, the theme on screen; elsewhere, the top.
   defp current_row(rows), do: Enum.find_index(rows, &(&1[:current] == true)) || 0
 
   ## Rows
@@ -84,8 +84,10 @@ defmodule Geex.Loop.Settings do
   The rows the view's tab shows, each a map with `:name` (what an action names, if anything),
   `:cells` (the columns drawn), on Themes `:current`, and on Languages and Themes `:installed`:
   a package that is installed (an update or not), or the theme in use, drawn in the palette's
-  `accent` colour. `ctx` is what the editor knows:
-  `:theme_id`, `:mouse`, `:tree_shown`, `:edits_shown`, `:installing` (a set of names).
+  `accent` colour. `:current` is the theme on screen: the one in use, or the one previewed, and
+  the last cell says which. `ctx` is what the editor knows: `:theme_id` (on screen),
+  `:theme_in_use` (the one chosen; without it, the one on screen), `:mouse`,
+  `:tree_shown`, `:edits_shown`, `:installing` (a set of names).
   """
   @spec rows(t(), map()) :: [map()]
   def rows(%__MODULE__{tab: :languages}, ctx) do
@@ -110,7 +112,8 @@ defmodule Geex.Loop.Settings do
 
   def rows(%__MODULE__{tab: :themes}, ctx) do
     installing = Map.get(ctx, :installing, MapSet.new())
-    current = Map.get(ctx, :theme_id)
+    shown = Map.get(ctx, :theme_id)
+    in_use = Map.get(ctx, :theme_in_use) || shown
     catalog = Map.new(Catalog.themes(), &{&1["name"], &1})
     installed = Map.new(Installed.themes(), &{&1["name"], &1})
     names = Geex.Theme.names() |> Enum.concat(Map.keys(catalog)) |> Enum.uniq()
@@ -129,10 +132,10 @@ defmodule Geex.Loop.Settings do
 
       %{
         name: name,
-        cells: [label, status, if(name == current, do: "✓ in use", else: "")],
+        cells: [label, status, theme_mark(name, in_use, shown)],
         status: status,
-        current: name == current,
-        installed: name == current or status in ["installed", "update available"]
+        current: name == shown,
+        installed: name == in_use or status in ["installed", "update available"]
       }
     end
   end
@@ -268,6 +271,11 @@ defmodule Geex.Loop.Settings do
       else: path
   end
 
+  # A previewed theme isn't in use until it is chosen: Esc puts the other back.
+  defp theme_mark(name, name, _shown), do: "✓ in use"
+  defp theme_mark(name, _in_use, name), do: "previewing"
+  defp theme_mark(_name, _in_use, _shown), do: ""
+
   defp package_status(pkg),
     do: if(Installed.update?(pkg), do: "update available", else: "installed")
 
@@ -353,7 +361,7 @@ defmodule Geex.Loop.Settings do
 
   @doc """
   After a tab change (or rows that moved): highlight the row named `name`, else on Themes the
-  theme in use, else the top. The caller passes the new tab's rows.
+  theme on screen, else the top. The caller passes the new tab's rows.
   """
   @spec reselect(t(), [map()], term()) :: t()
   def reselect(view, rows, name \\ nil) do

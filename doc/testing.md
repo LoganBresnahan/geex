@@ -9877,3 +9877,19 @@ At the maintainer's word, this day. Nothing in geex's code changed.
   both with `--warnings-as-errors`.
 
 **Not checked:** the library on an Erlang or Elixir older than geex's. Its `mix.exs` allows Elixir 1.17, and nothing tests that.
+
+### 2026-12-14 — A previewed theme says so, and `geex self update --force` (ADR-0040 §7, ADR-0041 §4)
+
+Two reports by the maintainer, on 0.11.0.
+
+- **Themes said "✓ in use" of a theme only moved onto.** The view knew just the theme on screen. It is told the one
+  chosen as well now. In tmux, with scratch settings: moving onto Birds of Paradise it said "previewing" and the
+  terminal theme kept its mark; Enter (which updated it first) moved the mark; moving up again previewed the terminal
+  theme; after Esc and `Alt+Y` the mark was where Enter had put it. No error in the log.
+- **`geex self update --force` printed the usage,** though the message before it offered `--force`. On a scratch install of
+  the public 0.11.0 with this launcher in it: a plain update left the version there alone; `--force`, alone and with
+  `--version 0.11.0`, downloaded it and put it in again; `--frob` is still the usage and exit 2.
+- `mix compile --warnings-as-errors --force` clean. `mix test --warnings-as-errors`: 2317 tests + 114 properties +
+  280 doctests, 0 failures, twice.
+
+**Not checked:** the launcher on macOS, whose `sh` is another; CI's smoke runs it there, but not `--force`.

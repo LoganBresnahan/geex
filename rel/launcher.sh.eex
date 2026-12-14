@@ -24,7 +24,8 @@ rel=$root/releases/<%= @version %>
 # (GEEX_INSTALL_DIR/versions/VERSION). It runs from this shell with no VM, because a running
 # geex is what --prune and --uninstall leave alone: from a VM, uninstall would refuse itself. The
 # bundled install.sh is read from stdin, so no command line names versions/ either. `update`
-# fetches the newest installer instead (or VERSION's), so an update never runs an old one.
+# fetches the newest installer instead (or VERSION's), so an update never runs an old one; with
+# `--force` it installs the version that is here again, as that installer says it can.
 # Anything else, and a release install.sh didn't install, goes on to the VM: `Geex.CLI` prints
 # the usage, or how to install geex.
 versions=${root%/*}
@@ -40,16 +41,23 @@ if [ "${1:-}" = self ] && [ "${versions##*/}" = versions ] && [ -f "$root/instal
     export GEEX_BIN_DIR
   fi
   export GEEX_INSTALL_DIR
-  case $#:${2:-}:${3:-} in
-    2:rollback:|2:prune:|2:uninstall:) exec sh -s -- "--$2" <"$root/install.sh" ;;
-    2:update:|4:update:--version)
-      if [ $# = 4 ]; then
-        want=${4#v}
-        base=https://github.com/LoganBresnahan/geex/releases/download/v$want
-      else
-        want=
-        base=https://github.com/LoganBresnahan/geex/releases/latest/download
-      fi
+  case $#:${2:-}:${3:-}:${4:-}:${5:-} in
+    2:rollback:*|2:prune:*|2:uninstall:*) exec sh -s -- "--$2" <"$root/install.sh" ;;
+    2:update:*|3:update:--force:*|4:update:--version:*|\
+    5:update:--force:--version:*|5:update:--version:*:--force)
+      want= force=
+      base=https://github.com/LoganBresnahan/geex/releases/latest/download
+      shift 2
+      while [ $# -gt 0 ]; do
+        case $1 in
+          --force) force=1; shift ;;
+          *)
+            want=${2#v}
+            base=https://github.com/LoganBresnahan/geex/releases/download/v$want
+            shift 2
+            ;;
+        esac
+      done
       base=${GEEX_DOWNLOAD_URL:-$base}
       tmp=$(mktemp "${TMPDIR:-/tmp}/geex-install.XXXXXX") || exit 1
       trap 'rm -f "$tmp"' EXIT
@@ -58,7 +66,7 @@ if [ "${1:-}" = self ] && [ "${versions##*/}" = versions ] && [ -f "$root/instal
         echo "geex self: couldn't download $base/install.sh" >&2
         exit 1
       }
-      if [ -n "$want" ]; then sh "$tmp" --version "$want"; else sh "$tmp"; fi
+      sh "$tmp" ${want:+--version "$want"} ${force:+--force}
       exit
       ;;
   esac

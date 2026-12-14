@@ -4,6 +4,15 @@ What each release of geex changed, for someone using it. Newest first. Each entr
 decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install or upgrade with
 `geex self update`, or see [doc/install.md](doc/install.md).
 
+## Unreleased
+
+### Fixed
+
+- **A theme you only move onto no longer says "✓ in use".** In `Alt+Y`'s Themes it says "previewing", and the mark
+  stays on the theme you chose until Enter chooses another (ADR-0040).
+- **`geex self update --force` installs the version you have again.** The message offered `--force`, and the command
+  refused it (ADR-0041).
+
 ## 0.11.0 — 2026-12-14
 
 A folder you were sent can no longer have geex run a program, so update if you open folders from others. The
