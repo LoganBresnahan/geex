@@ -189,9 +189,8 @@ defmodule Geex.Loop.StatusLine do
     paths |> Enum.find(List.last(paths), &(not Map.has_key?(done, &1))) |> Path.basename()
   end
 
-  # The minibuffer over the bottom row: the mode prompt + the typed input, on the
-  # **active-line background** (the same tint the cursor's row gets) so
-  # the input field reads as a focused, distinct surface, yet stays clearly different from the
+  # The minibuffer over the bottom row: the mode prompt + the typed input, on the palette's `panel`, as
+  # the list above it, the edits pane and the file tree are, and clearly different from the
   # reverse-video status bar it replaces.
   # The hardware cursor is at the input's, counted in display columns (a wide glyph before it
   # shifts it by two).
@@ -208,7 +207,7 @@ defmodule Geex.Loop.StatusLine do
     # What doesn't fit scrolls (BUG-43): the cursor in the middle of the row, or nearer its end
     # when the text ends there.
     left = (cursor - div(w, 2)) |> min(stop + Width.string(tail) + 1 - w) |> max(0)
-    style = %Cell{fg: pal.fg, bg: pal.active_line_bg, attrs: pal.mark}
+    style = %Cell{fg: pal.fg, bg: pal.panel, attrs: pal.mark}
 
     screen =
       screen

@@ -1,11 +1,13 @@
 defmodule Geex.ThemeTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
   alias Geex.{Ansi, Color, Highlight, Theme}
   alias Geex.Highlight.Span
 
   defp theme, do: Geex.Fixtures.birds()
 
+  doctest Geex.Color
   doctest Geex.Theme
   doctest Geex.Theme.Terminal
 
@@ -32,14 +34,24 @@ defmodule Geex.ThemeTest do
     test "light or dark from the background, and the tint follows" do
       assert Theme.Terminal.theme({:rgb, 250, 250, 245}).appearance == :light
       assert Theme.Terminal.theme({:rgb, 30, 30, 46}).appearance == :dark
-      assert Theme.Terminal.theme({:rgb, 30, 30, 46}).palette.selection == {:rgb, 80, 80, 92}
+      pal = Theme.Terminal.theme({:rgb, 30, 30, 46}).palette
+      # A search's other matches are half as far from it as the selection.
+      assert {pal.selection, pal.search} == {{:rgb, 80, 80, 92}, {:rgb, 55, 55, 69}}
     end
 
-    test "a picked row is tinted as the current line is, and the tree is on the terminal's own" do
-      for bg <- [nil, {:rgb, 30, 30, 46}, {:rgb, 250, 250, 245}] do
+    test "the tree and a picked row are shaded from the terminal's background, once it is known" do
+      shades = fn bg ->
         pal = Theme.Terminal.theme(bg).palette
-        assert {pal.picked, pal.panel} == {pal.active_line_bg, :default}
+        {pal.panel, if(pal.picked == pal.active_line_bg, do: :line, else: pal.picked)}
       end
+
+      assert shades.(nil) == {:default, :line}
+      assert shades.({:rgb, 30, 30, 46}) == {{:rgb, 24, 24, 37}, :line}
+      # A page, and Windows Terminal's near black, where nothing darker shows: lighter.
+      assert shades.({:rgb, 255, 255, 255}) == {{:rgb, 242, 242, 242}, {:rgb, 206, 206, 206}}
+      assert shades.({:rgb, 12, 12, 12}) == {{:rgb, 24, 24, 24}, {:rgb, 59, 59, 59}}
+      # A deep blue isn't near black.
+      assert {{:rgb, 0, 0, 34}, _} = shades.({:rgb, 0, 0, 43})
     end
 
     test "the TypeScript background: the blue mixed into the terminal's, none without it" do
@@ -82,7 +94,41 @@ defmodule Geex.ThemeTest do
       assert Color.from_hex("#00000000", bg) == bg, "alpha 0 -> background"
       assert Color.from_hex("#000000FF", bg) == {:rgb, 0, 0, 0}, "alpha 255 -> foreground"
     end
+
+    property "a mix is between its two colours, and is each of them at its end" do
+      check all({one, other} <- {colour(), colour()}, percent <- integer(0..100)) do
+        assert {Color.mix(one, other, 0), Color.mix(one, other, 100)} == {one, other}
+        {:rgb, r, g, b} = Color.mix(one, other, percent)
+        {{:rgb, r1, g1, b1}, {:rgb, r2, g2, b2}} = {one, other}
+
+        for {from, mixed, to} <- [{r1, r, r2}, {g1, g, g2}, {b1, b, b2}],
+            do: assert(mixed in min(from, to)..max(from, to))
+      end
+    end
   end
+
+  # ADR-0023's 2026-12-13 amendment: what a theme that names neither gets, with light text on a dark
+  # page or dark text on a light one. (Between two strong colours as bright as each other, purple and
+  # green say, a mix changes the hue and not how bright it is.)
+  property "a picked row can be told from the files and the panel, and the panel from the files" do
+    check all(
+            {dark, light} <- {colour(0..80), colour(170..255)},
+            appearance <- member_of([:dark, :light]),
+            {page, text} = if(appearance == :dark, do: {dark, light}, else: {light, dark}),
+            line <- colour(0..255)
+          ) do
+      panel = Theme.panel_bg(page, appearance)
+      assert panel != page
+      picked = Theme.picked_bg(page, panel, line, text)
+      for on <- [page, panel], do: assert(Color.contrast(picked, on) > 1.05)
+    end
+  end
+
+  defp colour(channel \\ 0..255),
+    do:
+      map({integer(channel), integer(channel), integer(channel)}, fn {r, g, b} ->
+        {:rgb, r, g, b}
+      end)
 
   describe "Theme.style_for/2 (longest-prefix)" do
     test "exact capture hit" do

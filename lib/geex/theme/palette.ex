@@ -6,20 +6,22 @@ defmodule Geex.Theme.Palette do
   and the selection. Colours are opaque `{:rgb, …}` (alpha already flattened), or for the
   built-in terminal palette (`Geex.Theme.Terminal`) `:default` and `{:ansi, n}`.
 
+  `panel` is the background of what is around the files, so that it can be told from them: the tree,
+  and what opens at the bottom (the edits pane, a command's output, the pickers and the minibuffer). A
+  theme sets it as `"panel"`; one that doesn't gets its `bg` a little darker (`Geex.Theme.panel_bg/2`,
+  ADR-0023's 2026-12-13 amendment).
+
   `picked` is the background of what is picked in a list: the highlighted row of the tree, the
   edits pane, a command's output, the pickers and the settings view, and the shown tab of a pane
-  without focus. A theme sets it as `"picked"`; one that doesn't gets its `active_line_bg`.
-
-  `panel` is the background of the file tree, so it can be told from the files beside it. A theme
-  sets it as `"panel"`; one that doesn't gets its `bg` (ADR-0023's 2026-12-13 amendment).
+  without focus. A theme sets it as `"picked"`; one that doesn't gets its `active_line_bg`, or where
+  that is about the colour of what is around it, one that stands out (`Geex.Theme.picked_bg/4`).
 
   `cursor` also colours the terminal's own cursor, when it is a real colour
   (`Geex.TerminalIO.set_cursor/1`).
 
-  `mark` is the attrs added to whatever is drawn on `active_line_bg`, `picked` or `selection` (a
-  picked row, the selection, the minibuffer line): `[]` for a theme with real colours there, and
-  `[:reverse]` for the terminal palette when it doesn't know the terminal's background, so the
-  pick still shows.
+  `mark` is the attrs added to a picked row, the selection and the minibuffer's line: `[]` for a theme
+  with real colours there, and `[:reverse]` for the terminal palette when it doesn't know the
+  terminal's background, so the pick still shows.
 
   `search` is the background of a search's other matches on screen (ADR-0053's 2026-11-13
   amendment): a theme sets it as `"search"`; one that doesn't gets the colour halfway between
@@ -39,8 +41,9 @@ defmodule Geex.Theme.Palette do
 
   `changed` and `new` are the names of the files git says changed, and has no earlier version of, in
   the tree ([ADR-0060](../../../doc/adr/0060-what-git-says-in-the-tree.md)): a yellow and a green. A
-  theme sets them as `"changed"` and `"new"`; one that doesn't gets a pair that reads on a dark
-  background, or on a light one. The terminal palette's are the terminal's own.
+  theme sets them as `"changed"` and `"new"`; one that doesn't gets the yellow and the green it draws
+  code in, or if it has none, a pair that reads on a dark background, or on a light one. The terminal
+  palette's are the terminal's own.
   """
 
   @enforce_keys [:bg, :fg]

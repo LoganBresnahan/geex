@@ -22,16 +22,18 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 - **The tree shows what git says.** A file that changed since the last commit is yellow, a new one is green,
   and a folder is the colour of what is inside it. The tree keeps up by itself with what you save, what an
   agent writes and what git does, and geex says so if git can't be asked. A file open in a tab, whose name used
-  to be light blue, has a dot before it instead. The colours are the theme's: `geex install NAME` gets yours with
-  them, and until then it has a yellow and a green that suit its background. It needs git 2.31 or newer
-  (ADR-0060).
+  to be light blue, has a dot before it instead. The yellow and the green are your theme's own, the ones it draws
+  code in. It needs git 2.31 or newer (ADR-0060).
 
 ### Changed
 
+- **What is around your files is a little darker than they are,** in every theme: the tree, and what opens at
+  the bottom, which is the edits pane, a command's output, the pickers and the line you type in. Next to black
+  it is a little lighter, since nothing darker shows there. The row you are on is plainer in the light themes,
+  One Dark and Tokyo Night, where it was close to the background (ADR-0023).
 - **Birds of Paradise looks more like it does in Zed.** The row you are on in the tree, the edits pane and
-  the pickers is a light brown that stands out, where it was a brown close to the background's; the tree is
-  darker than the file beside it; and a Markdown file's links have colours. Get it with
-  `geex install birds-of-paradise` (ADR-0023).
+  the pickers is a light brown that stands out, where it was a brown close to the background's, and a Markdown
+  file's links have colours. Get it with `geex install birds-of-paradise` (ADR-0023).
 - **The cursor has the theme's colour,** and the terminal's own back when geex is done (ADR-0023).
 
 ### Fixed

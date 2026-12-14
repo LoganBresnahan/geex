@@ -403,7 +403,8 @@ defmodule Geex.Loop.Frame do
 
   ## The band: the edits pane or a command's output
 
-  # The band under the editor: the output pane while one is open, else the edits pane.
+  # The band under the editor: the output pane while one is open, else the edits pane. On the palette's
+  # `panel`, as the tree is.
   defp draw_band(screen, nil, _state, _reads), do: screen
 
   defp draw_band(screen, rect, %State{output: %Output{}} = state, reads),
@@ -442,10 +443,10 @@ defmodule Geex.Loop.Frame do
 
     screen =
       screen
-      |> Screen.fill_rect(x, y, w, h, %Cell{char: " ", fg: pal.fg, bg: pal.bg})
+      |> Screen.fill_rect(x, y, w, h, %Cell{char: " ", fg: pal.fg, bg: pal.panel})
       |> Screen.draw_text(x, y, Width.clip(head <> rule <> hint, w), %Cell{
         fg: pal.line_number,
-        bg: pal.bg
+        bg: pal.panel
       })
       |> draw_band_handle({x, y, w}, Width.string(head), Geex.Text.length(hint), pal)
 
@@ -457,7 +458,7 @@ defmodule Geex.Loop.Frame do
     |> Enum.reduce(screen, fn {text, i}, acc ->
       row = y + 1 + i
       selected? = focused? and out.top + i == out.sel
-      {fg, bg} = if selected?, do: {pal.accent, pal.picked}, else: {pal.fg, pal.bg}
+      {fg, bg} = if selected?, do: {pal.accent, pal.picked}, else: {pal.fg, pal.panel}
       attrs = if selected?, do: pal.mark, else: []
 
       acc
@@ -493,7 +494,7 @@ defmodule Geex.Loop.Frame do
       do:
         Screen.draw_text(screen, mid, y, @handle_rows, %Cell{
           fg: pal.active_line_number,
-          bg: pal.bg
+          bg: pal.panel
         }),
       else: screen
   end
@@ -512,15 +513,15 @@ defmodule Geex.Loop.Frame do
 
     screen =
       screen
-      |> Screen.fill_rect(x, y, w, h, %Cell{char: " ", fg: pal.fg, bg: pal.bg})
-      |> Screen.draw_text(x, y, Width.clip(title, w), %Cell{fg: pal.line_number, bg: pal.bg})
+      |> Screen.fill_rect(x, y, w, h, %Cell{char: " ", fg: pal.fg, bg: pal.panel})
+      |> Screen.draw_text(x, y, Width.clip(title, w), %Cell{fg: pal.line_number, bg: pal.panel})
 
     screen = draw_band_handle(screen, {x, y, w}, 9, Geex.Text.length(hint), pal)
 
     if entries == [] do
       Screen.draw_text(screen, x + 2, y + 1, Width.clip("no edits yet", w - 2), %Cell{
         fg: pal.line_number,
-        bg: pal.bg
+        bg: pal.panel
       })
     else
       sel = min(state.edits_sel, length(entries) - 1)
@@ -531,7 +532,7 @@ defmodule Geex.Loop.Frame do
       |> Enum.with_index(y + 1)
       |> Enum.reduce(screen, fn {{text, entry, selected?}, row}, acc ->
         {bg, attrs} =
-          if selected? and focused?, do: {pal.picked, pal.mark}, else: {pal.bg, []}
+          if selected? and focused?, do: {pal.picked, pal.mark}, else: {pal.panel, []}
 
         # Focused, the highlighted entry is in the accent on the picked row's bar, a "disk is
         # newer" one too. With the terminal theme's reverse video (its background unknown) the

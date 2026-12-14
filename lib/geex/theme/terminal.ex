@@ -8,22 +8,22 @@ defmodule Geex.Theme.Terminal do
   Syntax captures map to ANSI colours (keywords magenta, strings green, comments dim and italic,
   and so on), resolved by longest prefix like any theme.
 
-  To shade the active line and the selection, it needs the terminal's background, which
-  `Geex.TerminalIO` asks for (OSC 11). Given one, `theme/1` blends a subtle tint from it,
-  lighter on a dark background and darker on a light one, and the background under
-  TypeScript-only syntax (`Geex.Theme.typescript_bg/1`, ADR-0056 §5). Without one, there is no
-  active-line shade, no TypeScript background, and the palette's `mark` is `[:reverse]`: the
+  To shade the active line, the selection, and the tree and what opens at the bottom
+  (`Geex.Theme.panel_bg/2`), it needs the terminal's background, which `Geex.TerminalIO` asks for
+  (OSC 11). Given one, `theme/1` blends a subtle tint from it, lighter on a dark background and darker
+  on a light one, and the background under TypeScript-only syntax (`Geex.Theme.typescript_bg/1`,
+  ADR-0056 §5). Without one, there is none of these, and the palette's `mark` is `[:reverse]`: the
   selection and picked rows are drawn in reverse video.
   """
 
-  alias Geex.Theme
+  alias Geex.{Color, Theme}
   alias Geex.Theme.{Palette, Style}
 
   @name "terminal"
 
-  # How far the active line and the selection move from the background toward its contrast.
-  @active_line 0.07
-  @selection 0.22
+  # How far the active line and the selection move from the background toward its contrast, in percent.
+  @active_line 7
+  @selection 22
 
   @syntax %{
     "attribute" => {3, []},
@@ -125,18 +125,22 @@ defmodule Geex.Theme.Terminal do
   end
 
   defp palette({:rgb, _, _, _} = bg) do
-    dark? = appearance(bg) == :dark
+    appearance = appearance(bg)
+    dark? = appearance == :dark
     toward = if dark?, do: {:rgb, 255, 255, 255}, else: {:rgb, 0, 0, 0}
-
-    active_line = mix(bg, toward, @active_line)
+    active_line = Color.mix(bg, toward, @active_line)
+    panel = Theme.panel_bg(bg, appearance)
 
     %{
       palette(nil)
       | active_line_bg: active_line,
-        picked: active_line,
-        selection: mix(bg, toward, @selection),
+        # As a theme file that names neither has them. What colour the terminal's text is isn't known:
+        # white or black.
+        panel: panel,
+        picked: Theme.picked_bg(bg, panel, active_line, toward),
+        selection: Color.mix(bg, toward, @selection),
         # A search's other matches: half the selection's shade (ADR-0053).
-        search: mix(bg, toward, @selection / 2),
+        search: Color.mix(bg, toward, div(@selection, 2)),
         # TypeScript-only syntax: TypeScript's blue into the background, as a file theme without
         # one gets it (ADR-0056 §5). Without the background, none (the `palette(nil)` default).
         typescript: Theme.typescript_bg(bg),
@@ -151,11 +155,6 @@ defmodule Geex.Theme.Terminal do
 
   defp appearance({:rgb, r, g, b}),
     do: if(0.2126 * r + 0.7152 * g + 0.0722 * b < 128, do: :dark, else: :light)
-
-  defp mix({:rgb, r, g, b}, {:rgb, tr, tg, tb}, t),
-    do: {:rgb, blend(r, tr, t), blend(g, tg, t), blend(b, tb, t)}
-
-  defp blend(from, to, t), do: round(from + (to - from) * t)
 
   @doc """
   The terminal's background from an OSC 11 answer's colour spec: `rgb:R/G/B` (or `rgba:`), each

@@ -76,9 +76,8 @@ defmodule Geex.Loop.FrameTest do
     assert drawn.edits_view.entries == [edit]
   end
 
-  # ADR-0023's 2026-12-13 amendment. The tests' theme sets neither, so anywhere else in the suite a
-  # picked row is on the current line's tint, and the tree on the editor's background, as before.
-  test "the tree is on the theme's `panel`; picked rows, and the tab of a pane without focus, on `picked`" do
+  # ADR-0023's 2026-12-13 amendment.
+  test "what is around the files is on the theme's `panel`; picked rows, and the tab of a pane without focus, on `picked`" do
     birds = Geex.Fixtures.birds()
     {picked, panel} = {{:rgb, 1, 1, 1}, {:rgb, 2, 2, 2}}
     pal = %{birds.palette | picked: picked, panel: panel}
@@ -104,9 +103,12 @@ defmodule Geex.Loop.FrameTest do
           do: {y, Enum.min(xs)..Enum.max(xs)}
     end
 
-    %{tree: tree, editor: editor} = reads.(state).layout
+    %{tree: tree, editor: editor, edits: band} = reads.(state).layout
     tab = editor.x..(editor.x + String.length(" 1 a.ex [+] × ") - 1)
-    whole = Map.new(0..(tree.h - 1), &{&1, 0..(tree.w - 1)})
+
+    # The tree from top to bottom, and the edits pane beside it, up to the status line.
+    whole = Map.new(0..22, &{&1, if(&1 < band.y, do: 0..(tree.w - 1), else: 0..99)})
+    assert {tree.h, band.y + band.h, map_size(whole)} == {23, 23, 23}
 
     # With the editor focused: nothing picked, the tree all `panel`, the cursor's line its own tint.
     assert on.(state, picked) == %{}
@@ -118,18 +120,35 @@ defmodule Geex.Loop.FrameTest do
     assert on.(in_tree, picked) == %{0 => tab, 2 => 0..(tree.w - 2)}
     assert on.(in_tree, panel) == %{whole | 2 => (tree.w - 1)..(tree.w - 1)}
 
-    # The edits pane's entry, and a command's output.
+    # The edits pane's entry, and a command's output. The rest of the band is `panel`, its row of the tree
+    # beside a picked one too, and an edits pane with nothing in it.
     in_edits = %{state | focus: :edits}
-    assert %{0 => ^tab, 16 => _entry} = on.(in_edits, picked)
+    assert %{0 => ^tab, 16 => entry} = on.(in_edits, picked)
+    assert entry == band.x..99
     assert map_size(on.(in_edits, picked)) == 2
+    assert on.(in_edits, panel) == %{whole | 16 => 0..(tree.w - 1)}
     in_output = %{state | focus: :output, output: %{out | sel: 1}}
-    assert %{0 => ^tab, 17 => _line} = on.(in_output, picked)
+    assert %{0 => ^tab, 17 => ^entry} = on.(in_output, picked)
     assert map_size(on.(in_output, picked)) == 2
+    assert on.(in_output, panel) == %{whole | 17 => 0..(tree.w - 1)}
+    nothing = %{state | edits_sel: 0}
+    {screen, _, _} = Frame.draw(nothing, %{reads.(nothing) | entries: []})
+
+    assert Enum.uniq(for y <- band.y..22, x <- band.x..99, do: Screen.get_cell(screen, x, y).bg) ==
+             [panel]
 
     # A picker's candidate. Its description is as bright as its name, the others' stay dim: a dim
     # colour can be the bar's own.
     palette = %{state | minibuffer: Minibuffer.open(:palette, "")}
     assert %{21 => 0..99} = on.(palette, picked)
+
+    # It and the input under it are on `panel`, as is a picker's word that nothing matches.
+    assert on.(palette, panel) ==
+             whole |> Map.delete(21) |> Map.merge(%{22 => 0..99, 23 => 0..99})
+
+    none = %{reads.(palette) | candidates: []}
+    {screen, _cursor, _drawn} = Frame.draw(palette, none)
+    assert Enum.uniq(for y <- 22..23, x <- 0..99, do: Screen.get_cell(screen, x, y).bg) == [panel]
     {screen, _cursor, _drawn} = Frame.draw(palette, reads.(palette))
     fg = fn y, name -> Screen.get_cell(screen, String.length(name) + 2, y).fg end
     assert {fg.(21, "copy"), fg.(22, "copy")} == {pal.fg, pal.line_number}

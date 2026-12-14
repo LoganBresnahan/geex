@@ -86,6 +86,7 @@ defmodule Geex.PurityTest do
     :binary,
     :lists,
     :maps,
+    :math,
     :re,
     :unicode,
     :unicode_util

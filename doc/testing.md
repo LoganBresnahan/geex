@@ -9782,3 +9782,35 @@ is no catalog release. What did change is in the changelog.
 - **Not checked:** macOS, where the library's own worker is kept up in the same way (on Linux it was tried, with the
   library's worker for Linux); a project on a network or a Windows disk, though a hanging disk was made up by the
   second session; `inotifywait` 4.26, which is written anew in Rust.
+
+### 2026-12-13 — Every theme's tree and bottom panes a little darker than its files, in its own colours (ADR-0023, ADR-0060 §6)
+
+- **All 15 themes of the catalog, in the real program:** this checkout in a private tmux on a scratch project, with the
+  tree's keys on a folder and the edits pane open, then the command palette over them. In each the tree and the bottom
+  are one shade and the file another, the picked row and the tab of a pane without focus are plain to see, and changed
+  files, new ones and folders have the theme's colours. In three of them, a light one among them, a command's output,
+  the file finder and the settings too.
+- **With the theme files of 0.10.0,** which name none of the new colours, six of them: the same look. What differs is
+  Birds of Paradise's picked row, a greyer brown, and three of git's names: Dracula's changed files are in its orange,
+  Gruvbox Dark's new ones in its aqua, and Rosé Pine Dawn's changed ones in the yellow for themes without one, since its
+  own can't be read there.
+- **The terminal's own theme** in a near black terminal, in a light one, and in one that doesn't say what it is: the
+  tree is a little lighter than the files, a little darker, and the same.
+- **Figures,** from geex's own values for the 15 themes: by CIEDE2000 the tree is 2.1 to 3.5 from the files, and a picked
+  row 3.4 or more from either. In the dark themes every name in the tree has more contrast than before, in the light
+  ones a little less. The weakest is the yellow of a changed file: 1.8 to 1 in Rosé Pine Dawn and 2.1 in Catppuccin
+  Latte. Those are the themes' own, which have 2.1 and 2.3 on their page.
+- **Beside the themes' own projects,** whose files for VS Code and Zed were downloaded for it: seven have a side bar
+  darker than their files in VS Code, and the rule is within 1.3 of each. For git's names Catppuccin and Nord have the
+  very pair that the catalog's files name. Rosé Pine has the same green, and a rose for changed files where ours is
+  its gold, the yellow that was asked for.
+- **Each piece taken out, one at a time,** 41 of them: a test fails for each. Five had none before that.
+- **Faults of the first tries:** 15% of the text's colour under every picked row made the dark themes' grey. Told from
+  the tree's background alone, One Dark's couldn't be told on the files', where the tabs and the settings are. The law
+  for it was written for any two colours, and the property found it false for two strong ones as bright as each other.
+- **The purity test** noticed that a new editor's state now reaches `:math.pow`, by way of the contrast. Erlang's `:math`
+  only works out values, and is on the test's list of such modules now.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2316 tests + 114
+  properties + 280 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+- **Not checked:** the maintainer's own terminal (Windows Terminal), where the look is for them to judge; macOS's; and a
+  theme from elsewhere, beyond what the tests make up.

@@ -155,9 +155,13 @@ Short of the dot, an open file that git has nothing to say about could keep the 
 blue and a green to be told apart.
 
 **6. The colours are the theme's:** `"changed"` and `"new"` in its palette. Each theme in the catalog
-names two it already draws code in. One that doesn't name any gets a pair that reads on a dark
-background, or on a light one, and the terminal's own theme has the terminal's yellow and green. A theme
-brought in from Zed gets the ones it has there.
+names two it already draws code in. A theme that names none, as every one installed before this, gets the
+yellow and the green that it draws code in: of its colours for code the one nearest that hue, a strong one
+before a pale one, but not its plain text's, and only one that can be read on the tree's background. For 26 of
+the catalog's 30 that is the very colour it names, and the maintainer asked for it: the first form gave them
+all one pair. That pair, which reads on a dark background or on a light one, is for a theme with no such
+colour. The terminal's own theme has the terminal's yellow and green. A theme brought in from Zed gets the
+ones it has there.
 
 ## What was planned, and what this is
 

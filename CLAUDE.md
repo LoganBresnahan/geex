@@ -123,7 +123,7 @@ One Mix app, `:geex`, under `lib/geex/`:
 
 ```sh
 mix compile --warnings-as-errors   # the bar locally, Elixir 1.20's type warnings too; ci.yml runs it and the suite on every push
-mix test                           # ~2310 tests + ~110 properties + ~270 doctests, ~75s; green TWICE is the ship bar
+mix test                           # ~2320 tests + ~110 properties + ~280 doctests, ~75s; green TWICE is the ship bar
 mix test --warnings-as-errors      # CI's form: a warning in a test file fails it too
 mix test test/geex/mcp/grid_test.exs
 GEEX_PROPERTY_RUNS=10000 mix test --only property   # a deep run of the properties (ADR-0044)

@@ -4,8 +4,8 @@ defmodule Geex.Loop.Popup do
   file finder list for what is typed, drawn on the rows directly above the input. Pure.
 
   The list reads top to bottom, the best match first; Alt+K moves the highlight *down on screen*
-  toward the input, Alt+I up, as the editor's own keys do. The highlighted row takes the active-line
-  tint, as the input row does, so eye and Enter agree.
+  toward the input, Alt+I up, as the editor's own keys do. It is on the palette's `panel`, as the input
+  under it is and the file tree, the highlighted row on `picked`.
   """
 
   alias Geex.{Cell, Minibuffer, Screen, Theme, Width}
@@ -76,14 +76,14 @@ defmodule Geex.Loop.Popup do
   end
 
   # One candidate row: its name, then from column `col` its description, dimmer so the name stands
-  # out, on the theme bg. Highlighted (the Enter target), it is on the palette's `picked`, and the
+  # out, on the palette's `panel`. Highlighted (the Enter target), it is on its `picked`, and the
   # description as bright as the name: a theme's dim colour can be the bar's own (Birds of
   # Paradise's is).
   defp draw_row(screen, entry, y, selected?, %State{w: w, theme: %Theme{palette: pal}}, col) do
     {name_fg, fg, bg, attrs} =
       if selected?,
         do: {pal.fg, pal.fg, pal.picked, pal.mark},
-        else: {pal.active_line_number, pal.line_number, pal.bg, []}
+        else: {pal.active_line_number, pal.line_number, pal.panel, []}
 
     style = %Cell{fg: fg, bg: bg, attrs: attrs}
 
@@ -100,7 +100,7 @@ defmodule Geex.Loop.Popup do
     y = h - 2
 
     if y >= 0 do
-      style = %Cell{fg: pal.line_number, bg: pal.bg}
+      style = %Cell{fg: pal.line_number, bg: pal.panel}
 
       screen
       |> Screen.fill_rect(0, y, w, 1, %{style | char: " "})

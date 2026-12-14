@@ -5,7 +5,8 @@
   them, on the user's word only, from a catalog each release pins by sha256. §4 and §6 stand.
   **Amended 2026-12-07 by [ADR-0056](0056-a-background-under-typescript-only-syntax.md):** a
   palette slot, `typescript`, the background under TypeScript-only syntax. **Amended 2026-12-13**
-  (below): two more, `picked` and `panel`, and the terminal's cursor in the theme's colour; and by
+  (below): two more, `picked` for a picked row and `panel` for what is around the files, by rule in a
+  theme that sets neither, and the terminal's cursor in the theme's colour; and by
   [ADR-0060](0060-what-git-says-in-the-tree.md) §6: `changed` and `new`, the names of such files.
 - **Date:** 2026-06-07
 - **Refines:** [ADR-0021](0021-capability-connections.md), [ADR-0009](0009-three-tier-extension-model.md)
@@ -161,29 +162,48 @@ must build it. Two decisions fix its *form*:
   support; a curated default grammar bundle; the Zed/Helix importer + the lossy VS Code one are
   per-format, consumer-gated work.
 
-## Amendment (2026-12-13): a picked row, the tree and the cursor have colours of their own
+## Amendment (2026-12-13): a picked row, what is around the files, and the cursor have colours of their own
 
 The maintainer asked for another colour than the dark brown behind the tree's highlighted row, and sent
 pictures of Birds of Paradise in Zed to go by: there a picked row is a light brown, the tree is darker
 than the file beside it, the line the cursor is on is darker than the file, and the cursor is orange.
+With that built for Birds of Paradise alone, they asked for the rest: a tree a little darker than the
+files in every theme, its colours from the theme's own, and the same background for what opens at the
+bottom.
 
 geex drew a picked row on `active_line_bg`, the colour of the cursor's line, so one couldn't be lighter
 than the file while the other was darker.
 
+- **`panel`** is the background of what is around the files: the tree, the edits pane, a command's output,
+  the pickers, and the line typed in under them. A theme sets it as `"panel"`. Any other gets its own `bg` a
+  little darker: a fifth of the way to black in a dark theme, a twentieth in a light one. By CIEDE2000, where
+  under 2 takes a close look and 10 is plain, that is 2.1 to 3.5 in the catalog's themes, and Zed's own for
+  Birds of Paradise is 2.8. Next to black nothing darker shows, so a background with all of red, green and
+  blue under 20 gets a twentieth of white instead. In VS Code seven of the catalog's themes have a side bar
+  darker than their files. The rule is within 1.3 of each, and gives Catppuccin Mocha's own colour.
 - **`picked`** is the background of what is picked in a list: the highlighted row of the tree, the edits
   pane, a command's output, the pickers and the settings view, and the shown tab of a pane without focus.
-  **`panel`** is the tree's. A theme sets them as `"picked"` and `"panel"`. Without them a theme has its
-  `active_line_bg` and its `bg` there, which is what every theme had before, and the terminal's own theme
-  the same.
-- **Still on `active_line_bg`:** the cursor's line, the minibuffer's row, and code in the Markdown preview.
+  A theme sets it as `"picked"`. Any other has its `active_line_bg` there, as before, if that can be told
+  from both the files' background and the panel, by a contrast of 1.1 in WCAG's measure. In a light theme it
+  can't, since line and panel are each the page a little darker (0.6 to 3.3 apart), nor in One Dark and Tokyo
+  Night, whose line is 2.2 from the files. These get 15% of their text's colour, mixed into whichever of the
+  two backgrounds is nearer to it, and so past both: 4.4 to 9.3 from either.
+- **The terminal's own theme** goes by the same two rules once the terminal has said what its background is.
+  Until it has, nothing is shaded, and a picked row is in reverse video, as before.
+- **Still on `active_line_bg`:** the cursor's line, and code in the Markdown preview. The tabs, the scroll
+  bars and the settings view, which takes the whole screen, are on `bg`, and the status line is in reverse
+  video.
+- **The tree's other colours** were each theme's own already: its text for a file, its dim one for a folder,
+  its accent for the dot and the picked row. The two for what git says are now as well
+  ([ADR-0060](0060-what-git-says-in-the-tree.md) §6).
 - **The cursor** is drawn by the terminal, and geex now asks for it in the theme's `cursor` (OSC 12), again
   when the theme changes and after SIGCONT, and gives the terminal its own back on the way out (OSC 112).
   geex's terminal theme leaves it alone. A terminal that knows neither sequence ignores them. A light theme
   in a dark terminal gains most: the terminal's own cursor is usually light, on what is then a light page.
 - **A picked row in a picker** has its description as bright as its name: Birds of Paradise's dim colour is
   the new bar's, so a dim description would be gone.
-- **Birds of Paradise** takes Zed's values: `picked` `#6B4E32`, `panel` `#2D1F1D`. By CIEDE2000, where under
-  2 takes a close look and 10 is plain, the picked row was 1.7 from the rows around it and is now 19.9.
+- **Birds of Paradise** takes Zed's values: `picked` `#6B4E32`, `panel` `#2D1F1D`. The picked row was 1.7 from
+  the rows around it and is now 19.9. It is the one theme of the catalog that names either.
 - **An imported Zed theme** gets them from `ghost_element.selected` (or `element.selected`) and
   `panel.background`.
 

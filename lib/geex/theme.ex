@@ -32,6 +32,7 @@ defmodule Geex.Theme do
   has two sets of names: its grammar's (`text.title`), which fall back to Zed's (`title`).
   """
 
+  alias Geex.Color
   alias Geex.Theme.{Palette, Style}
 
   @enforce_keys [:name, :appearance, :styles, :palette]
@@ -203,6 +204,7 @@ defmodule Geex.Theme do
          {:ok, appearance} <- appearance(data),
          {:ok, palette} <- build_palette(data, appearance),
          {:ok, syntax} <- build_syntax(Map.get(data, "syntax", %{}), palette.bg) do
+      palette = git_colours(palette, syntax, appearance)
       {:ok, %__MODULE__{name: name, appearance: appearance, palette: palette, styles: syntax}}
     end
   end
@@ -245,15 +247,15 @@ defmodule Geex.Theme do
          {:ok, line_number} <- opt_color(pal, "line_number", bg, bg),
          {:ok, active_line_number} <- opt_color(pal, "active_line_number", bg, fg),
          {:ok, active_line_bg} <- opt_color(pal, "active_line_bg", bg, bg),
-         {:ok, picked} <- opt_color(pal, "picked", bg, active_line_bg),
-         {:ok, panel} <- opt_color(pal, "panel", bg, bg),
+         {:ok, panel} <- opt_color(pal, "panel", bg, panel_bg(bg, appearance)),
+         {:ok, picked} <- opt_color(pal, "picked", bg, picked_bg(bg, panel, active_line_bg, fg)),
          {:ok, cursor} <- opt_color(pal, "cursor", bg, fg),
          {:ok, selection} <- opt_color(pal, "selection", bg, fg),
          {:ok, search} <- opt_color(pal, "search", bg, halfway(bg, selection)),
          {:ok, typescript} <- opt_color(pal, "typescript", bg, typescript_bg(bg)),
          {:ok, accent} <- opt_color(pal, "accent", bg, accent_default(appearance)),
-         {:ok, changed} <- opt_color(pal, "changed", bg, changed_default(appearance)),
-         {:ok, new} <- opt_color(pal, "new", bg, new_default(appearance)) do
+         {:ok, changed} <- opt_color(pal, "changed", bg, nil),
+         {:ok, new} <- opt_color(pal, "new", bg, nil) do
       {:ok,
        %Palette{
          bg: bg,
@@ -276,6 +278,55 @@ defmodule Geex.Theme do
 
   defp build_palette(_, _appearance), do: {:error, {:missing, "palette"}}
 
+  @black {:rgb, 0, 0, 0}
+  @white {:rgb, 255, 255, 255}
+
+  @doc """
+  The background of the tree and of what opens at the bottom, for a theme that doesn't set its palette's
+  `"panel"` (ADR-0023's 2026-12-13 amendment): its own, `bg`, a little darker. That is a fifth of the way
+  to black in a dark theme and a twentieth in a light one, about the same step to the eye. Next to black
+  nothing darker shows, so there it is a little lighter. One that isn't a colour (the terminal's own,
+  unknown) stays.
+
+      iex> Geex.Theme.panel_bg({:rgb, 0x1E, 0x1E, 0x2E}, :dark)
+      {:rgb, 0x18, 0x18, 0x25}
+      iex> Geex.Theme.panel_bg({:rgb, 250, 250, 250}, :light)
+      {:rgb, 238, 238, 238}
+      iex> {Geex.Theme.panel_bg({:rgb, 12, 12, 12}, :dark), Geex.Theme.panel_bg(:default, :dark)}
+      {{:rgb, 24, 24, 24}, :default}
+  """
+  @spec panel_bg(Geex.Cell.colour(), appearance()) :: Geex.Cell.colour()
+  def panel_bg({:rgb, r, g, b} = bg, :dark) when r < 20 and g < 20 and b < 20,
+    do: Color.mix(bg, @white, 5)
+
+  def panel_bg({:rgb, _, _, _} = bg, :dark), do: Color.mix(bg, @black, 20)
+  def panel_bg({:rgb, _, _, _} = bg, :light), do: Color.mix(bg, @black, 5)
+  def panel_bg(bg, _appearance), do: bg
+
+  @doc """
+  The background of a picked row, for a theme that doesn't set its palette's `"picked"`: the cursor's
+  line's, if that can be told from the files' background `bg` and from `panel`, since rows are picked on
+  both. In a light theme it can't, where line and panel are each the page a little darker, nor in some
+  dark ones. There it is 15% of the text's colour `fg` in whichever of the two is nearer to the text,
+  and so past both.
+
+      iex> {page, panel} = {{:rgb, 0x1E, 0x1E, 0x2E}, {:rgb, 0x18, 0x18, 0x25}}
+      iex> {line, text} = {{:rgb, 0x2A, 0x2B, 0x3C}, {:rgb, 0xCD, 0xD6, 0xF4}}
+      iex> Geex.Theme.picked_bg(page, panel, line, text) == line
+      true
+      iex> {page, panel} = {{:rgb, 250, 250, 250}, {:rgb, 238, 238, 238}}
+      iex> Geex.Theme.picked_bg(page, panel, {:rgb, 240, 240, 241}, {:rgb, 56, 58, 66})
+      {:rgb, 211, 211, 212}
+  """
+  @spec picked_bg(Color.rgb(), Color.rgb(), Color.rgb(), Color.rgb()) :: Color.rgb()
+  def picked_bg(bg, panel, active_line, fg) do
+    if Enum.all?([bg, panel], &(Color.contrast(active_line, &1) >= 1.1)) do
+      active_line
+    else
+      [bg, panel] |> Enum.min_by(&Color.contrast(&1, fg)) |> Color.mix(fg, 15)
+    end
+  end
+
   # A search's other matches, for a theme that doesn't say: halfway from the background to the
   # selection, dimmer than the selection (the current match) itself.
   defp halfway({:rgb, r, g, b}, {:rgb, r2, g2, b2}),
@@ -283,7 +334,7 @@ defmodule Geex.Theme do
 
   defp halfway(_bg, _selection), do: nil
 
-  @typescript_blue {0x31, 0x78, 0xC6}
+  @typescript_blue {:rgb, 0x31, 0x78, 0xC6}
 
   @doc """
   The background under TypeScript-only syntax for a theme that doesn't set its palette's
@@ -297,27 +348,47 @@ defmodule Geex.Theme do
       nil
   """
   @spec typescript_bg(Geex.Cell.colour()) :: Geex.Cell.colour() | nil
-  def typescript_bg({:rgb, r, g, b}) do
-    {blue_r, blue_g, blue_b} = @typescript_blue
-    {:rgb, mix18(r, blue_r), mix18(g, blue_g), mix18(b, blue_b)}
-  end
-
+  def typescript_bg({:rgb, _, _, _} = bg), do: Color.mix(bg, @typescript_blue, 18)
   def typescript_bg(_bg), do: nil
-
-  defp mix18(from, blue), do: div(from * 82 + blue * 18 + 50, 100)
 
   # A theme that doesn't say: the terminal's light blue on a dark theme (bright cyan, which
   # Windows Terminal's Campbell draws #61D6D6), its blue on a light one, where cyan washes out.
   defp accent_default(:dark), do: {:ansi, 14}
   defp accent_default(:light), do: {:ansi, 4}
 
-  # A yellow and a green (ADR-0060). Not the terminal's: those are made for its own background, and on
-  # a light theme's many a yellow can't be read.
+  # The names of changed and of new files, for a theme that doesn't say (ADR-0060 §6): the yellow and the
+  # green it draws code in, as degrees of hue, the best and the least and most that will do.
+  @yellow {45, 25..65}
+  @green {110, 66..190}
+
+  defp git_colours(%Palette{} = pal, styles, appearance) do
+    changed = pal.changed || own(styles, pal, @yellow) || changed_default(appearance)
+    new = pal.new || own(styles, pal, @green) || new_default(appearance)
+    %{pal | changed: changed, new: new}
+  end
+
+  # The colour for code that is most like it, near that hue and strong. Not the plain text's, which is a
+  # pale yellow in some themes, nor one that can't be read on the panel. Nil when there is none.
+  defp own(styles, %Palette{fg: text, panel: panel}, {best, range}) do
+    for(
+      {_capture, %Style{fg: fg}} <- styles,
+      fg != text,
+      hue = Color.hue(fg),
+      hue in range,
+      Color.contrast(fg, panel) >= 2,
+      do: {abs(hue - best) - div(Color.strength(fg), 10), fg}
+    )
+    |> Enum.min(fn -> {0, nil} end)
+    |> elem(1)
+  end
+
+  # Without one of its own. Not the terminal's: those are made for its own background, and on a light
+  # theme's many a yellow can't be read.
   defp changed_default(:dark), do: {:rgb, 0xD2, 0x99, 0x22}
-  defp changed_default(:light), do: {:rgb, 0x9A, 0x67, 0x00}
+  defp changed_default(:light), do: {:rgb, 0x8C, 0x5D, 0x00}
 
   defp new_default(:dark), do: {:rgb, 0x3F, 0xB9, 0x50}
-  defp new_default(:light), do: {:rgb, 0x1A, 0x7F, 0x37}
+  defp new_default(:light), do: {:rgb, 0x16, 0x6F, 0x30}
 
   defp build_syntax(syntax, bg) when is_map(syntax) do
     Enum.reduce_while(syntax, {:ok, %{}}, fn {capture, spec}, {:ok, acc} ->
@@ -372,7 +443,7 @@ defmodule Geex.Theme do
   end
 
   defp color(hex, bg, label) do
-    case Geex.Color.parse(hex, bg) do
+    case Color.parse(hex, bg) do
       {:ok, rgb} -> {:ok, rgb}
       :error -> {:error, {:bad_color, label, hex}}
     end

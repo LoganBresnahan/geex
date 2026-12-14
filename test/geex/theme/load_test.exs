@@ -1,7 +1,7 @@
 defmodule Geex.Theme.LoadTest do
   use ExUnit.Case, async: true
 
-  alias Geex.Theme
+  alias Geex.{Color, Theme}
 
   describe "default, installed" do
     test "default/0 is the built-in terminal theme: geex ships no theme file (ADR-0040)" do
@@ -60,13 +60,30 @@ defmodule Geex.Theme.LoadTest do
       assert {:error, _} = Theme.from_json(bad)
     end
 
-    test "a picked row's background and the tree's: the theme's, else the current line's and the bg" do
-      data = put_in(@ok, ["palette", "active_line_bg"], "#101010")
-      assert {:ok, %{palette: pal}} = Theme.from_json(data)
-      assert {pal.picked, pal.panel} == {{:rgb, 16, 16, 16}, {:rgb, 0, 0, 0}}
+    test "the tree's background: the theme's, else its own a little darker; a picked row's is told from it" do
+      shades = fn appearance, colours ->
+        {:ok, %{palette: pal}} =
+          Theme.from_json(%{@ok | "appearance" => appearance, "palette" => colours})
+
+        {pal.panel, pal.picked}
+      end
+
+      # Nord, One Dark and One Light, as they were released. A picked row is on the current line's shade.
+      # But One Dark's is about the files', and in a light theme it is about the panel's.
+      nord = %{"bg" => "#2E3440", "fg" => "#D8DEE9", "active_line_bg" => "#3B4252"}
+      one_dark = %{"bg" => "#282C34", "fg" => "#ABB2BF", "active_line_bg" => "#2D323C"}
+      one_light = %{"bg" => "#FAFAFA", "fg" => "#383A42", "active_line_bg" => "#F0F0F1"}
+      assert shades.("dark", nord) == {{:rgb, 0x25, 0x2A, 0x33}, {:rgb, 0x3B, 0x42, 0x52}}
+      assert shades.("dark", one_dark) == {{:rgb, 0x20, 0x23, 0x2A}, {:rgb, 0x3C, 0x40, 0x49}}
+      assert shades.("light", one_light) == {{:rgb, 0xEE, 0xEE, 0xEE}, {:rgb, 0xD3, 0xD3, 0xD4}}
+
+      # With a panel of its own, a picked row is told from that one.
+      darker = Map.put(nord, "panel", "#3B4150")
+      assert {{:rgb, 0x3B, 0x41, 0x50}, picked} = shades.("dark", darker)
+      assert picked != {:rgb, 0x3B, 0x42, 0x52}
 
       own =
-        data
+        put_in(@ok, ["palette", "active_line_bg"], "#101010")
         |> put_in(["palette", "picked"], "#6B4E32")
         |> put_in(["palette", "panel"], "#2D1F1D")
 
@@ -80,16 +97,49 @@ defmodule Geex.Theme.LoadTest do
       end
     end
 
-    test "the names of changed and new files (ADR-0060): the theme's, else a yellow and a green that read" do
+    test "the names of changed and new files (ADR-0060): the theme's, else a yellow and a green it draws code in" do
+      names = fn syntax ->
+        data = %{
+          @ok
+          | "palette" => %{"bg" => "#282828", "fg" => "#EBDBB2"},
+            "syntax" => syntax,
+            "appearance" => "dark"
+        }
+
+        {:ok, %{palette: pal}} = Theme.from_json(data)
+        {pal.changed, pal.new}
+      end
+
+      # The pair of the next test, for a theme that draws code in no such colour.
+      {_, green} = pair = names.(%{})
+
+      # Gruvbox's. Its strings are in a green too, one nearer to yellow.
+      gold = {:rgb, 0xFA, 0xBD, 0x2F}
+      code = %{"type" => "#FABD2F", "string" => "#B8BB26", "function" => "#8EC07C"}
+      assert names.(code) == {gold, {:rgb, 0x8E, 0xC0, 0x7C}}
+
+      # A strong one before a pale one nearer to yellow, and before an orange that is stronger still.
+      for other <- ["#E8DAB0", "#FF8000"],
+          do: assert(names.(%{"type" => "#FABD2F", "x" => other}) == {gold, green})
+
+      # Not the plain text's, a pale yellow here, nor another hue, nor one too dark to read.
+      dark = %{"type" => "#332A00", "string" => "#002200"}
+
+      for none <- [%{"variable" => "#EBDBB2"}, %{"keyword" => "#FB4934"}, dark],
+          do: assert(names.(none) == pair)
+    end
+
+    test "the names of changed and new files, for a theme with neither: a yellow and a green that read" do
       for {appearance, bg} <- [{"dark", "#372725"}, {"light", "#FFFFFF"}] do
-        data = @ok |> Map.put("appearance", appearance) |> put_in(["palette", "bg"], bg)
+        data = %{@ok | "appearance" => appearance, "syntax" => %{}}
+        data = put_in(data, ["palette", "bg"], bg)
 
         assert {:ok, %{palette: %{changed: {:rgb, r, g, b}, new: new} = pal}} =
                  Theme.from_json(data)
 
         # Yellow is red and green; the new one is green above all.
         assert r > b and g > b and match?({:rgb, r, g, b} when g > r and g > b, new)
-        for colour <- [pal.changed, new], do: assert(contrast(colour, pal.bg) > 4.5)
+        for colour <- [pal.changed, new], do: assert(Color.contrast(colour, pal.panel) > 4.5)
       end
 
       own =
@@ -106,23 +156,8 @@ defmodule Geex.Theme.LoadTest do
       end
     end
 
-    # WCAG 2's: 4.5 is what it asks of a text.
-    defp contrast(one, other) do
-      [dark, light] = Enum.sort([luminance(one), luminance(other)])
-      (light + 0.05) / (dark + 0.05)
-    end
-
-    defp luminance({:rgb, r, g, b}) do
-      [r, g, b] =
-        for c <- [r, g, b], c = c / 255 do
-          if c <= 0.04045, do: c / 12.92, else: :math.pow((c + 0.055) / 1.055, 2.4)
-        end
-
-      0.2126 * r + 0.7152 * g + 0.0722 * b
-    end
-
     # A theme brought from elsewhere keeps to its own colours.
-    test "each of the catalog's themes has both, and draws code in them too" do
+    test "each of the catalog's themes has both, and draws code in them too; its tree is a little darker" do
       files = Path.wildcard("catalog/themes/*.json")
       assert length(files) == 15
 
@@ -133,6 +168,20 @@ defmodule Geex.Theme.LoadTest do
         assert theme.palette.changed in drawn, file
         assert theme.palette.new in drawn, file
         assert theme.palette.changed != theme.palette.new, file
+
+        # Darker than the files, and a picked row can be told from both.
+        %{bg: bg, panel: panel, picked: picked, fg: fg} = theme.palette
+        assert Color.contrast(panel, {:rgb, 0, 0, 0}) < Color.contrast(bg, {:rgb, 0, 0, 0}), file
+        for on <- [bg, panel], do: assert(Color.contrast(picked, on) > 1.1, file)
+        assert Color.contrast(fg, picked) > 3, file
+
+        # An older file of it, which names neither colour, gets the same or one near it.
+        {_, older} = pop_in(json, ["palette", "changed"])
+        {_, older} = pop_in(older, ["palette", "new"])
+        assert {:ok, %{palette: pal}} = Theme.from_json(older)
+
+        for {slot, hues} <- [changed: 25..65, new: 66..190],
+            do: assert(Color.hue(Map.fetch!(pal, slot)) in hues, file)
       end
     end
 

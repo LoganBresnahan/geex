@@ -12,7 +12,7 @@ undo, replay, collab, provenance, MCP export, and the dogfood loop all fall out 
 
 ## Where we are
 
-**Current (2026-12-13):** 2315 tests + 112 properties + 274 doctests green, `--warnings-as-errors`
+**Current (2026-12-13):** 2316 tests + 114 properties + 280 doctests green, `--warnings-as-errors`
 clean, under Elixir 1.20.5. The latest release is 0.10.0 (2026-12-12), naming the catalog's
 `catalog-v4`. What lands after it goes under "Unreleased" in [CHANGELOG.md](../CHANGELOG.md).
 
@@ -305,8 +305,9 @@ Orthogonal to the AI-layer staging above — this is the *"build the world well"
 - **Colour degradation** — truecolor → 256/16 colours on a terminal without truecolor: nothing
   detects what the terminal supports yet (no `COLORTERM` check), so a theme's truecolor reaches
   every terminal. The default "terminal" theme is the way around it today: its text is in the
-  terminal's 16 ANSI colours (only its tints are truecolor: the active line, the selection and a
-  search's other matches, blended from the background the terminal reports).
+  terminal's 16 ANSI colours (only its tints are truecolor: the active line, the selection, a
+  search's other matches, and what is around the files, blended from the background the terminal
+  reports).
 
 ### The command surface & shell (in flight — the minibuffer track)
 
@@ -549,9 +550,11 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
       Markdown, HTML, Elixir and HEEx are read by queries of geex's own. Left, when somebody misses
       them: a template in JavaScript, SQL in a string, the Markdown in Elixir's docs; and a block
       written across EEx tags, whose `else` and `end` aren't keywords.
-   - **For the next catalog** (and the geex that names it): Birds of Paradise's picked row, tree and links
-     in its Zed original's colours, in `catalog/themes` since 2026-12-13
-     ([adr/0023](adr/0023-theming-and-extension-loading.md)'s amendment).
+   - **For the next catalog** (and the geex that names it): Birds of Paradise's picked row and links in its
+     Zed original's colours, and the yellow and green each theme has for what git says, in `catalog/themes`
+     since 2026-12-13 ([adr/0023](adr/0023-theming-and-extension-loading.md)'s amendment,
+     [adr/0060](adr/0060-what-git-says-in-the-tree.md) §6). With the themes of `catalog-v4` geex works both
+     out from the theme, and the rest of the new look needs no catalog.
    - The user config (`config.toml`, [adr/0025](adr/0025-user-config-layer.md)) is still unbuilt;
      ADR-0023's `[grammars]` path line waits for it. `geex install ./path` is the offline path
      meanwhile.
