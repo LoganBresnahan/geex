@@ -168,8 +168,12 @@ defmodule Geex.Tree.Watcher do
   # (`.git`, `.hg`, `.svn`; a dot folder is watched like any other, BUG-25) and what git ignores
   # under `root`, and what can't be watched (`watchable?/1`); at most @max_dirs.
   @spec new_dirs(String.t(), [String.t()]) :: [String.t()]
-  def new_dirs(root, dirs), do: new_dirs(root, dirs, [])
+  def new_dirs(_root, []), do: []
 
+  def new_dirs(root, dirs),
+    do: new_dirs(if(Geex.Git.work_tree(root) == :ok, do: root), dirs, [])
+
+  # The root is nil where git has nothing to say of it.
   defp new_dirs(_root, [], acc), do: acc
 
   defp new_dirs(root, level, acc) do
@@ -186,24 +190,22 @@ defmodule Geex.Tree.Watcher do
       else: new_dirs(root, Enum.flat_map(level, &subdirs/1), acc)
   end
 
-  # Drop the paths git ignores under `root`. Outside a repository (or without git), none are.
+  # Drop the paths git ignores under `root`.
   defp not_ignored([], _root), do: []
+  defp not_ignored(paths, nil), do: paths
 
   defp not_ignored(paths, root) do
     ignored =
       paths
       |> Enum.chunk_every(500)
       |> Enum.flat_map(fn chunk ->
-        case System.cmd("git", ["-C", root, "check-ignore", "--" | chunk], stderr_to_stdout: true) do
+        case Geex.Git.run(["-C", root, "check-ignore", "--" | chunk]) do
           {out, 0} -> String.split(out, "\n", trim: true)
-          _none_or_no_repo -> []
+          _none -> []
         end
       end)
 
     paths -- ignored
-  rescue
-    # No git on the PATH.
-    ErlangError -> paths
   end
 
   # Nothing to watch, the root not there (a file opened in a folder that doesn't exist yet): no

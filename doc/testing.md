@@ -9612,3 +9612,59 @@ is no catalog release. What did change is in the changelog.
   properties + 269 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
 - **Not checked:** the maintainer's own terminal (Windows Terminal), where the cursor's colour is for them to
   see; macOS's.
+
+### 2026-12-13 — geex's git runs nothing a repository names, nor goes where it says (BUG-69, BUG-70, BUG-72, BUG-78, BUG-84, ADR-0060)
+
+- **The bugs, on 0.10.0 as installed:** opening a file in a repository whose `core.fsmonitor` names a program ran
+  it. That release's captAInHook payload, on the repositories below, ran something in 66 of 207 tries.
+- **Every call geex makes by itself,** on twelve repositories that each try it another way. One has a file
+  monitor, hooks, in files and named in its settings, five filters, a submodule with a filter of its own, a program
+  for Microsoft's git to ask which files there are, and an answer ready for geex's own question. The others have a
+  fetch run something: the remote's program, `ssh`, `ext::`, a `git://` proxy, an alias where a helper is looked
+  for, a bundle with a hook, a bundle over https that asks for a password. With git 2.20.5, 2.25.1, 2.28.0,
+  2.30.2, 2.34.1, 2.39.3, 2.44.0, 2.45.0 and 2.56.1, built for this, Microsoft's 2.56.1, which the second session
+  built, and Ubuntu's 2.43.0 as it is and as it was before it learned `GIT_NO_LAZY_FETCH`, each with a program
+  called `false` first on the PATH. Nothing ran, in 144 of 144. Asked as anybody would, the same gits ran something
+  in 125: the rest are ways they don't have.
+- **The payload** on the same repositories, before an agent's command and after it, once calling themselves
+  partial clones and once not, with the gits from 2.30 on: nothing ran, in 207 of 207. With 2.30.2 it doesn't look.
+- **Microsoft's own way to fetch** runs a program of that git's, which a repository can't name, so it was watched
+  for with `GIT_TRACE`. Listing the files, looking for ignored folders and asking what changed started it four times
+  each without its setting turned off, and not once with it.
+- **Hooks named in the settings,** from 2.54 on: `core.hooksPath` leaves them on. 2.56.1 runs one when it writes the
+  index, and none of geex's calls does: the index is the same after each, which a test holds.
+- **Each guard taken out, one at a time:** what it is there for ran. A test fails for each but
+  `remote.geex.mirror`, which takes a git before 2.29 to miss. The second session did the same, 109 times over
+  everything new, and what no test of ours noticed then has one now: a submodule's filter in the payload, where git
+  complains, a filtered link, how long the marker rests, and a folder beside that claims the repository.
+- **The folder a repository names** (BUG-78), in a private tmux, with `core.worktree` set to the folder above and to
+  one beside: 0.10.0 lists that folder, and `!pwd` says it; this checkout stays in the one opened. The same without
+  the setting. In 50 kinds of folders, which the second session thought of, the root, the files and a search are
+  0.10.0's: submodules, linked and moved work trees, bare repositories with work trees in them and beside them,
+  separate git folders, links, dotfiles kept in three ways, a `.git` that is broken or empty, git's own folder.
+  What differs is the folders whose repository names another, and a search, which failed where `.git` is broken,
+  and in a bare repository's folder left out the work trees in it. With this as git's editor, a commit in a
+  submodule has the submodule's root, as before.
+- **An index made by hand** (BUG-84), with `../xx/secret.txt` and `.git/config` among its names, in a private tmux:
+  0.10.0's tree has both, this checkout's neither. A repository whose `.git` is a file with Windows' line end is
+  taken in both; the first fix for BUG-78 had turned that one away.
+- **By the second session,** who was asked to get past it, and six times did. The first fix told git that no
+  protocol is allowed: on a git from before May 2024 an alias, a password helper and a hook still ran, and a
+  repository could answer geex's own question. Then the setting that stops a fetch before 2.29 left `git status`
+  without an answer in a clone whose `HEAD` was detached at its upstream. Then the two settings only Microsoft's
+  git has; looking into that one showed that the payload asked git's version with hooks still on, which that git
+  runs one for. Then that git's hook after a command, which runs when a bad setting has ended the command early.
+  Then the folder for the project (BUG-78), and last the names in an index made by hand (BUG-84).
+- **Past what is there now nothing ran,** in what it tried last: 3,198 settings, every documented one up to 2.56.1,
+  one at a time in geex's eight calls, on four gits; the same in repositories where git does fetch, 31,980 calls on
+  four gits; 48,000 rounds of about 190 settings at once, on six gits; 1,400 rounds of the payload; and 41
+  repositories made for it, on 13 gits.
+- **The whole suite on this step by itself:** 2253 tests + 110 properties + 270 doctests, 0 failures, twice, the
+  second with `--warnings-as-errors`.
+- **The tests that run git,** 336 of them on all the steps together, pass with 2.34.1, 2.39.3, the older 2.43.0,
+  2.44.0, 2.45.0, 2.56.1 and Microsoft's 2.56.1 first on the PATH too. With 2.20.5, 2.25.1, 2.28.0 and 2.30.2 some 50
+  fail: the colours and the payload's credit need 2.31, and the tests use commands that the oldest don't know. With
+  the tests changed to allow for that, the ones of the project's folder (BUG-78) pass on all four. One thing is
+  the git's: up to 2.28 a search of tracked files fails in a partial clone that lacks what git would fetch.
+- **Not checked:** a git before 2.31 on the payload's side beyond that it stays away; Windows' and Apple's builds
+  of git.

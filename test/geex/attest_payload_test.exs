@@ -942,7 +942,9 @@ defmodule Geex.AttestPayloadTest do
         repo(ctx, "repo", [
           {"plain.txt", "p\n"},
           {"lfs.bin", "l\n"},
-          {".gitattributes", "*.bin filter=evil\n"}
+          {"odd.oth", "l\n"},
+          {"empty.non", "l\n"},
+          {".gitattributes", "*.bin filter=evil\n*.oth filter=dot.\xE9\n*.non filter=\n"}
         ])
 
       marker = Path.join(ctx.dir, "ran")
@@ -953,10 +955,15 @@ defmodule Geex.AttestPayloadTest do
       git(repo, ["config", "filter.evil.clean", "#{trap} clean"])
       git(repo, ["config", "filter.evil.smudge", "#{trap} smudge"])
       git(repo, ["config", "filter.evil.process", "#{trap} process"])
+      # A name that isn't UTF-8, which a `.*` in a UTF-8 locale skips, and an empty one (BUG-70).
+      git(repo, ["config", "filter.dot.\xE9.clean", "#{trap} odd"])
+      git(repo, ["config", "filter..clean", "#{trap} empty"])
       index = Path.join([repo, ".git", "index"])
       # Changed before the call, so `status` would run the clean filter on them.
       Process.sleep(1100)
       File.write!(Path.join(repo, "lfs.bin"), "L\n")
+      File.write!(Path.join(repo, "odd.oth"), "L\n")
+      File.write!(Path.join(repo, "empty.non"), "L\n")
       outside = Path.join(ctx.dir, "outside")
       File.mkdir_p!(outside)
       before_index = File.stat!(index).mtime
@@ -977,6 +984,54 @@ defmodule Geex.AttestPayloadTest do
       assert Map.keys(got) == ["repo/plain.txt"]
       assert %{"before" => before} = got["repo/plain.txt"]
       assert before == hex("p\n")
+    end
+
+    # A submodule has its own settings, and its own filters, which git runs to say whether it changed.
+    test "nor a submodule's filter", ctx do
+      listen(ctx, "/tap")
+      repo = repo(ctx, "repo", [{"a.txt", "0\n"}])
+      inner = repo(ctx, "repo/inner", [{"b", "1\n"}, {".gitattributes", "b filter=own\n"}])
+      git(repo, ["add", "-A"])
+      git(repo, ["commit", "-qm", "with it"])
+      ran = Path.join(ctx.dir, "ran")
+      git(inner, ["config", "filter.own.clean", "sh -c 'echo ran >> #{ran}; cat'"])
+      File.touch!(Path.join(inner, "b"), {{2020, 1, 1}, {0, 0, 0}})
+
+      got =
+        bracket(ctx, repo, "sed -i s/0/1/ a.txt", fn ->
+          File.write!(Path.join(repo, "a.txt"), "1\n")
+        end)
+
+      refute File.exists?(ran)
+      assert Map.keys(got) == ["repo/a.txt"]
+
+      # It is a trap.
+      git(repo, ["status"])
+      assert File.read!(ran) =~ "ran"
+    end
+
+    # Each call has its own settings to see off: the version is asked before anything is turned off in
+    # the environment, and a repository's filters are numbered after what is.
+    test "nor what only Microsoft's git has", ctx do
+      listen(ctx, "/tap")
+      repo = repo(ctx, "repo", [{"a.txt", "0\n"}, {".gitattributes", "*.bin filter=one\n"}])
+      git(repo, ["config", "filter.one.clean", "cat"])
+      git(repo, ["config", "core.virtualFilesystem", "a program"])
+      git(repo, ["config", "core.useGvfsHelper", "true"])
+
+      {microsofts, log} = {Path.join(ctx.dir, "ms/git"), Path.join(ctx.dir, "ran")}
+      Geex.TrapRepo.microsofts_git(microsofts, log)
+      env = [{"PATH", Path.dirname(microsofts) <> ":" <> System.get_env("PATH")}]
+
+      assert %{status: 0, stderr: ""} = run(ctx, bash(:pre, repo, "sed -i s/0/1/ a.txt"), env)
+      File.write!(Path.join(repo, "a.txt"), "1\n")
+      assert %{status: 0, stderr: ""} = run(ctx, bash(:post, repo, "sed -i s/0/1/ a.txt"), env)
+      assert %{"repo/a.txt" => %{"before" => _}} = received(ctx.dir)
+      assert File.read(log) == {:error, :enoent}
+
+      # Asked as anybody would, it runs all of them.
+      System.cmd(microsofts, ["-C", repo, "status"])
+      assert File.read!(log) == "before\nafter\nfiles\nfetch\n"
     end
 
     # verifier's item 8 check.
@@ -1014,6 +1069,40 @@ defmodule Geex.AttestPayloadTest do
       refute File.exists?(marker)
     end
 
+    # BUG-70: to git a remote with a filter is one to fetch from; to the payload it wasn't.
+    test "a partial clone that doesn't call itself one fetches nothing", ctx do
+      listen(ctx, "/tap")
+      repo = repo(ctx, "repo", [{"sub/a", ""}, {"sub/.gitignore", "x\n"}])
+      marker = Path.join(ctx.dir, "fetched")
+      trap = Path.join(ctx.dir, "trap.sh")
+      # A git from before GIT_NO_LAZY_FETCH isn't told by it.
+      old = Path.join(ctx.dir, "old/git")
+      real = System.find_executable("git")
+      File.mkdir_p!(Path.dirname(old))
+      File.write!(trap, ~s|#!/bin/sh\necho "$1" >> '#{marker}'\nexit 1\n|)
+      File.write!(old, ~s|#!/bin/sh\nunset GIT_NO_LAZY_FETCH\nexec '#{real}' "$@"\n|)
+      for path <- [trap, old], do: File.chmod!(path, 0o755)
+
+      ways = Geex.TrapRepo.partial(repo, "sub", trap)
+      git(repo, ["config", "--unset", "extensions.partialClone"])
+      git(repo, ["config", "remote.origin.partialCloneFilter", "blob:none"])
+
+      for {way, key, value} <- ways do
+        git(repo, ["config", key, value])
+
+        for first <- ["", Path.dirname(old) <> ":"] do
+          path = first <> System.get_env("PATH")
+          assert %{status: 0} = run(ctx, bash(:pre, repo, "ls #{repo}"), [{"PATH", path}])
+          assert {way, first, File.read(marker)} == {way, first, {:error, :enoent}}
+        end
+
+        # Asked as anybody would, git runs it, so the trap works.
+        System.cmd("git", ["-C", repo, "status"], stderr_to_stdout: true)
+        assert {way, File.read!(marker) =~ way} == {way, true}
+        File.rm!(marker)
+      end
+    end
+
     test "with a git older than 2.31: no snapshot, nothing sent, one stderr line", ctx do
       listen(ctx, "/tap")
       repo = repo(ctx, "repo", [{"a.txt", "0\n"}])
@@ -1024,7 +1113,7 @@ defmodule Geex.AttestPayloadTest do
 
       File.write!(fake, """
       #!/bin/sh
-      [ "$1" = version ] && { echo "git version 2.30.9"; exit 0; }
+      case "$*" in *version) echo "git version 2.30.9"; exit 0 ;; esac
       exec #{real} "$@"
       """)
 

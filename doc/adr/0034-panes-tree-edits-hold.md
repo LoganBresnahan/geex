@@ -168,7 +168,8 @@ the hold.
 - **The root comes from the path you give geex:** `git -C <dir> rev-parse --show-toplevel`, where
   `<dir>` is the directory you named or the first file's directory; outside a repository, `<dir>`
   itself. With no path, the tree is hidden. The working directory doesn't work as a root, because
-  geex runs through mix from its own checkout.
+  geex runs through mix from its own checkout. *2026-12-13 (BUG-78):* a repository can't name another
+  folder for it ([ADR-0060](0060-what-git-says-in-the-tree.md) §1).
 - **The list comes from git:** inside a work tree,
   `git ls-files --cached --others --exclude-standard -z` (tracked files, plus untracked ones that
   aren't ignored). Outside a repository, it is a directory walk that skips dot-directories. (Capped

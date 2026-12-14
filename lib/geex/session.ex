@@ -197,8 +197,8 @@ defmodule Geex.Session do
 
   @doc """
   Record where geex was started (ADR-0034 §5): `path` is the directory named, or a file (its
-  directory is used). Sets `dir`, and `root` = `git -C dir rev-parse --show-toplevel`, or `dir`
-  outside a repository. Returns `%{dir, root}`.
+  directory is used). Sets `dir`, and `root`, the top of the repository it is in (`Geex.Git.top/1`), or
+  `dir` outside one. Returns `%{dir, root}`.
   """
   @spec set_start(String.t()) :: %{dir: String.t(), root: String.t()}
   def set_start(path) when is_binary(path) do
@@ -216,7 +216,7 @@ defmodule Geex.Session do
   defp dir_and_root(path) do
     full = Path.expand(path)
     dir = if Geex.Disk.dir?(full), do: full, else: Path.dirname(full)
-    {dir, git_root(dir) || dir}
+    {dir, Geex.Git.top(dir) || dir}
   end
 
   @doc "Where geex was started: `%{dir, root}`, each `nil` before `set_start/1`."
@@ -714,23 +714,6 @@ defmodule Geex.Session do
     Buffer.status(pid)
   catch
     :exit, _ -> nil
-  end
-
-  # The git work tree's top level, or nil (not a repository, or no git). Git's stderr is
-  # dropped: in the TUI the terminal belongs to the renderer.
-  defp git_root(dir) do
-    case System.find_executable("git") do
-      nil ->
-        nil
-
-      git ->
-        script = ~s|exec "$0" -C "$1" rev-parse --show-toplevel 2>/dev/null|
-
-        case System.cmd("sh", ["-c", script, git, dir]) do
-          {out, 0} -> String.trim(out)
-          _ -> nil
-        end
-    end
   end
 
   # Unregister-then-terminate, tolerant of two edge cases a *serialized* Session must not

@@ -179,6 +179,31 @@ defmodule Geex.TreeTest do
     assert Tree.list(dir) == [".gitignore", "new.ex", "tracked.ex"]
   end
 
+  # BUG-84: they were rows, a click on one opened the file, and the folders they are in were watched.
+  test "a name that an index made by hand has for a file elsewhere isn't listed", %{dir: dir} do
+    root = Path.join(dir, "root")
+    put(dir, "near.txt", "")
+    names = %{"xx/near.txt" => "../near.txt", "xxxx/config" => ".git/config"}
+    names = Map.merge(names, %{"xetc/hosts" => "/etc/hosts", "a/x/a.ex" => "a/./a.ex"})
+    for name <- ["a/a.ex" | Map.keys(names)], do: put(root, name, "")
+    git(root, ["init", "-q"])
+    git(root, ["add", "-A"])
+    for name <- Map.keys(names), do: File.rm!(Path.join(root, name))
+    assert Tree.list(root) == ["a/a.ex"]
+
+    index = Path.join(root, ".git/index")
+    # All but the checksum at its end.
+    entries = index |> File.read!() |> binary_slice(0..-21//1)
+    entries = Enum.reduce(names, entries, fn {name, to}, e -> String.replace(e, name, to) end)
+    File.write!(index, [entries, :crypto.hash(:sha, entries)])
+
+    {listed, 0} = System.cmd("git", ["-C", root, "ls-files"])
+    assert Enum.sort(String.split(listed)) == Enum.sort(["a/a.ex" | Map.values(names)])
+    put(root, "etc/hosts", "")
+    assert {files, []} = Tree.list_all(root)
+    assert Enum.sort(files) == ["a/a.ex", "etc/hosts"]
+  end
+
   # Writes 10,000 files and runs git over them: on a heavily loaded machine that took past
   # ExUnit's 60 s limit for a test.
   @tag timeout: 300_000

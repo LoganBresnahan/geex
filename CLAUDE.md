@@ -48,7 +48,8 @@ One Mix app, `:geex`, under `lib/geex/`:
   derives who last wrote each line, in runs; `Buffer.Doc` is the text, in pieces of whole lines only
   it knows of (ADR-0058)), `Geex.Session` (active-buffer pointer, the
   recent buffers, and each buffer's view-local cursor), `Geex.Reconcile` (file-watch marks an open buffer *behind*; a fast-forward or
-  save records the change as `:external` commands, merging with `git merge-file`, ADR-0034).
+  save records the change as `:external` commands, merging with `git merge-file`, ADR-0034), `Geex.Git`
+  (the one place geex starts git, ADR-0060).
 - **Projections** — `Geex.MCP.*` (Protocol is pure; HTTP is the loopback
   Bandit/Plug transport; tool categories: edits, `Operations`, `ViewActions`,
   `Grid`) — **frozen by ADR-0032**: keep it green, add no tools; and the TUI: `Geex.Loop` (+ `loop/`;
@@ -181,6 +182,13 @@ inject a stub via `Geex.Reconcile`'s `:start_watcher` option.
   a BEAM timer; the wall clock (`DateTime.utc_now`, `System.os_time`) is for timestamps, names
   and display only. This machine's wall clock jumps by about 86 s (captAInHook's
   `doc/platform.md`), and a duration taken from it can come out negative.
+- **geex's own git goes through `Geex.Git`**, which keeps it from running anything a repository
+  configures (no file monitor, filter, hook or fetch, BUG-69), and the repository from choosing the
+  project's folder (BUG-78, ADR-0060). `git_test.exs` sets the traps, makes every call, and fails on a git
+  started elsewhere. A new subcommand gets a trap there first.
+- **Programs are started by `Geex.Program`**, never `System.cmd` or `Port.open` (BUG-80, ADR-0035's
+  2026-12-13 amendment): the VM starts none once the folder it was started in was deleted, and
+  `Geex.Program` leaves that folder. `program_test.exs` fails on one started elsewhere.
 - **The user's files go through `Geex.Disk`**, never `File` (BUG-22, ADR-0035's 2026-11-18
   amendment): `File`'s calls share one OTP file server, and one that hangs stalls them all.
   geex's own files (its state, config and data directories) stay on `File`; `disk_test.exs`

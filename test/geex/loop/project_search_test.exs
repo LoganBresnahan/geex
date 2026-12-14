@@ -34,6 +34,11 @@ defmodule Geex.Loop.ProjectSearchTest do
     Session.set_start(root)
   end
 
+  # A bare repository as `root`'s `.git`.
+  defp bare(root) do
+    {_, 0} = System.cmd("git", ["init", "-q", "--bare", Path.join(root, ".git")])
+  end
+
   defp write(root, files) do
     for {path, text} <- files do
       full = Path.join(root, path)
@@ -129,6 +134,22 @@ defmodule Geex.Loop.ProjectSearchTest do
       assert Enum.any?(lines, &(&1 =~ "_build/b.txt:1:"))
       assert Enum.any?(lines, &(&1 =~ "x.log:1:"))
       assert Output.title(state.output, 0) =~ "search-all"
+    end
+
+    # git won't search untracked files and submodules both, and fails. And a column of its own before the
+    # text would be one of bytes (BUG-72).
+    test "a git set to go into submodules, or to say more of a match, searches as any other",
+         %{root: root} do
+      repo(root, %{"a.txt" => "needle\n"}, %{"new.txt" => "éé needle\n"})
+      new = {Path.join(root, "new.txt"), {{0, 3}, {0, 9}}}
+
+      for setting <- ["submodule.recurse=true", "grep.column=true", "color.ui=always"] do
+        {_, 0} = System.cmd("git", ["-C", root, "config" | String.split(setting, "=")])
+        state = editing(root, "a.txt") |> search("needle")
+        assert {setting, results(state)} == {setting, ["a.txt:1:needle", "new.txt:1:éé needle"]}
+        state = state |> key({:alt, ?n}) |> key({:alt, ?n})
+        assert {setting, {shown_path(), sel(state)}} == {setting, new}
+      end
     end
 
     test "the query quoted: ' $ ` and \\ are searched for as typed", %{root: root} do
@@ -227,6 +248,30 @@ defmodule Geex.Loop.ProjectSearchTest do
           assert state.shell == nil, start
           assert state.notice =~ ~r/home directory|above your home/, start
         end
+      after
+        System.put_env("HOME", old)
+      end
+    end
+
+    test "in a bare repository's folder: what is there, the work trees in it too", %{root: root} do
+      bare(root)
+      write(root, %{"main/a.txt" => "needle\n", "notes.txt" => "needle\n"})
+      Session.set_start(root)
+      state = editing(root, "notes.txt") |> search("needle")
+      assert Enum.sort(results(state)) == ["./main/a.txt:1:needle", "./notes.txt:1:needle"]
+    end
+
+    test "a home directory whose `.git` is a bare repository isn't searched", %{root: root} do
+      bare(root)
+      write(root, %{"a.txt" => "needle\n"})
+      Session.set_start(root)
+      old = System.get_env("HOME")
+      System.put_env("HOME", root)
+
+      try do
+        state = editing(root, "a.txt") |> search("needle")
+        assert results(state) == ["not searching all of this folder: git has no work tree here"]
+        assert Output.title(state.output, 0) =~ "exit 2"
       after
         System.put_env("HOME", old)
       end

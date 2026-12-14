@@ -143,9 +143,10 @@ defmodule Geex.Tree.WatcherTest do
   test "a directory made is watched at once with what's under it, but not what git ignores",
        %{root: root} do
     {_, 0} = System.cmd("git", ["init", "-q", root])
-    File.write!(Path.join(root, ".gitignore"), "/new/out/\n")
+    # git quotes a name that isn't ASCII unless told not to, and `été` went unrecognised.
+    File.write!(Path.join(root, ".gitignore"), "/new/out/\n/new/été/\n")
 
-    for d <- ["new/a/b", "new/out/deep", "new/.hidden", "new/.git/objects"],
+    for d <- ["new/a/b", "new/out/deep", "new/été/deep", "new/.hidden", "new/.git/objects"],
         do: File.mkdir_p!(Path.join(root, d))
 
     # A symlinked folder is never watched, so a link back up can't loop (BUG-24).

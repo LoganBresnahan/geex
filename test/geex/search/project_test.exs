@@ -116,7 +116,13 @@ defmodule Geex.Search.ProjectTest do
     refute Project.command(q, :project, false) =~ " -i "
     assert Project.command("x", :project, false) =~ ~r/^LC_ALL=C grep /
     assert Project.command("x", :all, false) =~ ~r/^LC_ALL=C grep /
-    refute Project.command("x", :project, true) =~ "LC_ALL"
+
+    # git runs as it is, and grep the same where the folder turns out not to be a work tree.
+    for mode <- [:project, :all] do
+      [git, grep] = Project.command("x", mode, true) |> String.split("; else ")
+      refute git =~ "LC_ALL"
+      assert grep == Project.command("x", mode, false) <> "; fi"
+    end
   end
 
   test "result lines: spaces, non-ASCII, ./ from grep, a colon in the text" do

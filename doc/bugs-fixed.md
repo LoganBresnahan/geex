@@ -8,6 +8,100 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-84 — An index made by hand puts files from outside the project in the tree  ✅ FIXED (2026-12-13)
+
+- **Status:** fixed 2026-12-13 (verification in testing.md). Found the same day by the second session, trying to
+  get past BUG-78's fix. In every release.
+- **Symptom:** a folder you were given has a `.git` whose index, the list of its files, was made by hand with names
+  such as `../../notes.txt` or `.git/config`. The tree has them as the project's files, and opens the one outside
+  when you pick it; the folders it is in are watched. Nothing is opened or run by itself.
+- **Cause (verified):** `git ls-files` prints the names an index has. git makes none of these, and refuses them in
+  a clone or a checkout, so geex took them all for names inside the project.
+- **Fix:** a name that leads out of the project, or into git's own folder, is left out.
+
+---
+
+## BUG-78 — A repository can choose the folder geex takes for the project  ✅ FIXED (2026-12-13)
+
+- **Status:** fixed 2026-12-13 (verification in testing.md). Found the same day by the second session, in its
+  last pass over BUG-69's fix. In every release.
+- **Symptom:** open a file in a folder whose `.git/config` sets `core.worktree` to another one, beside it or
+  above it, such as your home. The tree lists that one, a project search looks there, and a command you type
+  (`!make`) runs there. Nothing runs by itself. Like BUG-69, it takes a folder that came with its `.git`.
+- **Cause (verified):** geex takes for the root what `git rev-parse --show-toplevel` says, and that is whatever
+  the setting names.
+- **Fix:** the folder counts only if the repository it has is the one git found, and if what you opened is in
+  it. Otherwise the root is the folder you opened. And geex asks git about a project's files only where git has
+  that very folder for the work tree; anywhere else it is a folder outside git
+  ([ADR-0060](adr/0060-what-git-says-in-the-tree.md) §1).
+- **What was ruled out:** only asking git whether you are inside the work tree (`--is-inside-work-tree`). In a
+  folder above, such as your home, you are. And telling git the folder in every call (`GIT_WORK_TREE=.`), which
+  makes a work tree of a bare repository's folder: the tree then left out the real ones in it.
+
+---
+
+## BUG-72 — Project search fails when git is set to go into submodules  ✅ FIXED (2026-12-13)
+
+- **Status:** fixed 2026-12-13 (verification in testing.md). Found the same day, while setting traps for
+  BUG-69. Since there is a project search (0.7.0).
+- **Symptom:** with `submodule.recurse` set to true, as someone who works with submodules may have it for
+  every repository, `search-project` and `search-all` find nothing, and their pane says "fatal: --untracked
+  not supported with --recurse-submodules".
+- **Cause (verified):** that setting gives `git grep` a `--recurse-submodules`, and git refuses it together
+  with the untracked files geex asks for.
+- **Fix:** geex's git is told not to go into submodules, whatever the setting says. Their files aren't in the
+  tree either.
+- **Found with it:** with `grep.column` set, each result had git's column in it, which counts bytes, so it is off
+  where an `é` comes before the match. geex finds the match by itself, and the results are without it now.
+
+---
+
+## BUG-70 — The captAInHook payload could run a filter, or a fetch, that a repository names  ✅ FIXED (2026-12-13)
+
+- **Status:** fixed 2026-12-13 (verification in testing.md). Found the same day, by trying BUG-69's traps on
+  the payload. In every release since it credits shell commands (0.8.0).
+- **Symptom:** nothing you see. But `geex-attest.sh` looks at a git repository before an agent's shell
+  command is allowed to run, and one made for it could have that look run a program of its choosing.
+- **Cause (verified):** the payload empties every filter a repository names, and refuses a partial clone,
+  whose missing objects git fetches by running the remote's program. Both are found by name, and three names
+  got past: a filter whose name isn't UTF-8, where the locale is; a filter whose name is empty, which git
+  takes as well; and a remote with a `partialCloneFilter`, which to git is one to fetch from, whatever else
+  it says.
+- **Fix:** the names are listed in the C locale, an empty one too, and no git call fetches, whatever the
+  repository calls itself and whichever git it is
+  ([ADR-0032](adr/0032-listener-first-agent-integration.md)'s Bash credit, its last paragraph).
+- **What was ruled out:** allowing git no protocol, the first fix. The second session found three ways past it
+  for a git from before May 2024, among them a remote whose helper has no name.
+- **Found with it:** the file monitor was turned off with `false`, which a git before 2.36 takes for the name
+  of a program, and runs. And Microsoft's git, the one for very large repositories, has two settings more, for a
+  program that says which files there are and for one that fetches, and a hook before every command and after
+  it. The payload left the two on, and asked that git for its version before it turned hooks off; and the hook
+  after a command ran in spite of that when a bad setting had ended the command early.
+
+---
+
+## BUG-69 — Opening a file runs a program the repository names  ✅ FIXED (2026-12-13)
+
+- **Status:** fixed 2026-12-13 (verification in testing.md). Found the same day, while working out how to ask
+  git what changed. In every release.
+- **Symptom:** nothing you see. A folder whose `.git/config` sets `core.fsmonitor` to a program has it run
+  when you open a file there in geex, and again when a folder is made in it. It runs as you, with no
+  question asked. A clone doesn't carry its `.git/config`, so this takes a folder that came with its `.git`:
+  an unpacked archive, or a shared disk.
+- **Cause (verified):** geex asks git for the files of the tree (`ls-files`) and for what is ignored
+  (`check-ignore`), and both start the file monitor a repository names. In a partial clone that lacks a
+  `.gitignore`, they also fetched it, by running the program the repository names for that. Searching a home
+  directory kept in git started the monitor too, as the one search of tracked files only.
+- **Fix:** `Geex.Git` starts git for geex, and nowhere else does: no file monitor, no hook, no fetching, and for
+  the new question, what changed, no filter ([ADR-0060](adr/0060-what-git-says-in-the-tree.md) §1).
+- **What was ruled out:** asking git about a repository only once you have said you trust it, as some editors
+  do. The questions don't need anything a repository can configure, so there is nothing to decide.
+- **Found with it:** an ignored folder with an accent in its name was watched as if it weren't ignored, since
+  git gave its name in quotes. And with Microsoft's git, the one for very large repositories, the same took one of
+  two settings more, or a hook that it runs after a command, which no other git has. They are off too.
+
+---
+
 ## BUG-68 — A release doesn't carry the licences of what is in it  ✅ FIXED (2026-12-12)
 
 - **Status:** fixed 2026-12-12 (verification in testing.md). Found the same day, while 0.10.0 was being

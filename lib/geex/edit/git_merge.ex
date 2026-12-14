@@ -29,23 +29,15 @@ defmodule Geex.Edit.GitMerge do
   @spec merge(String.t(), String.t(), String.t()) ::
           {:ok, String.t(), non_neg_integer()} | {:error, term()}
   def merge(base, ours, theirs) when is_binary(base) and is_binary(ours) and is_binary(theirs) do
-    # `:git_executable` (app env) only so a test can see the no-git fallback.
-    case System.find_executable(Application.get_env(:geex, :git_executable, "git")) do
-      nil -> {:error, :no_git}
-      git -> in_private_dir(&run(git, &1, base, ours, theirs))
-    end
+    in_private_dir(&run(&1, base, ours, theirs))
   end
 
   # `git merge-file` exits with the number of conflicts (capped at 127), or 255 on an error.
-  # It runs under `sh` only to send git's stderr to /dev/null: in the TUI the terminal belongs
-  # to the renderer (invariant 4). The paths are arguments, never part of the script.
-  defp run(git, dir, base, ours, theirs) do
-    [o, b, t] =
-      for {name, text} <- [ours: ours, base: base, theirs: theirs], do: put(dir, name, text)
+  defp run(dir, base, ours, theirs) do
+    files = for {name, text} <- [ours: ours, base: base, theirs: theirs], do: put(dir, name, text)
 
-    script = ~s|exec "$0" merge-file -p -L buffer -L base -L disk "$1" "$2" "$3" 2>/dev/null|
-
-    case System.cmd("sh", ["-c", script, git, o, b, t]) do
+    case Geex.Git.run(["merge-file", "-p", "-L", "buffer", "-L", "base", "-L", "disk" | files]) do
+      :no_git -> {:error, :no_git}
       {merged, status} when status in 0..127 -> {:ok, merged, status}
       {_output, status} -> {:error, {:git_merge_file, status}}
     end

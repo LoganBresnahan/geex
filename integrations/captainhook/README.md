@@ -61,8 +61,8 @@ command did it, so geex says "while", never "by": `✎ claude-code/1a2b3c4d · w
 the status line, `(while Bash)` in the edits pane, a lighter `╎` in the gutter.
 
 It never runs anything a repository configures: every git call it makes turns off
-`core.fsmonitor`, empties the filter drivers and skips optional index writes, because it runs
-before the permission prompt, in repositories a command merely names. A file a filter driver
+`core.fsmonitor` and hooks, empties the filter drivers, fetches nothing and skips optional index
+writes, because it runs before the permission prompt, in repositories a command merely names. A file a filter driver
 handles (Git LFS) is therefore not credited, and a partial clone (which fetches missing objects
 by running its remote's program) isn't looked at all. It needs git 2.31 or newer; with an older
 git it credits no Bash changes and says so on stderr.

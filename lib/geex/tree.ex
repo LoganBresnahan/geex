@@ -277,13 +277,11 @@ defmodule Geex.Tree do
       end)
   end
 
-  # git's stderr is dropped: in the TUI the terminal belongs to the renderer. The deleted files
-  # are dropped in batches, in parallel.
+  # The deleted files are dropped in batches, in parallel.
   defp git_files(root) do
-    with git when is_binary(git) <- System.find_executable("git"),
-         script =
-           ~s|exec "$0" -C "$1" ls-files --cached --others --exclude-standard -z 2>/dev/null|,
-         {out, 0} <- System.cmd("sh", ["-c", script, git, root]) do
+    list = ["-C", root, "ls-files", "--cached", "--others", "--exclude-standard", "-z"]
+
+    with :ok <- Geex.Git.work_tree(root), {out, 0} <- Geex.Git.run(list) do
       # A file (a link to one included: `regular?` follows it), or a link to a folder, which git
       # lists as one entry (BUG-24); anything else (deleted, a link naming nothing) is dropped.
       {files, links} =
@@ -317,6 +315,7 @@ defmodule Geex.Tree do
     full = Path.join(root, path)
 
     cond do
+      astray?(path) -> :skip
       Geex.Disk.regular?(full) -> {:file, path}
       link?(full) and Geex.Disk.dir?(full) -> {:link, path}
       true -> :skip
@@ -324,6 +323,10 @@ defmodule Geex.Tree do
   end
 
   defp link?(full), do: match?({:ok, %{type: :symlink}}, Geex.Disk.lstat(full))
+
+  # A name that leads out of the project, or into git's own folder. git makes none, and takes none from
+  # another repository, but it lists those of an index made by hand (BUG-84).
+  defp astray?(path), do: path |> String.split("/") |> Enum.any?(&(&1 in ["", ".", "..", ".git"]))
 
   # Breadth-first from `dirs`, a level of directories at a time, each listed in a process of its
   # own (the file calls run in parallel on the VM's dirty IO schedulers): the files and the
@@ -337,7 +340,8 @@ defmodule Geex.Tree do
     {files, links, subdirs} =
       dirs
       |> Task.async_stream(&entries(root, &1), ordered: false, timeout: :infinity)
-      |> Enum.reduce({files, links, []}, fn {:ok, {found, linked, sub}}, {files, links, subdirs} ->
+      |> Enum.reduce({files, links, []}, fn {:ok, {found, linked, sub}},
+                                            {files, links, subdirs} ->
         {found ++ files, linked ++ links, sub ++ subdirs}
       end)
 

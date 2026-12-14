@@ -257,16 +257,22 @@ fi
 
 # git without running anything a repository configures (ADR-0032's amendment, as built: the
 # maintainer's word, 2026-11-19). This runs before the permission prompt, in trees a command
-# merely names, so: no fsmonitor; no lazy fetch (a partial clone fetching a missing object runs
-# its remote's program: GIT_NO_LAZY_FETCH, and a partial clone is refused outright, for gits
-# older than that variable); every filter driver the tree's config names (repository, global or
-# system) emptied, so neither `status` nor `cat-file --filters` runs one; no optional index
-# writes. Set through git's GIT_CONFIG_* variables (git 2.31 or newer, checked first), so a
-# driver's name is never quoted into a command line, and any git it starts gets them too.
+# merely names, so: no fsmonitor; no hook; no lazy fetch (a partial clone fetching a missing
+# object runs its remote's program, or another of the repository's choosing: a tree that calls
+# itself one is refused outright, and in any other a fetch is turned off); every filter driver the
+# tree's config names (repository, global or system) emptied, so neither `status` nor `cat-file
+# --filters` runs one; no optional index writes. Set through git's GIT_CONFIG_* variables (git
+# 2.31 or newer, checked first), so a driver's name is never quoted into a command line, and any
+# git it starts gets them too. `Geex.Git` is the same for what geex itself asks git.
 
-# git 2.31 or newer: older gits ignore GIT_CONFIG_COUNT, and would run all of the above.
+# git 2.31 or newer: older gits ignore GIT_CONFIG_COUNT, and would run all of the above. Microsoft's
+# git has a hook that it runs before any command, this one too, and one that it runs after, even when a
+# bad setting ends it before it has read where the hooks are. So: `-c`, and, for every git from here on,
+# the variable that tells it a hook is at work already.
 git_new_enough() {
-  v=$(git version 2>/dev/null) || return 1
+  COMMAND_HOOK_LOCK=true
+  export COMMAND_HOOK_LOCK
+  v=$(git -c core.hooksPath=/dev/null version 2>/dev/null) || return 1
   v=${v#git version }
   major=${v%%.*}
   rest=${v#*.}
@@ -276,30 +282,48 @@ git_new_enough() {
   [ "$major" -gt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -ge 31 ]; }
 }
 
-# Before any git call: fsmonitor off, no lazy fetch, everywhere.
+# Before any git call, everywhere: no fsmonitor (nothing, not `false`, which a git before 2.36
+# takes for the name of a program), no hook, no lazy fetch. A git from before May 2024 may not
+# know GIT_NO_LAZY_FETCH; its `git fetch` ends as it reads its settings, on a yes or no that is
+# neither (BUG-70). The last two are Microsoft's git's alone: a program that says which files there
+# are, and one that fetches.
 git_quiet() {
   GIT_NO_LAZY_FETCH=1
-  GIT_CONFIG_COUNT=1
-  GIT_CONFIG_KEY_0=core.fsmonitor
-  GIT_CONFIG_VALUE_0=false
-  export GIT_NO_LAZY_FETCH GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+  GIT_CONFIG_COUNT=5
+  GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=
+  GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null
+  GIT_CONFIG_KEY_2=fetch.prune GIT_CONFIG_VALUE_2=geex-never-fetches
+  GIT_CONFIG_KEY_3=core.virtualFilesystem GIT_CONFIG_VALUE_3=
+  GIT_CONFIG_KEY_4=core.useGvfsHelper GIT_CONFIG_VALUE_4=false
+  export GIT_NO_LAZY_FETCH GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 \
+    GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1 GIT_CONFIG_KEY_2 GIT_CONFIG_VALUE_2 \
+    GIT_CONFIG_KEY_3 GIT_CONFIG_VALUE_3 GIT_CONFIG_KEY_4 GIT_CONFIG_VALUE_4
 }
 
 # Ready the environment for work tree $1, in this shell: its filter drivers emptied. Status 1,
 # and nothing to run there, for a partial clone. `git config` only reads.
+#
+# The names are looked for in the C locale: in a UTF-8 one a `.*` skips a name that isn't UTF-8, and
+# `sort -u` can take two names for one, so a filter would run (BUG-70). Each comes after an `=`, so
+# that an empty one, which git takes too, isn't lost.
 gs_root=""
 gs_enter() {
   gs_root=""
   [ -z "$(git -C "$1" config --get extensions.partialclone 2>/dev/null)" ] || return 1
-  if git -C "$1" config --type=bool --get-regexp '^remote\..*\.promisor$' 2>/dev/null |
-    grep -q ' true$'; then
+  if LC_ALL=C git -C "$1" config --type=bool --get-regexp '^remote\..*\.promisor$' 2>/dev/null |
+    LC_ALL=C grep -q ' true$'; then
     return 1
   fi
-  names=$(git -C "$1" config --name-only --get-regexp '^filter\.' 2>/dev/null |
-    sed -n 's/^filter\.\(.*\)\.[^.]*$/\1/p' | sort -u)
-  i=1
+  names=$(
+    LC_ALL=C
+    export LC_ALL
+    git -C "$1" config --name-only --get-regexp '^filter\.' 2>/dev/null |
+      sed -n 's/^filter\.\(.*\)\.[^.]*$/=\1/p' | sort -u
+  )
+  # After the five of git_quiet.
+  i=5
   while IFS= read -r name; do
-    [ -n "$name" ] || continue
+    case $name in =*) name=${name#=} ;; *) continue ;; esac
     for key in clean smudge process; do
       eval "GIT_CONFIG_KEY_$i=\"filter.\$name.\$key\" GIT_CONFIG_VALUE_$i=; export GIT_CONFIG_KEY_$i GIT_CONFIG_VALUE_$i"
       i=$((i + 1))
@@ -351,7 +375,7 @@ in_root() {
 bash_pre() {
   command -v git >/dev/null 2>&1 || exit 0
   if ! git_new_enough; then
-    echo "geex-attest: $(git version 2>/dev/null) is older than 2.31; Bash changes aren't credited" >&2
+    echo "geex-attest: git version $v is older than 2.31; Bash changes aren't credited" >&2
     exit 0
   fi
   git_quiet

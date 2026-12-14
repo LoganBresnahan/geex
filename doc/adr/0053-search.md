@@ -9,6 +9,8 @@
   **Amended 2026-11-23 by [ADR-0042](0042-shell-commands.md)'s amendment of that date** (accepted,
   built the same day): `Alt+N` also steps a `!` command's locations, the list started last winning; a
   project search's result lines are resolved off the loop (BUG-26).
+  **Amended 2026-12-13 by [ADR-0060](0060-what-git-says-in-the-tree.md) §1:** the project search's
+  `git grep` runs nothing the repository configures.
 - **Date:** 2026-11-12
 - **Amends:** [ADR-0028](0028-editor-shell-and-minibuffer.md) (the minibuffer's search mode,
   "incremental search is the next mode"), [ADR-0042](0042-shell-commands.md) (the output pane

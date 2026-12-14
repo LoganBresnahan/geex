@@ -6,7 +6,8 @@
   that keeps the line count marks only the lines it changed; 2026-11-13: each agent session's
   marks and edits rows in its own colour; 2026-11-18, accepted and built 2026-11-19: an agent's
   Bash changes credited "while"; 2026-12-12 by
-  [ADR-0058](0058-the-document-in-pieces-undo-from-a-kept-state.md): the blame is kept in runs). For open
+  [ADR-0058](0058-the-document-in-pieces-undo-from-a-kept-state.md): the blame is kept in runs; 2026-12-13:
+  the ways past "nothing a repository configures runs" closed, BUG-70). For open
   buffers, step b's disk-wins merge and the pending table are superseded by
   [ADR-0034](0034-panes-tree-edits-hold.md) (buffers hold; `git merge-file`; held attestations)
 - **Date:** 2026-10-14
@@ -816,3 +817,16 @@ these supersede the step 2 text and the bullets above where they differ):**
   captAInHook's budget (the first batch's timeout lands after the hashing), and the kill loses
   most of that call's credits unspooled (`verifier`: 150 files, 8 delivered). Probing each geex
   in the background at the start of PostToolUse would close it; not built.
+  **More ways in, closed 2026-12-13** (BUG-70). Where the locale is UTF-8, a filter whose name
+  isn't UTF-8 wasn't among those found, and ran. Nor was one whose name is empty, which git takes as
+  well. And to git any remote with a `partialCloneFilter` is one to fetch from, where the payload
+  looked for one called a promisor. The names are now listed in the C locale, an empty one too, and a
+  partial clone that isn't refused fetches nothing either: a git that doesn't know `GIT_NO_LAZY_FETCH`
+  ends its `git fetch` on a setting that is neither a yes nor a no (`fetch.prune`), as it begins. Hooks
+  are off besides (`core.hooksPath=/dev/null`), and the file monitor is set to nothing: a git before
+  2.36 took `false` for the name of a program. Microsoft's git, the one for very large repositories, has
+  two settings of its own, for a program that says which files there are and for one that fetches, which
+  are off now too. It also has a hook before every command and one after, so the payload asks even git's
+  version without hooks, and tells that git that one is at work already (`COMMAND_HOOK_LOCK`): when a bad
+  setting ends a command early, the one after ran all the same.
+  geex's own git keeps the same rule ([ADR-0060](0060-what-git-says-in-the-tree.md) §1 has the reasons).

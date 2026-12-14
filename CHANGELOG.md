@@ -6,6 +6,17 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 
 ## Unreleased
 
+### Security
+
+- **Opening a file no longer runs what its repository says to.** A folder you were sent, with a `.git` made
+  for it, could have geex run a program as soon as you opened a file there: git starts one its configuration
+  names, and geex asks git which files there are. It now asks in a way that starts nothing (BUG-69, ADR-0060).
+  The captAInHook script, which looks at a repository before an agent's shell command runs, kept to this
+  already, but for a few odd cases (BUG-70, ADR-0032). **Update geex if you open folders from others.**
+- **Nor does such a repository choose the folder you are in.** One that named another for its files, your home
+  say, had the tree show that one, and the commands you type (`!`) ran there (BUG-78, ADR-0060). Nor can it put
+  files from outside the folder in the tree (BUG-84).
+
 ### Changed
 
 - **Birds of Paradise looks more like it does in Zed.** The row you are on in the tree, the edits pane and
@@ -16,6 +27,8 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 
 ### Fixed
 
+- **Project search works when git is set to go into submodules** (`submodule.recurse`). It failed for every
+  query (BUG-72).
 - **A release carries the licences of what is in it.** geex's own, and those of Erlang/OTP, Elixir,
   OpenSSL, the packages and the Rust crates it is made of, each with its version: `LICENSE`, `NOTICE` and
   `licenses/` in each version's folder. No release had any (BUG-68, ADR-0041).

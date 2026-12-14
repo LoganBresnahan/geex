@@ -7,11 +7,12 @@ defmodule Geex.Search.Project do
 
   - **`search-project`**: in a git work tree, `git grep` over the tracked files and the untracked
     ones git doesn't ignore (Q11), the common generated directories left out; outside one, `grep -r`
-    leaving the same directories out.
+    leaving the same directories out. Which of the two it is, the command asks git (`command/4`).
   - **`search-all`**: everything: in git, ignored files too; outside, every file.
   - Plain text (`-F`), binary files skipped (`-I`), line numbers (`-n`); smart case as the file's
-    search has it (`-i` when the query has no capital, `Geex.Search.capital?/1`). git's paths come
-    unquoted (`core.quotePath=false`), so a name with a space or an `é` reads as it is (R13).
+    search has it (`-i` when the query has no capital, `Geex.Search.capital?/1`). git runs as geex
+    always runs it (`Geex.Git.words/1`): nothing the repository configures runs (BUG-69), and its
+    paths come unquoted, so a name with a space or an `é` reads as it is (R13).
   - Case folding with `-i` follows the system's locale (Q15): under the bare `C` locale only A–Z
     fold. It isn't forced.
   """
@@ -23,16 +24,36 @@ defmodule Geex.Search.Project do
   def excluded, do: @excluded
 
   @doc """
-  The shell command for searching `root` for `query`: `mode` `:project` or `:all`, `git?` whether
-  `root` is a git work tree.
+  The shell command that searches the folder it runs in for `query`: `mode` `:project` or `:all`, `git?`
+  whether there is a `.git` in it. With one, the shell asks git whether the folder is a work tree's top
+  (`Geex.Git.work_tree/1`), and searches it like one outside git if it isn't: the key loop, which makes
+  the command, can't wait for git.
 
-      iex> Geex.Search.Project.command("it's", :all, true)
-      "git -c core.quotePath=false grep -n -I -F -i --untracked --no-exclude-standard -e 'it'\\\\''s' -- ."
       iex> Geex.Search.Project.command("Foo", :all, false)
       "LC_ALL=C grep -rnI -F -e 'Foo' ."
+      iex> ["if [ " <> _, "then " <> git, "else " <> grep, "fi"] =
+      ...>   Geex.Search.Project.command("it's", :all, true) |> String.split("; ")
+      iex> String.replace(git, Enum.join(Geex.Git.words([]), " "), "git")
+      "git grep -n -I -F -i --untracked --no-exclude-standard -e 'it'\\\\''s' -- ."
+      iex> grep
+      "LC_ALL=C grep -rnI -F -i -e 'it'\\\\''s' ."
   """
   @spec command(String.t(), :project | :all, boolean(), keyword()) :: String.t()
-  def command(query, mode, git?, opts \\ []) do
+  def command(query, mode, git?, opts \\ [])
+
+  def command(query, mode, false, opts), do: search(query, mode, false, opts)
+
+  def command(query, mode, true, opts) do
+    # Never all that is in a home directory (`plan/4`).
+    outside =
+      if Keyword.get(opts, :untracked, true),
+        do: search(query, mode, false, opts),
+        else: "echo 'not searching all of this folder: git has no work tree here'; exit 2"
+
+    "if #{Geex.Git.work_tree_test()}; then #{search(query, mode, true, opts)}; else #{outside}; fi"
+  end
+
+  defp search(query, mode, git?, opts) do
     # Smart case, but never -i for a query that isn't UTF-8: git refuses such a pattern under -i
     # ("UTF-8 error"), and an invalid byte matches only itself, as in the file's search.
     case_flag =
@@ -44,14 +65,14 @@ defmodule Geex.Search.Project do
     words =
       case {git?, mode} do
         {true, :project} ->
-          ["git", "-c", "core.quotePath=false", "grep", "-n", "-I", "-F"] ++
+          Geex.Git.words(["grep", "-n", "-I", "-F"]) ++
             case_flag ++
             untracked ++
             ["-e", shell_quote(query), "--", "."] ++
             Enum.map(@excluded, &shell_quote(":(exclude,glob)**/" <> &1 <> "/**"))
 
         {true, :all} ->
-          ["git", "-c", "core.quotePath=false", "grep", "-n", "-I", "-F"] ++
+          Geex.Git.words(["grep", "-n", "-I", "-F"]) ++
             case_flag ++
             untracked ++ ["--no-exclude-standard", "-e", shell_quote(query), "--", "."]
 
