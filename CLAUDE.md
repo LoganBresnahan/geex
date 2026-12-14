@@ -60,7 +60,8 @@ One Mix app, `:geex`, under `lib/geex/`:
   `TerminalIO` (`:prim_tty`, no NIF), `Input.Parser`, `Minibuffer`, `Layout` (pure: where
   the tree, the file panes and the edits pane go), `Loop.Panes` (pure: the split file panes
   and each one's tabs, ADR-0038), `Loop.Mouse` (pure: where a mouse event lands, ADR-0039), `Loop.Settings` (the `Alt+Y` view, ADR-0040), `Loop.Bindings` (pure: which named command each key runs, translated as a key arrives, ADR-0047), `Geex.Finder` (`Alt+F`'s fuzzy file ranking, run off the loop), `Geex.Tree` (the tree's files, from `git
-  ls-files`; `Tree.Watcher` re-reads them as files come and go), and `Geex.Edits` (the in-memory edits list behind the edits pane, ADR-0034).
+  ls-files`; `Tree.Watcher` re-reads them as files come and go; `Tree.Marker` asks `git status` what
+  changed and `Tree.Marks`, pure, says it of a row, ADR-0060), and `Geex.Edits` (the in-memory edits list behind the edits pane, ADR-0034).
 - **Capabilities** — `Geex.Highlight.*` (tree-sitter-on-wasm via the sibling path dep
   `../tree_sitter_wasm`; a `Reactor` per buffer keeps the file's syntax tree, `Syntax`, which a frame
   asks about the rows it shows, and `Injections` finds the languages inside another, ADR-0059),
@@ -121,7 +122,7 @@ One Mix app, `:geex`, under `lib/geex/`:
 
 ```sh
 mix compile --warnings-as-errors   # the bar locally, Elixir 1.20's type warnings too; ci.yml runs it and the suite on every push
-mix test                           # ~2210 tests + ~110 properties + ~270 doctests, ~75s; green TWICE is the ship bar
+mix test                           # ~2310 tests + ~110 properties + ~270 doctests, ~75s; green TWICE is the ship bar
 mix test --warnings-as-errors      # CI's form: a warning in a test file fails it too
 mix test test/geex/mcp/grid_test.exs
 GEEX_PROPERTY_RUNS=10000 mix test --only property   # a deep run of the properties (ADR-0044)
@@ -186,9 +187,6 @@ inject a stub via `Geex.Reconcile`'s `:start_watcher` option.
   configures (no file monitor, filter, hook or fetch, BUG-69), and the repository from choosing the
   project's folder (BUG-78, ADR-0060). `git_test.exs` sets the traps, makes every call, and fails on a git
   started elsewhere. A new subcommand gets a trap there first.
-- **Programs are started by `Geex.Program`**, never `System.cmd` or `Port.open` (BUG-80, ADR-0035's
-  2026-12-13 amendment): the VM starts none once the folder it was started in was deleted, and
-  `Geex.Program` leaves that folder. `program_test.exs` fails on one started elsewhere.
 - **The user's files go through `Geex.Disk`**, never `File` (BUG-22, ADR-0035's 2026-11-18
   amendment): `File`'s calls share one OTP file server, and one that hangs stalls them all.
   geex's own files (its state, config and data directories) stay on `File`; `disk_test.exs`

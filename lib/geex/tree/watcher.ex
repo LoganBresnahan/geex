@@ -6,13 +6,18 @@ defmodule Geex.Tree.Watcher do
 
   Each read of the tree (`Geex.Loop`'s reader process) hands over the directories that hold the
   files it listed, with `watch/4`. This process watches those, the root, and each one's
-  immediate subdirectories (a dot folder too, never `.git`, `.hg`, `.svn` or a symlinked one,
-  BUG-24/25), **without** recursion: an ignored tree like
-  `_build/`, `deps/` or `.git/` is never descended into, while a new directory beside the files
+  immediate subdirectories (a dot folder too, never a version control folder or a symlinked one,
+  BUG-24/25), **without** recursion: an ignored tree like `_build/` or `deps/` is never descended
+  into, while a new directory beside the files
   is seen as soon as it is made. A create, delete or move there sends the loop
   `{:geex_tree_changed, root}` once, `delay_ms` after the first event of a burst; the loop reads
   the files again, off the loop (ADR-0035), and that read hands over the new directories.
-  Changes to a file's content don't move the tree and are not reported.
+
+  A change to a file's content doesn't move the tree, but may be one git has something to say about.
+  Nor does one in the folder git keeps the repository in (`Geex.Git.dir/1`, watched too, without its
+  subdirectories), where a commit leaves its traces and no other file changes. Either sends
+  `{:geex_tree_touched, root}`, once a burst, unless the burst is already a `:geex_tree_changed`
+  ([ADR-0060](../../../doc/adr/0060-what-git-says-in-the-tree.md)).
 
   A directory made (or moved in) is watched at once with everything under it that git doesn't
   ignore, and stays watched while it exists, even empty: `mkdir -p a/b`, then a file in `a/b`
@@ -32,7 +37,9 @@ defmodule Geex.Tree.Watcher do
 
   @max_dirs 4096
   @default_delay_ms 150
-  @tree_events [:created, :deleted, :moved_to, :moved_from]
+
+  # What `file_system` calls them on Linux, then on macOS (BUG-71).
+  @tree_events [:created, :deleted, :moved_to, :moved_from, :removed, :renamed]
 
   def start_link(opts \\ []) do
     GenServer.start_link(__MODULE__, opts, name: Keyword.get(opts, :name, __MODULE__))
@@ -70,10 +77,13 @@ defmodule Geex.Tree.Watcher do
        root: nil,
        notify: nil,
        dirs: nil,
+       # Where git keeps the repository.
+       git: nil,
        # Directories made since the root was set, and what was under them (`new_dirs/2`).
        made: [],
        worker: nil,
-       timer: nil,
+       # What the burst under way will be told as: `:changed`, `:touched`, or nil for none.
+       burst: nil,
        failures: 0,
        warned: false,
        delay_ms: Keyword.get(opts, :delay_ms, @default_delay_ms),
@@ -84,14 +94,18 @@ defmodule Geex.Tree.Watcher do
   @impl true
   def handle_cast({:watch, root, rel_dirs, notify}, state) do
     made = if state.root == root, do: Enum.filter(state.made, &watchable?/1), else: []
-    state = %{state | notify: notify, made: made}
+    git = Geex.Git.dir(root)
+    state = %{state | notify: notify, made: made, git: git}
+    besides = if git && watchable?(git), do: [git], else: []
 
     dirs =
       case watch_dirs(root, rel_dirs) do
         {:ok, dirs} ->
-          Enum.sort(Enum.uniq(dirs ++ made))
+          Enum.sort(Enum.uniq(dirs ++ made ++ besides))
 
         {:capped, n, dirs} ->
+          dirs = Enum.sort(Enum.uniq(dirs ++ besides))
+
           if state.dirs != dirs,
             do: Logger.warning("geex tree: #{root} has #{n} directories; only its top is watched")
 
@@ -107,21 +121,28 @@ defmodule Geex.Tree.Watcher do
   def handle_info({:file_event, worker, {path, events}}, %{worker: worker} = state) do
     state = %{state | failures: 0}
 
-    state =
-      if :isdir in events and Enum.any?(events, &(&1 in [:created, :moved_to])),
-        do: made_dir(state, Path.expand(path)),
-        else: state
+    cond do
+      state.git && String.starts_with?(path, state.git <> "/") ->
+        # Of an index in two, git sets the larger part's date whenever it reads it, so geex's own
+        # question would bring the next one, without end. When the index changes, `index` does.
+        if String.starts_with?(Path.basename(path), "sharedindex."),
+          do: {:noreply, state},
+          else: {:noreply, burst(state, :touched)}
 
-    if state.timer == nil and Enum.any?(events, &(&1 in @tree_events)) do
-      {:noreply, %{state | timer: Process.send_after(self(), :changed, state.delay_ms)}}
-    else
-      {:noreply, state}
+      Enum.any?(events, &(&1 in @tree_events)) ->
+        made? = :isdir in events and Enum.any?(events, &(&1 in [:created, :moved_to]))
+        state = if made?, do: made_dir(state, Path.expand(path)), else: state
+        {:noreply, burst(state, :changed)}
+
+      true ->
+        {:noreply, burst(state, :touched)}
     end
   end
 
-  def handle_info(:changed, state) do
-    if state.notify, do: send(state.notify, {:geex_tree_changed, state.root})
-    {:noreply, %{state | timer: nil}}
+  def handle_info(:burst, state) do
+    message = if state.burst == :changed, do: :geex_tree_changed, else: :geex_tree_touched
+    if state.notify, do: send(state.notify, {message, state.root})
+    {:noreply, %{state | burst: nil}}
   end
 
   # The worker stopped: `inotifywait` exited, as it does when a directory it was given is gone
@@ -146,6 +167,15 @@ defmodule Geex.Tree.Watcher do
   end
 
   def handle_info(_msg, state), do: {:noreply, state}
+
+  # One message a burst: that the tree changed says that its files were touched too, since a read of
+  # the tree asks git about them.
+  defp burst(%{burst: nil} = state, kind) do
+    Process.send_after(self(), :burst, state.delay_ms)
+    %{state | burst: kind}
+  end
+
+  defp burst(state, kind), do: if(kind == :changed, do: %{state | burst: kind}, else: state)
 
   # A directory was made or moved in: watch it and what's under it now, so files written there
   # later are seen whether or not a read has listed one yet. Its own subdirectories made later

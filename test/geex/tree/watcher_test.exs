@@ -48,8 +48,9 @@ defmodule Geex.Tree.WatcherTest do
     Watcher.watch(w, root, Watcher.dirs_of(["README.md", "lib/geex/a.ex"]), self())
     assert_receive {:started, _worker, dirs}
 
-    # `_build` and `empty` are seen (a new file in them shows up), `_build/dev` and `.git` are not.
-    assert dirs == [root | Enum.map(["_build", "empty", "lib", "lib/geex"], &Path.join(root, &1))]
+    # `_build` and `empty` are seen (a new file in them shows up), `_build/dev` isn't. `.git` is for
+    # what git does (ADR-0060), not what is under it.
+    assert dirs == [root | Enum.map(~w(.git _build empty lib lib/geex), &Path.join(root, &1))]
 
     # The same directories again: the same worker (once the cast is handled, no restart came).
     Watcher.watch(w, root, ["lib/geex", "."], self())
@@ -57,24 +58,96 @@ defmodule Geex.Tree.WatcherTest do
     refute_received {:started, _, _}
   end
 
-  test "a burst of creates, deletes and moves is one message; a file's edits are none",
+  # Sends the watcher `events`, each a path under `root` and what happened, as one burst: it finds
+  # them all waiting. Returns what it told, once nothing more can come.
+  defp told(w, worker, root, events) do
+    :sys.suspend(w)
+    for {path, what} <- events, do: send(w, {:file_event, worker, {Path.join(root, path), what}})
+    :sys.resume(w)
+    Geex.Wait.until(fn -> :sys.get_state(w).burst == nil end)
+    told()
+  end
+
+  defp told do
+    receive do
+      {kind, _root} when kind in [:geex_tree_changed, :geex_tree_touched] -> [kind | told()]
+    after
+      0 -> []
+    end
+  end
+
+  test "a burst of creates, deletes and moves is one message; so is one of a file's edits",
        %{root: root} do
-    w = start(start_worker: stub(self()), delay_ms: 20)
+    w = start(start_worker: stub(self()), delay_ms: 0)
     Watcher.watch(w, root, ["."], self())
     assert_receive {:started, worker, _dirs}
 
-    send(w, {:file_event, worker, {Path.join(root, "a.txt"), [:modified, :closed]}})
-    refute_receive {:geex_tree_changed, _}, 60
+    gone = [:deleted, :moved_from, :removed]
+    came = [:created, :moved_to, :renamed]
 
-    for events <- [[:created], [:deleted], [:moved_to], [:moved_from], [:created, :isdir]],
-        do: send(w, {:file_event, worker, {Path.join(root, "x"), events}})
+    # macOS says `:removed` and `:renamed` (BUG-71).
+    for what <- came ++ gone,
+        do: assert({what, told(w, worker, root, [{"x", [what]}])} == {what, [:geex_tree_changed]})
 
-    assert_receive {:geex_tree_changed, ^root}
-    refute_receive {:geex_tree_changed, _}, 60
+    edit = {"a.txt", [:modified, :closed]}
+    assert told(w, worker, root, [edit, edit, edit]) == [:geex_tree_touched]
+
+    # The read that a change of the tree brings asks git too, so that is all there is to say.
+    burst = [edit | for(what <- came ++ gone, do: {"x", [what]})] ++ [edit]
+    assert told(w, worker, root, burst) == [:geex_tree_changed]
 
     # An event from a worker it has replaced is ignored.
-    send(w, {:file_event, self(), {Path.join(root, "y"), [:created]}})
-    refute_receive {:geex_tree_changed, _}, 60
+    assert told(w, self(), root, [{"y", [:created]}, edit]) == []
+  end
+
+  # What git writes in its folder is files made, moved and deleted, and none of them the tree's.
+  test "in git's folder, whatever comes and goes is a file's edit (ADR-0060)", %{root: root} do
+    came = for path <- ~w(index.lock index ORIG_HEAD), do: {path, [:created]}
+    events = [{"rebase-merge", [:created, :isdir]}, {"HEAD.lock", [:moved_from]} | came]
+    git = Path.join(root, ".git")
+
+    w = start(start_worker: stub(self()), delay_ms: 0)
+    Watcher.watch(w, root, ["."], self())
+    assert_receive {:started, worker, dirs}
+    assert git in dirs
+
+    File.mkdir_p!(Path.join(git, "rebase-merge"))
+    assert told(w, worker, git, events) == [:geex_tree_touched]
+    refute_received {:started, _, _}
+
+    # The project's own, though they begin as git's folder does.
+    for path <- ~w(.gitignore .github),
+        do: assert(told(w, worker, root, [{path, [:created]}]) == [:geex_tree_changed])
+
+    # The larger part of an index in two, as every look at the index leaves it.
+    assert told(w, worker, git, [{"sharedindex.1a2b", [:attribute]}]) == []
+
+    # A linked work tree's is elsewhere, where the file `.git` says.
+    linked = Path.join(root, "lib")
+    there = Path.join(git, "worktrees/lib")
+    File.mkdir_p!(there)
+
+    for at <- [there, "../.git/worktrees/lib"] do
+      File.write!(Path.join(linked, ".git"), "gitdir: #{at}\n")
+      Watcher.watch(w, root, ["."], self())
+      Watcher.watch(w, linked, ["."], self())
+      assert_receive {:started, worker, [^there, ^linked | _]}
+      assert told(w, worker, there, events) == [:geex_tree_touched]
+    end
+  end
+
+  test "outside a repository only the tree is watched", %{root: root} do
+    plain = Path.join(root, "lib")
+    w = start(start_worker: stub(self()))
+
+    # No `.git`, one that says nothing, one that names a folder that isn't there.
+    for text <- [nil, "", "gitdir: /no/such/folder\n"] do
+      if text, do: File.write!(Path.join(plain, ".git"), text)
+      Watcher.watch(w, root, ["."], self())
+      Watcher.watch(w, plain, ["."], self())
+      assert_receive {:started, _worker, dirs} when hd(dirs) == plain
+      assert dirs == [plain, Path.join(plain, "geex")]
+    end
   end
 
   test "a new set of directories starts a new worker and stops the old one", %{root: root} do
@@ -206,7 +279,7 @@ defmodule Geex.Tree.WatcherTest do
       files = Watcher.dirs_of(["README.md", "lib/geex/a.ex"])
       Watcher.watch(w, root, files, self())
       assert_receive {:started, worker, dirs}
-      assert dirs == [root | Enum.map(~w(_build empty lib lib/geex), &Path.join(root, &1))]
+      assert dirs == [root | Enum.map(~w(.git _build empty lib lib/geex), &Path.join(root, &1))]
 
       # One made later, and one under it.
       made = Path.join(root, "made")
@@ -226,7 +299,7 @@ defmodule Geex.Tree.WatcherTest do
       many = for i <- 1..5_000, do: "gone/#{i}"
       Watcher.watch(w, root, many, self())
       assert_receive {:started, _worker, dirs}
-      assert dirs == [root | Enum.map(~w(_build empty lib made), &Path.join(root, &1))]
+      assert dirs == [root | Enum.map(~w(.git _build empty lib made), &Path.join(root, &1))]
     end
   end
 
@@ -261,6 +334,73 @@ defmodule Geex.Tree.WatcherTest do
         {:geex_tree_changed, ^root} -> drain(root)
       after
         200 -> :ok
+      end
+    end
+
+    # Committed again until it is told, as `watching/2` does: nothing else happens here.
+    test "a commit that touches no file is told as a file's edit (ADR-0060)", %{root: root} do
+      repo = Path.join(root, "repo")
+      {_, 0} = System.cmd("git", ["init", "-q", repo])
+      who = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+      w = start(delay_ms: 20)
+      Watcher.watch(w, repo, ["."], self())
+
+      assert Enum.any?(1..100, fn _ ->
+               commit = ["-C", repo | who] ++ ["commit", "-q", "--allow-empty", "-m", "one"]
+               {_, 0} = System.cmd("git", commit)
+
+               receive do
+                 {:geex_tree_touched, ^repo} -> true
+               after
+                 100 -> false
+               end
+             end),
+             "no commit was told"
+
+      refute_received {:geex_tree_changed, _}
+    end
+
+    # Told, it would be asked again, and so on for as long as the repository is open.
+    test "geex's own question to git isn't told (ADR-0060)", %{root: root} do
+      repo = Path.join(root, "repo")
+      git = Path.join(repo, ".git")
+      {_, 0} = System.cmd("git", ["init", "-q", repo])
+      File.write!(Path.join(repo, "a"), "")
+
+      for args <- [["add", "a"], ["update-index", "--split-index"]],
+          do: {_, 0} = System.cmd("git", ["-C", repo | args])
+
+      {:ok, watch} = Geex.Watch.start_link([git])
+
+      # Until it watches, as `watching/2` does.
+      assert Enum.any?(1..100, fn i ->
+               probe = Path.join(git, "probe-#{i}")
+               File.write!(probe, "")
+
+               receive do
+                 {:file_event, ^watch, {^probe, _}} -> true
+               after
+                 100 -> false
+               end
+             end)
+
+      assert Geex.Git.status(repo) == {:ok, [{"A ", "a"}]}
+      last = Path.join(git, "probe-last")
+      File.write!(last, "")
+      assert_receive {:file_event, ^watch, {^last, _}}
+      events = for {path, what} <- seen(watch), not (path =~ "/probe-"), do: {path, what}
+
+      w = start(start_worker: stub(self()), delay_ms: 0)
+      Watcher.watch(w, repo, ["."], self())
+      assert_receive {:started, worker, _dirs}
+      assert {events, told(w, worker, "/", events)} == {events, []}
+    end
+
+    defp seen(watch) do
+      receive do
+        {:file_event, ^watch, {path, what}} -> [{path, what} | seen(watch)]
+      after
+        0 -> []
       end
     end
 

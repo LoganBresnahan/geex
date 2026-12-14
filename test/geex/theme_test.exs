@@ -52,6 +52,13 @@ defmodule Geex.ThemeTest do
                Theme.typescript_bg({:rgb, 255, 255, 255})
     end
 
+    test "changed and new files are in the terminal's yellow and green" do
+      for bg <- [nil, {:rgb, 30, 30, 46}, {:rgb, 250, 250, 245}] do
+        pal = Theme.Terminal.theme(bg).palette
+        assert {pal.changed, pal.new} == {{:ansi, 3}, {:ansi, 2}}
+      end
+    end
+
     test "the accent: bright cyan, the terminal's light blue; blue on a light background" do
       assert Theme.Terminal.theme(nil).palette.accent == {:ansi, 14}
       assert Theme.Terminal.theme({:rgb, 30, 30, 46}).palette.accent == {:ansi, 14}

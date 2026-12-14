@@ -251,7 +251,9 @@ defmodule Geex.Theme do
          {:ok, selection} <- opt_color(pal, "selection", bg, fg),
          {:ok, search} <- opt_color(pal, "search", bg, halfway(bg, selection)),
          {:ok, typescript} <- opt_color(pal, "typescript", bg, typescript_bg(bg)),
-         {:ok, accent} <- opt_color(pal, "accent", bg, accent_default(appearance)) do
+         {:ok, accent} <- opt_color(pal, "accent", bg, accent_default(appearance)),
+         {:ok, changed} <- opt_color(pal, "changed", bg, changed_default(appearance)),
+         {:ok, new} <- opt_color(pal, "new", bg, new_default(appearance)) do
       {:ok,
        %Palette{
          bg: bg,
@@ -265,7 +267,9 @@ defmodule Geex.Theme do
          selection: selection,
          search: search,
          typescript: typescript,
-         accent: accent
+         accent: accent,
+         changed: changed,
+         new: new
        }}
     end
   end
@@ -306,6 +310,14 @@ defmodule Geex.Theme do
   # Windows Terminal's Campbell draws #61D6D6), its blue on a light one, where cyan washes out.
   defp accent_default(:dark), do: {:ansi, 14}
   defp accent_default(:light), do: {:ansi, 4}
+
+  # A yellow and a green (ADR-0060). Not the terminal's: those are made for its own background, and on
+  # a light theme's many a yellow can't be read.
+  defp changed_default(:dark), do: {:rgb, 0xD2, 0x99, 0x22}
+  defp changed_default(:light), do: {:rgb, 0x9A, 0x67, 0x00}
+
+  defp new_default(:dark), do: {:rgb, 0x3F, 0xB9, 0x50}
+  defp new_default(:light), do: {:rgb, 0x1A, 0x7F, 0x37}
 
   defp build_syntax(syntax, bg) when is_map(syntax) do
     Enum.reduce_while(syntax, {:ok, %{}}, fn {capture, spec}, {:ok, acc} ->

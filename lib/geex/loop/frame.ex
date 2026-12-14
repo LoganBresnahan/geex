@@ -11,6 +11,7 @@ defmodule Geex.Loop.Frame do
   """
 
   alias Geex.{Cell, Layout, Rect, Screen, Theme, Width}
+  alias Geex.Tree.Marks
 
   alias Geex.Loop.{
     Bindings,
@@ -328,34 +329,48 @@ defmodule Geex.Loop.Frame do
       |> Enum.slice(start, n)
       |> Enum.with_index(1)
       |> Enum.reduce(screen, fn {{row, i}, y}, acc ->
-        {bg, attrs} =
-          if i == sel and focused?, do: {pal.picked, pal.mark}, else: {pal.panel, []}
+        picked? = i == sel and focused?
+        open? = not row.dir? and MapSet.member?(open, row.path)
 
-        # A file open in a tab is in the accent; the current tab's in bold as well. Focused, the
-        # highlighted row is in the accent too, as the edits pane's is.
-        bold = if row.path == current and not row.dir?, do: [:bold], else: []
-
-        {fg, attrs} =
-          cond do
-            i == sel and focused? -> {pal.accent, bold ++ attrs}
-            row.dir? -> {pal.line_number, attrs}
-            row.path == current -> {pal.accent, [:bold | attrs]}
-            MapSet.member?(open, row.path) -> {pal.accent, attrs}
-            true -> {pal.fg, attrs}
+        # A name's colour is what git says of it (ADR-0060), picked or not. Else the picked row is in
+        # the accent, as the edits pane's is, and a folder is dim.
+        fg =
+          case Marks.of(state.tree.marks, row.path) do
+            :changed -> pal.changed
+            :new -> pal.new
+            nil when picked? -> pal.accent
+            nil -> if(row.dir?, do: pal.line_number, else: pal.fg)
           end
 
-        mark = if row.dir?, do: if(row.open?, do: "▾ ", else: "▸ "), else: "  "
+        # The current tab's file is in bold.
+        bold = if open? and row.path == current, do: [:bold], else: []
+        bg = if picked?, do: pal.picked, else: pal.panel
+        cell = %Cell{fg: fg, bg: bg, attrs: if(picked?, do: bold ++ pal.mark, else: bold)}
 
-        text =
-          String.duplicate("  ", row.depth) <>
-            mark <>
-            row.name <>
-            if(row.dir?, do: "/", else: "") <>
-            if(row[:link?], do: " ↗", else: "")
+        # A folder's arrow, or the dot of a file that is open in a tab.
+        mark =
+          cond do
+            row.dir? -> if(row.open?, do: "▾ ", else: "▸ ")
+            open? -> "• "
+            true -> "  "
+          end
 
-        acc
-        |> Screen.fill_rect(0, y, inner, 1, %Cell{char: " ", fg: fg, bg: bg, attrs: attrs})
-        |> Screen.draw_text(0, y, Width.clip(text, inner), %Cell{fg: fg, bg: bg, attrs: attrs})
+        indent = String.duplicate("  ", row.depth)
+
+        name =
+          row.name <> if(row.dir?, do: "/", else: "") <> if(row[:link?], do: " ↗", else: "")
+
+        acc =
+          acc
+          |> Screen.fill_rect(0, y, inner, 1, %{cell | char: " "})
+          |> Screen.draw_text(0, y, Width.clip(indent <> mark <> name, inner), cell)
+
+        # The dot is in the accent, but on the picked row, all in one colour.
+        dot = 2 * row.depth
+
+        if open? and not picked? and dot < inner,
+          do: Screen.draw_text(acc, dot, y, "•", %{cell | fg: pal.accent}),
+          else: acc
       end)
     end
   end

@@ -188,6 +188,7 @@ defmodule Geex.Loop.State do
     # lists it (what `new`, `mkdir` or `rename` just made).
     # `links` the symlinked folders being listed now they're open (BUG-24), by path:
     # `{pid, monitor}`.
+    # `marks` what git said of the files when it was last asked (`Geex.Tree.Marks`, ADR-0060).
     tree_shown: nil,
     tree: nil,
     # The file finder (Alt+F, `:files` minibuffer mode): the best paths for the typed query;
@@ -260,7 +261,8 @@ defmodule Geex.Loop.State do
         hold: nil,
         made: MapSet.new(),
         want: nil,
-        links: %{}
+        links: %{},
+        marks: %Geex.Tree.Marks{}
       }
     }
   end

@@ -12,7 +12,7 @@ undo, replay, collab, provenance, MCP export, and the dogfood loop all fall out 
 
 ## Where we are
 
-**Current (2026-12-13):** 2223 tests + 110 properties + 269 doctests green, `--warnings-as-errors`
+**Current (2026-12-13):** 2315 tests + 112 properties + 274 doctests green, `--warnings-as-errors`
 clean, under Elixir 1.20.5. The latest release is 0.10.0 (2026-12-12), naming the catalog's
 `catalog-v4`. What lands after it goes under "Unreleased" in [CHANGELOG.md](../CHANGELOG.md).
 
@@ -40,6 +40,7 @@ theirs when they are done: commits and ADRs name them.
 | | 4 | Completing a path with Tab in the minibuffer, and `select` over grid coordinates |
 | **To decide,** the maintainer's | 7 | What Ctrl+←/→ and Shift+arrows do, and Page Up/Down outside a preview |
 | | 8 | `revert-call` from a line you have rewritten; credit for two agent writes in a row to a CRLF file |
+| | bugs | BUG-74: a submodule's folder isn't in the tree; show it as a linked folder is? ([bugs.md](bugs.md)) |
 | **Parked** | 9 | A fast-forward still runs in the key loop, several files open one after the other, and reconcile takes one file at a time: each when a real file makes it slow |
 | | 23 | Checks on save ([adr/0055](adr/0055-checks-on-save.md)) |
 | | 21 | geex with pharos ([stack.md](stack.md), [geex#1](https://github.com/LoganBresnahan/geex/issues/1)) |
@@ -483,8 +484,11 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
    - **Reconcile, one file at a time.** It never blocks typing; parallel would only land a big
      rewrite's "behind" marks sooner.
    Cheap on the rule, not decided: **project search** (files in parallel, results streamed into a
-   pane, a new query kills the old search); **git status marks** on tree rows (groundwork for the
-   diff view); **idle housekeeping** (`Ledger.compact`, highlighting buffers that aren't shown).
+   pane, a new query kills the old search); **idle housekeeping** (`Ledger.compact`, highlighting
+   buffers that aren't shown). **What git says of the tree's files** was here too, and is **built
+   2026-12-13** ([adr/0060](adr/0060-what-git-says-in-the-tree.md)): `git status` off the loop, the
+   changed files yellow and the new ones green. `Geex.Git`, through which geex now asks git anything, is
+   where the diff view (item 21) starts.
 
 10. **Panes and files** — the maintainer's 2026-10-17 list, relayed by the coordinator session and
    built in three steps (the keys below are that day's: ADR-0049 and ADR-0051 moved most of them,
@@ -858,7 +862,8 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
    - **A diff view** ([geex#5](https://github.com/LoganBresnahan/geex/issues/5)): a git mark on tabs
      and tree rows beside `[+]`, a read-only diff tab beside the file (like the markdown preview),
      Alt+N through the changed sections, and `diff-all` in the output pane for reviewing an agent's
-     turn.
+     turn. The tree's mark is **built 2026-12-13** ([adr/0060](adr/0060-what-git-says-in-the-tree.md)),
+     as the colour of a name; the tabs' isn't.
    - **The pharos-dependent work:** [geex#1](https://github.com/LoganBresnahan/geex/issues/1)
      (crediting pharos's multi-file writes) is parked until the pharos trial's verdict
      ([stack.md](stack.md#the-pharos-trial)); [geex#2](https://github.com/LoganBresnahan/geex/issues/2)

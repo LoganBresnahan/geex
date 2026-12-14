@@ -9680,3 +9680,43 @@ is no catalog release. What did change is in the changelog.
   without a commit, a sparse checkout, a file only announced (`add -N`) or told to be left alone.
 - `mix test` on this step by itself: 2254 tests + 110 properties + 270 doctests, 0 failures, twice, the second with
   `--warnings-as-errors`.
+
+### 2026-12-13 — What git says in the tree (BUG-71, ADR-0060)
+
+- **Live,** this checkout in a private tmux on a scratch project, a linked work tree and a folder without git. Five
+  git commands at the start and none in six idle seconds. The colours followed a write from outside and its
+  undoing, `git add`, a commit, a checkout, a branch switch, a deletion, and a save in geex and its undoing. With a
+  split index: one question at the start, none in eight idle seconds. In a clone whose `HEAD` was detached at its
+  upstream a change shows.
+- **Live, when git can't say:** with `HEAD`'s commit made unreadable the names kept their colours, a notice came once,
+  the log has the reason once, and the next write after it was readable again brought the colours up to date. A
+  repository that git calls someone else's (`GIT_TEST_ASSUME_DIFFERENT_OWNER`) starts with that notice. Outside a
+  repository a program that wrote for six seconds had geex start no git at all.
+- **What it costs:** with 50,000 files in 2,000 folders a question takes 39 ms (35 to 45), with 1,000 filtered files
+  that git reads again 53. 50,000 changed files take 165 ms to ask about and 52 to take in, off the loop, and 2 ms
+  on it. 4,000 files with new dates take 28 ms at each question until a `git status` of yours has looked, and 12
+  after. In this repository it is 9 ms.
+- **Filtered files:** after a fresh clone, 20 of 20 showed as changed until size decided, and none since.
+- **The colours against each catalog theme's tree:** the pair for a theme that names none has a contrast of 4.3 or
+  more on all 15. The themes' own are what they draw code in, so a light one's yellow is as faint here as there:
+  2.1 in Rosé Pine Dawn, 2.3 in Catppuccin Latte.
+- **By the second session,** against git's own word: 2,150 random steps, and 3,720 bursts of a few at once, in a
+  plain, a linked, a sparse and a submodule work tree, with 176,441 rows compared with an answer worked out
+  separately. Every row's colour was right. One burst left the tree without what was new in a folder that had
+  gone and come back, which is older than the colours (BUG-75). It also found a link with a filter's name whose
+  target changed to one as long, which had no colour, and has.
+- **Against the plans and the architecture,** after it was built: read beside the decisions and geex#5, where it
+  had been sketched, by this session and, without its conclusions, by a third (ADR-0060, "What was planned, and what
+  this is"). Nothing had to move. What was missing has a test each now: a git that failed looked like one that says
+  nothing changed; what reconcile saw or an agent's hook told didn't ask again, which in a tree too big to watch is
+  the only news there is; git was started outside a repository; and the test that keeps the user's files off
+  OTP's file server didn't read `Geex.Git`. The third session then tried the fixes live, in a project of 4,304
+  folders: an outside write to the open file and an agent's to one that isn't open each show after 0.1 s. Outside a
+  repository, 20 seconds of writing had started git 40 times, and now not once. And with `HEAD`'s commit unreadable
+  the notice came once over four writes.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test` on this step by itself:
+  2280 tests + 111 properties + 272 doctests, 0 failures, twice, the second with `--warnings-as-errors`. Of two runs
+  more, one had a failure, on a race in a test that 0.10.0 has: it looks whether a watch is alive, and then
+  stops it, and one whose `inotifywait` was KILLed may end in between. The next entry's watch doesn't end.
+- **Not checked:** macOS, where BUG-71 was found by reading; Git LFS itself, for which the tests have a filter of
+  their own; a project on a network disk.

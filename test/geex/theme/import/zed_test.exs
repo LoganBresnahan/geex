@@ -19,6 +19,9 @@ defmodule Geex.Theme.Import.ZedTest do
       # What Zed draws a list's picked row on, and its side panels.
       assert theme.palette.picked == {:rgb, 0x6B, 0x4E, 0x32}
       assert theme.palette.panel == {:rgb, 0x2D, 0x1F, 0x1D}
+      # Its names of changed and new files.
+      assert theme.palette.changed == {:rgb, 0xEF, 0xAC, 0x32}
+      assert theme.palette.new == {:rgb, 0x7D, 0xAF, 0x9C}
 
       # Syntax: color -> fg; font_style/font_weight -> attrs.
       assert %{fg: {:rgb, 239, 93, 50}} = Theme.style_for(theme, "keyword")

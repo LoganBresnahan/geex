@@ -80,6 +80,62 @@ defmodule Geex.Theme.LoadTest do
       end
     end
 
+    test "the names of changed and new files (ADR-0060): the theme's, else a yellow and a green that read" do
+      for {appearance, bg} <- [{"dark", "#372725"}, {"light", "#FFFFFF"}] do
+        data = @ok |> Map.put("appearance", appearance) |> put_in(["palette", "bg"], bg)
+
+        assert {:ok, %{palette: %{changed: {:rgb, r, g, b}, new: new} = pal}} =
+                 Theme.from_json(data)
+
+        # Yellow is red and green; the new one is green above all.
+        assert r > b and g > b and match?({:rgb, r, g, b} when g > r and g > b, new)
+        for colour <- [pal.changed, new], do: assert(contrast(colour, pal.bg) > 4.5)
+      end
+
+      own =
+        @ok
+        |> put_in(["palette", "changed"], "#EFAC32")
+        |> put_in(["palette", "new"], "#7DAF9C")
+
+      assert {:ok, %{palette: pal}} = Theme.from_json(own)
+      assert {pal.changed, pal.new} == {{:rgb, 0xEF, 0xAC, 0x32}, {:rgb, 0x7D, 0xAF, 0x9C}}
+
+      for slot <- ["changed", "new"] do
+        bad = put_in(@ok, ["palette", slot], "yellow")
+        assert Theme.from_json(bad) == {:error, {:bad_color, slot, "yellow"}}
+      end
+    end
+
+    # WCAG 2's: 4.5 is what it asks of a text.
+    defp contrast(one, other) do
+      [dark, light] = Enum.sort([luminance(one), luminance(other)])
+      (light + 0.05) / (dark + 0.05)
+    end
+
+    defp luminance({:rgb, r, g, b}) do
+      [r, g, b] =
+        for c <- [r, g, b], c = c / 255 do
+          if c <= 0.04045, do: c / 12.92, else: :math.pow((c + 0.055) / 1.055, 2.4)
+        end
+
+      0.2126 * r + 0.7152 * g + 0.0722 * b
+    end
+
+    # A theme brought from elsewhere keeps to its own colours.
+    test "each of the catalog's themes has both, and draws code in them too" do
+      files = Path.wildcard("catalog/themes/*.json")
+      assert length(files) == 15
+
+      for file <- files do
+        json = file |> File.read!() |> JSON.decode!()
+        assert {:ok, theme} = Theme.from_json(json)
+        drawn = for {_, style} <- theme.styles, do: style.fg
+        assert theme.palette.changed in drawn, file
+        assert theme.palette.new in drawn, file
+        assert theme.palette.changed != theme.palette.new, file
+      end
+    end
+
     test "the TypeScript background (ADR-0056 §5): the theme's, else its blue mixed into the bg" do
       data = put_in(@ok, ["palette", "typescript"], "#123456")
       assert {:ok, %{palette: %{typescript: {:rgb, 0x12, 0x34, 0x56}}}} = Theme.from_json(data)

@@ -14,7 +14,10 @@
   **Amended** 2026-10-19: the tree's file operations (empty directories made here show; what an
   operation made is highlighted; edits rows keep a renamed file's old path). **Amended**
   2026-12-11, three times: the file watches (BUG-30; BUG-34, and what it left), and the first of
-  them again 2026-12-12 (BUG-57).
+  them again 2026-12-12 (BUG-57). **Amended** 2026-12-13 by
+  [ADR-0060](0060-what-git-says-in-the-tree.md): the tree's watcher also watches git's folder and
+  tells of a file's edits, for the tree to show what changed; and it knows macOS's names for a file
+  deleted or renamed (BUG-71).
 - **Date:** 2026-10-15
 - **Relates to:** [ADR-0028](0028-editor-shell-and-minibuffer.md) (the shell; it deferred tabs and
   the file tree "behind the pane system"), [ADR-0014](0014-editor-state-and-dispatch-ownership.md)

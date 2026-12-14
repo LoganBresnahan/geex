@@ -11,7 +11,9 @@
     "panel": "#2D1F1D",
     "cursor": "#EF5D32",
     "selection": "#603F7C",
-    "accent": "#86B4BB"
+    "accent": "#86B4BB",
+    "changed": "#EFAC32",
+    "new": "#7DAF9C"
   },
   "syntax": {
     "attribute": "#EFAC32",

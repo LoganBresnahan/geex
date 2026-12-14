@@ -66,7 +66,7 @@ defmodule Geex.Loop.FrameTest do
     {screen, cursor, drawn} = Frame.draw(state, %{reads | entries: [edit]})
 
     assert row(screen, 0) =~ ~r/^── files ─+│ 1 a\.ex \[\+\] × +$/u
-    assert row(screen, 1) =~ ~r/^  a\.ex +│  1 one +$/u
+    assert row(screen, 1) =~ ~r/^• a\.ex +│  1 one +$/u
     assert row(screen, 2) =~ ~r/^  b\.ex +│  2 two +$/u
     assert row(screen, 15) =~ "── edits ─"
     assert row(screen, 16) =~ ~r/  b\.ex  you +10:00 $/u
@@ -133,6 +133,68 @@ defmodule Geex.Loop.FrameTest do
     {screen, _cursor, _drawn} = Frame.draw(palette, reads.(palette))
     fg = fn y, name -> Screen.get_cell(screen, String.length(name) + 2, y).fg end
     assert {fg.(21, "copy"), fg.(22, "copy")} == {pal.fg, pal.line_number}
+  end
+
+  # ADR-0060. What the tree's colours say is git's word, but for a picked row git says nothing of.
+  test "a name in the tree is in the colour of what git says of it, picked or not" do
+    state = open(100, 24, {1, 0})
+    {changed, new} = {{:rgb, 3, 3, 3}, {:rgb, 4, 4, 4}}
+    pal = %{state.theme.palette | changed: changed, new: new}
+    state = put_in(state.theme.palette, pal)
+
+    # `a.ex` is open in a tab.
+    row = fn path, depth, dir? ->
+      %{path: path, name: Path.basename(path), depth: depth, dir?: dir?, open?: depth == 0}
+    end
+
+    rows = [
+      row.("lib", 0, true),
+      row.("lib/new", 1, true),
+      row.("lib/new/x", 2, false),
+      row.("lib/same", 1, false),
+      row.("test", 0, true),
+      row.("a.ex", 1, false),
+      row.("b.ex", 0, false)
+    ]
+
+    marks = Geex.Tree.Marks.new([{" M", "lib/gone"}, {"??", "lib/new/"}, {" M", "a.ex"}])
+    state = %{state | tree: %{state.tree | rows: rows, marks: marks}}
+
+    # Each row's name, the colour of its first letter, and that of the mark before it.
+    drawn = fn state ->
+      {screen, _cursor, _drawn} = Frame.draw(state, reads(state, "one\ntwo"))
+
+      for {row, y} <- Enum.with_index(state.tree.rows, 1) do
+        x = 2 * row.depth
+        assert Screen.get_cell(screen, x + 2, y).char == String.first(row.name)
+        mark = Screen.get_cell(screen, x, y)
+        {row.name, Screen.get_cell(screen, x + 2, y).fg, mark.char, mark.fg}
+      end
+    end
+
+    plain = [
+      {"lib", changed, "▾", changed},
+      {"new", new, "▸", new},
+      {"x", new, " ", new},
+      {"same", pal.fg, " ", pal.fg},
+      {"test", pal.line_number, "▾", pal.line_number},
+      {"a.ex", changed, "•", pal.accent},
+      {"b.ex", pal.fg, " ", pal.fg}
+    ]
+
+    assert drawn.(state) == plain
+
+    # Picked, one that git says nothing of is in the accent; the dot is in its row's one colour.
+    for {row, i} <- Enum.with_index(rows) do
+      picked = drawn.(%{state | focus: :tree, tree: %{state.tree | sel: i}})
+      {name, fg, mark, _} = Enum.at(plain, i)
+      fg = if fg in [changed, new], do: fg, else: pal.accent
+      assert {row, picked} == {row, List.replace_at(plain, i, {name, fg, mark, fg})}
+    end
+
+    # A folder where the open file was has its arrow.
+    folder = put_in(state.tree.rows, [row.("a.ex", 0, true)])
+    assert drawn.(folder) == [{"a.ex", changed, "▾", changed}]
   end
 
   test "a pane with no file says how to open one, or which one the start is reading (BUG-55)" do

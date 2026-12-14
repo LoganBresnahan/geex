@@ -71,6 +71,19 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-71 — On macOS, a file deleted or renamed outside geex stays in the tree  ✅ FIXED (2026-12-13)
+
+- **Status:** fixed 2026-12-13, by reading the code and not seen on a Mac (verification in testing.md).
+  Found the same day, while the tree's watcher learned to tell of a file's edits. In every release.
+- **Symptom:** delete or rename a file in a terminal, and the tree goes on showing the old name until
+  something else has it read again, as `Alt+T` does.
+- **Cause (by reading):** the tree's watcher knows a deleted file as `:deleted` and a moved one as
+  `:moved_from` and `:moved_to`, which is what `inotifywait` says on Linux. macOS's watch says `:removed`
+  and `:renamed` (`FileSystem.Backends.FSMac`), and those were let pass.
+- **Fix:** the watcher knows both.
+
+---
+
 ## BUG-70 — The captAInHook payload could run a filter, or a fetch, that a repository names  ✅ FIXED (2026-12-13)
 
 - **Status:** fixed 2026-12-13 (verification in testing.md). Found the same day, by trying BUG-69's traps on

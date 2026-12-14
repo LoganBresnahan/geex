@@ -70,11 +70,11 @@ defmodule Geex.Application do
   # it), so it is meaningless headless. Off under `mix test`, like the terminal.
   # Starts after Session / Renderer / ReactorSupervisor, which it subscribes to and
   # renders through. The tree's watcher (ADR-0034 §5) goes with it: it tells the loop when
-  # files under the root come and go; and the install directories' (ADR-0040 §4), when another
-  # geex installs a grammar or a theme.
+  # files under the root come and go; what asks git which of them changed (ADR-0060); and the
+  # install directories' watcher (ADR-0040 §4), when another geex installs a grammar or a theme.
   defp loop_child do
     if Application.get_env(:geex, :start_terminal, true) do
-      [Geex.Tree.Watcher, Geex.Installed.Watcher, Geex.Loop]
+      [Geex.Tree.Watcher, Geex.Tree.Marker, Geex.Installed.Watcher, Geex.Loop]
     else
       []
     end

@@ -32,9 +32,15 @@ defmodule Geex.Theme.Palette do
   without the terminal's background) draws none.
 
   `accent` is a light blue for what is yours or in hand: what is installed in the `Alt+Y` view
-  (a grammar, a theme, the theme in use), the files open in a tab in the tree, and the edits
-  pane's highlighted entry while it has focus (ADR-0040 §7). A theme file sets it as
+  (a grammar, a theme, the theme in use), the dot of a file open in a tab in the tree, and the
+  highlighted entry of the tree or the edits pane while it has focus (ADR-0040 §7). A theme file
+  sets it as
   `"accent"`; one that doesn't gets ANSI bright cyan when dark, blue when light.
+
+  `changed` and `new` are the names of the files git says changed, and has no earlier version of, in
+  the tree ([ADR-0060](../../../doc/adr/0060-what-git-says-in-the-tree.md)): a yellow and a green. A
+  theme sets them as `"changed"` and `"new"`; one that doesn't gets a pair that reads on a dark
+  background, or on a light one. The terminal palette's are the terminal's own.
   """
 
   @enforce_keys [:bg, :fg]
@@ -51,6 +57,8 @@ defmodule Geex.Theme.Palette do
     search: nil,
     typescript: nil,
     accent: {:ansi, 14},
+    changed: {:ansi, 3},
+    new: {:ansi, 2},
     mark: []
   ]
 
@@ -67,6 +75,8 @@ defmodule Geex.Theme.Palette do
           search: Geex.Cell.colour() | nil,
           typescript: Geex.Cell.colour() | nil,
           accent: Geex.Cell.colour(),
+          changed: Geex.Cell.colour(),
+          new: Geex.Cell.colour(),
           mark: [Geex.Cell.attr()]
         }
 end

@@ -350,35 +350,39 @@ defmodule Geex.Loop.MouseClickTest do
       for cx <- name_x..(x - 1), do: refute(Geex.Screen.get_cell(screen, cx, y).fg == colour)
     end
 
-    # The accent (ADR-0040 §7, amended 2026-10-18): the files open in a tab, in the tree; the
-    # focused edits pane's highlighted entry.
-    test "the tree shows open files in the accent, the current one bold; tabs closing follow",
+    # The accent (ADR-0040 §7, its 2026-12-13 amendment): the dot of a file open in a tab, in the
+    # tree; the focused edits pane's highlighted entry.
+    test "the tree marks open files with a dot, the current one in bold; tabs closing follow",
          %{dir: dir} do
       {state, _a} = start_panels(dir)
       pal = state.theme.palette
-      cell = fn y -> Geex.Screen.get_cell(Renderer.current(), 3, y) end
+      dot = fn y -> Map.take(Geex.Screen.get_cell(Renderer.current(), 0, y), [:char, :fg]) end
+      name = fn y -> Map.take(Geex.Screen.get_cell(Renderer.current(), 3, y), [:fg, :attrs]) end
+
+      open = %{char: "•", fg: pal.accent}
+      {plain, bold} = {%{fg: pal.fg, attrs: []}, %{fg: pal.fg, attrs: [:bold]}}
 
       # Rows 1–4: sub/, a.txt, b.txt, c.txt. a.txt is open and current.
       state = repaint(state)
-      assert %{fg: accent, attrs: [:bold]} = cell.(2)
-      assert accent == pal.accent
-      assert {cell.(3).fg, cell.(4).fg} == {pal.fg, pal.fg}
+      assert {dot.(2), name.(2)} == {open, bold}
+      assert {dot.(3).char, name.(3), dot.(4).char, name.(4)} == {" ", plain, " ", plain}
 
       # b.txt opens as a tab: it is current; a.txt is open still, not bold.
       {state, _b} = open(state, dir, "b.txt")
       state = repaint(state)
-      assert %{fg: ^accent, attrs: [:bold]} = cell.(3)
-      assert %{fg: ^accent, attrs: []} = cell.(2)
+      assert {dot.(3), name.(3)} == {open, bold}
+      assert {dot.(2), name.(2)} == {open, plain}
 
       # Closing b.txt's tab (Alt+W) takes it out.
       state = send_io(%{state | focus: :editor}, {:alt, ?w}) |> repaint()
-      assert cell.(3).fg == pal.fg
-      assert %{fg: ^accent, attrs: [:bold]} = cell.(2)
+      assert {dot.(3).char, name.(3)} == {" ", plain}
+      assert {dot.(2), name.(2)} == {open, bold}
 
       # Focused, the highlighted row (c.txt, row 4) is in the accent on the bar.
       _state = repaint(%{state | focus: :tree, tree: %{state.tree | sel: 3}})
-      assert {cell.(4).fg, cell.(4).bg} == {accent, pal.picked}
-      assert cell.(3).fg == pal.fg
+      assert %{fg: accent, bg: bg} = Geex.Screen.get_cell(Renderer.current(), 3, 4)
+      assert {accent, bg} == {pal.accent, pal.picked}
+      assert name.(3) == plain
     end
 
     test "the focused edits pane draws its highlighted entry in the accent", %{dir: dir} do

@@ -348,11 +348,13 @@ defmodule Geex.Loop do
   # The file changed on disk, or caught up (ADR-0034): the status line says "behind disk".
   def handle_info({:geex_buffer_behind, buffer, _behind}, %State{watched: w} = state)
       when is_map_key(w, buffer),
-      do: {:noreply, schedule_repaint(state)}
+      do: {:noreply, state |> ask_marks() |> schedule_repaint()}
 
   # The edits list changed: an agent wrote, a file changed on disk, you saved (ADR-0034 §6).
-  def handle_info({:geex_edits, :changed}, %State{edits_shown: true} = state),
-    do: {:noreply, schedule_repaint(state)}
+  def handle_info({:geex_edits, :changed}, %State{} = state) do
+    state = ask_marks(state)
+    {:noreply, if(state.edits_shown, do: schedule_repaint(state), else: state)}
+  end
 
   def handle_info({:geex_highlights, buffer, _v}, %State{watched: w} = state)
       when is_map_key(w, buffer),
@@ -598,7 +600,7 @@ defmodule Geex.Loop do
 
     # An open finder searches the new list; if Enter is waiting and no search is needed (a blank
     # query), it opens the first file now. A symlinked folder you had open is listed again.
-    state = refresh_matches(%{state | tree: tree}) |> list_open_levels(true)
+    state = refresh_matches(%{state | tree: tree}) |> list_open_levels(true) |> ask_marks()
     state = if again, do: reload_tree(state), else: state
 
     if state.finder.submit and state.finder.matching == nil and
@@ -656,6 +658,22 @@ defmodule Geex.Loop do
 
   def handle_info({:geex_tree_changed, _root}, %State{} = state),
     do: {:noreply, reload_tree(state)}
+
+  # A file under the root was written to, or git did something: no file came or went.
+  def handle_info({:geex_tree_touched, _root}, %State{} = state),
+    do: {:noreply, ask_marks(state)}
+
+  # What git says of the tree's files (`ask_marks/1`). Where it couldn't, the tree keeps what it has.
+  def handle_info({:geex_tree_marks, _root, :failed}, %State{} = state) do
+    notice = "git couldn't say what changed (see #{Geex.log_file()})"
+    {:noreply, schedule_repaint(%{state | notice: notice})}
+  end
+
+  def handle_info({:geex_tree_marks, _root, marks}, %State{tree: %{marks: marks}} = state),
+    do: {:noreply, state}
+
+  def handle_info({:geex_tree_marks, _root, marks}, %State{} = state),
+    do: {:noreply, schedule_repaint(put_in(state.tree.marks, marks))}
 
   # The tree's reader died before answering. Say so, and keep what is shown: an empty index
   # rather than none, so the next frame doesn't start another read that dies the same way.
@@ -3067,6 +3085,16 @@ defmodule Geex.Loop do
     {Finder.pack(files), files |> Tree.index() |> Tree.put_links(links) |> Tree.put_dirs(made)}
   end
 
+  # Ask git what changed, for the tree's rows to show (ADR-0060): once the tree was read, and whenever a
+  # file may have changed since. The edits list and the open buffers know of some that the watcher can't
+  # in a tree too big for it. Not while the tree is hidden: showing it reads it again.
+  defp ask_marks(%State{tree_shown: true, tree: %{index: index}} = state) when index != nil do
+    with root when is_binary(root) <- safe_start().root, do: Tree.Marker.ask(root)
+    state
+  end
+
+  defp ask_marks(%State{} = state), do: state
+
   # A folder inside a symlinked folder's territory (BUG-24) is listed one level at a time, when it
   # is opened, in a process of its own: a link can point anywhere, somewhere huge or slow. One
   # listing per folder at a time; its answer is `{:geex_tree_link, …}`, the level ready to put in
@@ -4672,7 +4700,8 @@ defmodule Geex.Loop do
   defp finish_save(how, %State{saving: saving} = state) do
     results = Enum.reverse(saving.results)
     how = if how == :done and saving.cancel, do: :cancelled, else: how
-    schedule_repaint(save_said(saving.kind, results, saving.paths, how, %{state | saving: nil}))
+    state = %{state | saving: nil}
+    schedule_repaint(save_said(saving.kind, results, saving.paths, how, state))
   end
 
   @save_failed "the save failed (see the log)"

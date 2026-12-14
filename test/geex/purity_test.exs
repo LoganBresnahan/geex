@@ -49,7 +49,8 @@ defmodule Geex.PurityTest do
     Geex.MCP.Schema,
     Geex.Minibuffer,
     Geex.Screen,
-    Geex.Search
+    Geex.Search,
+    Geex.Tree.Marks
   ]
 
   # What draws a frame besides. It calls modules that do more than it needs (`Geex.Theme` loads
@@ -105,6 +106,7 @@ defmodule Geex.PurityTest do
     {Exception, :message, 1},
     {Exception, :normalize, 3},
     {Path, :basename, 1},
+    {Path, :dirname, 1},
     {Path, :extname, 1},
     {Path, :relative_to, 2},
     {:elixir_erl_pass, :no_parens_remote, 2},

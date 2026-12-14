@@ -5,7 +5,8 @@
   them, on the user's word only, from a catalog each release pins by sha256. §4 and §6 stand.
   **Amended 2026-12-07 by [ADR-0056](0056-a-background-under-typescript-only-syntax.md):** a
   palette slot, `typescript`, the background under TypeScript-only syntax. **Amended 2026-12-13**
-  (below): two more, `picked` and `panel`, and the terminal's cursor in the theme's colour.
+  (below): two more, `picked` and `panel`, and the terminal's cursor in the theme's colour; and by
+  [ADR-0060](0060-what-git-says-in-the-tree.md) §6: `changed` and `new`, the names of such files.
 - **Date:** 2026-06-07
 - **Refines:** [ADR-0021](0021-capability-connections.md), [ADR-0009](0009-three-tier-extension-model.md)
 

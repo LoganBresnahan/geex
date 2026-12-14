@@ -12,6 +12,22 @@ what was ruled out.
 
 ---
 
+## BUG-74 — A submodule's folder isn't in the tree
+
+- **Status:** open. Found 2026-12-13, while the tree's colours were compared with what git says. In every
+  release.
+- **Symptom:** in a project with a git submodule, the submodule's folder isn't in the tree, `Alt+F` doesn't
+  offer what is in it, and a project search doesn't look there. A file in it opens by its path, and geex
+  started in that folder shows it as a project of its own.
+- **Cause (verified):** `git ls-files` names a submodule once, as a whole: what it holds is another
+  repository's. The tree keeps a name that is a file or a link to a folder, and this is a folder.
+- **Recommended fix:** show it as a linked folder has been since BUG-24: listed from the disk a level at a time,
+  when it is opened. The finder and the search would go on without it, as they do with a link.
+- **Ruled out:** having git list them all (`ls-files --recurse-submodules`). It refuses to together with
+  untracked files.
+
+---
+
 ## BUG-28 — Keys typed while the screen was stalled arrive together, and Esc then a letter reads as Alt+letter
 
 - **Status:** parked (2026-12-11, at the maintainer's word; to revisit if it shows outside a

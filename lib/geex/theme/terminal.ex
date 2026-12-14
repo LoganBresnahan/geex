@@ -118,6 +118,8 @@ defmodule Geex.Theme.Terminal do
       selection: :default,
       # The accent (installed, open, focused): bright cyan, the terminal's light blue.
       accent: {:ansi, 14},
+      changed: {:ansi, 3},
+      new: {:ansi, 2},
       mark: [:reverse]
     }
   end

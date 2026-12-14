@@ -61,7 +61,10 @@ geex --help           # the command-line usage
 ```
 
 The project is the git work tree holding what you open (the current directory, for a bare `geex`),
-or that directory itself outside git. Paths, shell commands and searches start from its root.
+or that directory itself outside git. Paths, shell commands and searches start from its root. In the
+file tree, a name is yellow when git says the file has changed and green when it's new, a folder is
+the colour of what's inside it, and a dot marks the files you have open. (The colours need git 2.31 or
+newer.)
 
 Five keys to know first: `Ctrl-O` saves, `Ctrl-X` quits, `Alt+Z` undoes, `Alt+F` opens a file by
 name, and `Alt+Y` opens the settings. Most other keys are `Alt` plus a letter, and the cursor moves

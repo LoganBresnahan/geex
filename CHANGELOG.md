@@ -17,6 +17,15 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
   say, had the tree show that one, and the commands you type (`!`) ran there (BUG-78, ADR-0060). Nor can it put
   files from outside the folder in the tree (BUG-84).
 
+### Added
+
+- **The tree shows what git says.** A file that changed since the last commit is yellow, a new one is green,
+  and a folder is the colour of what is inside it. The tree keeps up by itself with what you save, what an
+  agent writes and what git does, and geex says so if git can't be asked. A file open in a tab, whose name used
+  to be light blue, has a dot before it instead. The colours are the theme's: `geex install NAME` gets yours with
+  them, and until then it has a yellow and a green that suit its background. It needs git 2.31 or newer
+  (ADR-0060).
+
 ### Changed
 
 - **Birds of Paradise looks more like it does in Zed.** The row you are on in the tree, the edits pane and
@@ -31,6 +40,8 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
   empty, or followed nothing any more; and `Alt+F` offered such a file three times (BUG-73).
 - **Project search works when git is set to go into submodules** (`submodule.recurse`). It failed for every
   query (BUG-72).
+- **On a Mac, a file deleted or renamed outside geex leaves the tree.** It stayed until the tree was read
+  again (BUG-71).
 - **A release carries the licences of what is in it.** geex's own, and those of Erlang/OTP, Elixir,
   OpenSSL, the packages and the Rust crates it is made of, each with its version: `LICENSE`, `NOTICE` and
   `licenses/` in each version's folder. No release had any (BUG-68, ADR-0041).

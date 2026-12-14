@@ -10,6 +10,8 @@
     "cursor": "#FF9E3B",
     "selection": "#223249",
     "accent": "#7FB4CA",
+    "changed": "#E6C384",
+    "new": "#98BB6C",
     "typescript": "#333D42"
   },
   "syntax": {

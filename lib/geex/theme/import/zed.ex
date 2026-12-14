@@ -9,7 +9,7 @@ defmodule Geex.Theme.Import.Zed do
   all of that validation + colour parsing. `font_style: "italic"` → `italic`,
   `font_weight: 700` → `bold`; the UI palette comes from the `editor.*` keys, the first
   `players` entry (cursor/selection), `panel.background`, and `ghost_element.selected`, what Zed
-  draws a list's picked row on.
+  draws a list's picked row on, and `modified` and `created`, its names of changed and new files.
 
   This is the importer-adapter pattern: geex owns the native format; an external
   format is a pure transform onto it. (A Helix importer would be the same shape;
@@ -53,6 +53,8 @@ defmodule Geex.Theme.Import.Zed do
     |> put_present("active_line_bg", style["editor.active_line.background"])
     |> put_present("picked", first(style, ["ghost_element.selected", "element.selected"]))
     |> put_present("panel", style["panel.background"])
+    |> put_present("changed", first(style, ["version_control.modified", "modified"]))
+    |> put_present("new", first(style, ["version_control.added", "created"]))
     |> put_present("cursor", player(style, "cursor"))
     |> put_present("selection", player(style, "selection"))
   end
