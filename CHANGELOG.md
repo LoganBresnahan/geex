@@ -27,6 +27,8 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 
 ### Fixed
 
+- **The tree is there during a merge conflict.** While a file in the project's top folder had one, the tree was
+  empty, or followed nothing any more; and `Alt+F` offered such a file three times (BUG-73).
 - **Project search works when git is set to go into submodules** (`submodule.recurse`). It failed for every
   query (BUG-72).
 - **A release carries the licences of what is in it.** geex's own, and those of Erlang/OTP, Elixir,

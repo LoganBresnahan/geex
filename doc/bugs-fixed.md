@@ -40,6 +40,21 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-73 — The tree is empty while a file at the project's top has a merge conflict  ✅ FIXED (2026-12-13)
+
+- **Status:** fixed 2026-12-13 (verification in testing.md). Found the same day by the second session, while it
+  compared the tree's colours with what git says. In every release.
+- **Symptom:** a merge, a rebase or a `git stash pop` stops at a conflict in a file of the project's top folder.
+  geex started then shows "no files", and "the file tree couldn't be read" below. One already open keeps the
+  tree it had, and follows nothing any more, until the conflict is settled. When the conflict is in a folder the
+  tree is right, but `Alt+F` offers that file three times.
+- **Cause (verified):** until you settle a conflict, git's index has the file once for each side, and
+  `git ls-files` names it as often. The tree took a name at the top for a file only if it came once. Otherwise it
+  looked for what is under it, of which there is nothing, and its reader failed.
+- **Fix:** a name that comes again is dropped as the list is read, for the tree and for the finder.
+
+---
+
 ## BUG-72 — Project search fails when git is set to go into submodules  ✅ FIXED (2026-12-13)
 
 - **Status:** fixed 2026-12-13 (verification in testing.md). Found the same day, while setting traps for

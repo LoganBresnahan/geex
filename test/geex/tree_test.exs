@@ -179,6 +179,31 @@ defmodule Geex.TreeTest do
     assert Tree.list(dir) == [".gitignore", "new.ex", "tracked.ex"]
   end
 
+  # git's index has such a file once for each side, and the whole tree was empty for it (BUG-73).
+  test "a file a merge couldn't settle is there once", %{dir: dir} do
+    who = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+
+    commit = fn text ->
+      for path <- ["README.md", "lib/a.ex"], do: put(dir, path, text)
+      git(dir, ["add", "-A"])
+      git(dir, who ++ ["commit", "-qm", text])
+    end
+
+    git(dir, ["init", "-q"])
+    commit.("one")
+    git(dir, ["checkout", "-q", "-b", "other"])
+    commit.("two")
+    git(dir, ["checkout", "-q", "-"])
+    commit.("three")
+
+    assert {_, 1} =
+             System.cmd("git", ["-C", dir | who] ++ ["merge", "other"], stderr_to_stdout: true)
+
+    files = Tree.list(dir)
+    assert files == ["README.md", "lib/a.ex"]
+    assert Tree.index(files) == %{"README.md" => :file, "lib" => %{"a.ex" => :file}}
+  end
+
   # BUG-84: they were rows, a click on one opened the file, and the folders they are in were watched.
   test "a name that an index made by hand has for a file elsewhere isn't listed", %{dir: dir} do
     root = Path.join(dir, "root")

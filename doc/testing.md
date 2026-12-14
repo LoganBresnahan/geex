@@ -9668,3 +9668,15 @@ is no catalog release. What did change is in the changelog.
   the git's: up to 2.28 a search of tracked files fails in a partial clone that lacks what git would fetch.
 - **Not checked:** a git before 2.31 on the payload's side beyond that it stays away; Windows' and Apple's builds
   of git.
+
+### 2026-12-13 — The tree during a merge conflict (BUG-73)
+
+- **The released 0.10.0,** in a private tmux: started while `README.md` has a conflict, the tree says "no files",
+  and "the file tree couldn't be read" below; already open, it says so as the merge stops.
+- **This checkout:** every file is there both times, and the files with a conflict are yellow.
+- **Other ways to one,** each with the tree as git says it is: a rebase, a cherry-pick and a `stash pop` that
+  stopped, a file added on both sides, one deleted on one, a file that is a folder on the other, and links to a
+  file and to a folder. No state of a repository tried besides left anything out but a submodule (BUG-74): one
+  without a commit, a sparse checkout, a file only announced (`add -N`) or told to be left alone.
+- `mix test` on this step by itself: 2254 tests + 110 properties + 270 doctests, 0 failures, twice, the second with
+  `--warnings-as-errors`.

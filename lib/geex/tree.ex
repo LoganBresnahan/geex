@@ -287,6 +287,8 @@ defmodule Geex.Tree do
       {files, links} =
         out
         |> String.split(<<0>>, trim: true)
+        # One a merge couldn't settle is there once for each side, one after another (BUG-73).
+        |> Enum.dedup()
         |> Enum.chunk_every(500)
         |> Task.async_stream(fn batch -> Enum.map(batch, &kind(root, &1)) end,
           ordered: false,
