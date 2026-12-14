@@ -17,7 +17,8 @@
   them again 2026-12-12 (BUG-57). **Amended** 2026-12-13 by
   [ADR-0060](0060-what-git-says-in-the-tree.md): the tree's watcher also watches git's folder and
   tells of a file's edits, for the tree to show what changed; and it knows macOS's names for a file
-  deleted or renamed (BUG-71).
+  deleted or renamed (BUG-71), and has the tree read when only git's list changed (BUG-83). **Amended** 2026-12-13:
+  a watch keeps itself up, whatever happens to its folder (BUG-75, BUG-76, BUG-77, BUG-81, BUG-82).
 - **Date:** 2026-10-15
 - **Relates to:** [ADR-0028](0028-editor-shell-and-minibuffer.md) (the shell; it deferred tabs and
   the file tree "behind the pane system"), [ADR-0014](0014-editor-state-and-dispatch-ownership.md)
@@ -646,3 +647,65 @@ left the shell and `inotifywait` running for good, since nothing read the stdin 
   library, which the last amendment had dropped. It is a program's path, not a piece of shell. When
   there is no such program no watch starts, and the log names what it looked for.
 - **Cost:** one more process for each watch, a shell that takes 110 KB, 44 of them its own.
+
+## Amendment — 2026-12-13: a watch is on a folder, not on its name (BUG-75, BUG-76, BUG-77, BUG-81, BUG-82)
+
+Check out a branch that lacks a folder, and come back: the folder is there as it was, and geex was deaf
+to it. A file open there no longer said "behind disk", whatever an agent wrote to it, and in half of the
+ways tried the tree missed what was made there next. `inotifywait` watches a folder, and not whatever is at
+its path. One that was deleted and made again is another, and the watch goes on, on the one that is gone,
+without a word. The second session found it while it checked
+[ADR-0060](0060-what-git-says-in-the-tree.md). It is in every release.
+
+- **A watch keeps itself up.** `Geex.Watch` says when it is in place (`:ready`), and from then on it is the
+  watch that sees to it, not whoever started it. It is put in place again when a folder comes to its path that
+  isn't the one watched, or is there at last, and when its `inotifywait` ended by itself. That one is tried
+  without end: after 100 ms at first, every five seconds once it has failed some times in a row, and once a
+  minute after half a minute of that, with one line in the log that gives `inotifywait`'s reason. The row is
+  over once a watch was in place for as long as it had been waited for. Before, the tree's watch was given up
+  after three ends in a row, until `Alt+F` or `Alt+T` (BUG-81), and an open file's after one, until another file
+  there was opened.
+- **It tells when a folder of its is gone,** once (`{dir, [:gone]}`), and before it tells what came in its
+  place. What the folder says of itself isn't enough. A deleted one that a process is in, a shell say, says so
+  only when that one leaves, and one that goes along with a folder above it says nothing. Where the folder
+  above is watched too, that one's events tell.
+- **Any other is looked at once a second,** by one process for all the watches (`Geex.Watch.Looker`): whether
+  the folder at its path is still the one watched, by its device and its number there. That is one question to
+  the disk for the project's root and one for the folder of each open file, some microseconds each. It is one
+  process because a question to a disk that hangs keeps one of the ten threads the VM has for files
+  ([ADR-0035](0035-the-loop-never-waits.md)'s 2026-11-18 amendment). If each watch asked by itself, ten open
+  folders on such a disk would keep them all, and the terminal's writes wait for one. While one look hangs the
+  other folders aren't looked at, and only what `inotifywait` tells of them is known.
+- **What changes before a watch is in place is no event,** and `inotifywait` takes a few milliseconds to start,
+  some hundreds beside busy cores. The new worker that starts before the old one stops (2026-10-18) doesn't
+  make up for it, since the old one knows nothing of the new folders. So whoever has a watch looks for itself
+  each time it is in place: the tree is read once more, every open file in the folder is looked at, and the
+  installed packages are read.
+- **The tree's watcher** drops a folder that is gone from those it watches, with all in it, and has the tree
+  read; what that read finds is watched again. The root is watched whether or not it is there, so a project
+  that was away for a moment is back in the tree by itself (BUG-82). Every folder on the way to a file is
+  watched, one that only holds folders too: a new one in there had gone unseen. And a folder that is shut or
+  opened (`chmod`) has the tree read. Where there are more than 4,096 folders, so that only the top is watched
+  (§5), a new watch brings no read: one of a home directory with 330,000 folders takes 25 seconds, and geex
+  isn't told later of most of what it would find. Folders that come within 150 ms are looked into together. git
+  was asked about each by itself before, a thousand times when a thousand came. And one that came and was then
+  replaced by a link isn't looked into any more, nor what is under it: a linked folder isn't watched
+  (2026-11-22).
+- **What a file is called doesn't end a watch** (BUG-77). A name with a line break in it comes as two lines.
+  The second is no event, and the library's parser raises on it.
+- **`inotifywait` isn't quiet any more,** for its word that the watches are in place. That comes on its
+  stderr, which is now read with the events.
+- **Costs:** one more read of the tree for each new watch, off the loop: 16 ms in this repository, 130 with
+  50,000 files. A watch was in place after 2.4 ms for one folder and 25 for 4,000, and after some 200 for
+  one beside 24 busy loops on 8 cores. A look is some 2 µs a folder.
+- **Not covered:** a file in a folder whose own name has a line break in it, or the character that the events
+  are taken apart by (`\x01`). More than 16,384 events that wait at once: the system drops the rest, and
+  `inotifywait` doesn't say so. It kept up with 30,000 files checked out at once; stopped meanwhile, it missed an
+  open one. A disk that is mounted on a folder of the project is no event in the one above: an open file there
+  is followed, but the tree shows it at its next read. And on macOS, where the library's worker is kept up in
+  the same way, none of this was tried; on Linux it was, with the library's worker for Linux in its place.
+- **Ruled out:** watching the folders above an open file's too, for nothing but their going, which is how this
+  was first built. `inotifywait` takes one list of events for all its folders, so each of those told of every
+  write in it, once for each open folder: while a log was written in the project's root, with files open in 20
+  folders, geex kept nearly two cores busy. And having whoever started a watch put it in place again, as before:
+  three of them did so, each in its own way, and each gave up at some point.

@@ -42,9 +42,8 @@ defmodule Geex.Reconcile do
       path through `Geex.Registry`, reads the file and tells the buffer; a change that puts the
       buffer behind is a row in the edits pane (`Geex.Edits`). Watch
       and resolution both key on the lexical (`Path.expand`-ed) path, matching the
-      buffer-dedup identity (ADR-0019); symlinked aliases aren't canonicalized. A
-      watch that ends (its `:stop`, or a trapped `:EXIT`) frees its directory so the
-      next open re-watches it. If the platform watch backend is unavailable
+      buffer-dedup identity (ADR-0019); symlinked aliases aren't canonicalized.
+      If the platform watch backend is unavailable
       (`inotify-tools` not installed) the watcher degrades to a logged no-op; the
       core is unaffected. Events for one path are settled: the file is read once the
       path has been quiet for `settle_ms` (default 50ms, `:settle_ms`
@@ -53,6 +52,11 @@ defmodule Geex.Reconcile do
       path is quiet again. geex's *own* writes, a save or a `Geex.Session.rename_file/2`
       whose re-keyed buffer carries its baseline along, leave disk equal to that baseline,
       so their events mark nothing, with no rename-specific handling.
+
+      A watch keeps itself up (`Geex.Watch`), so a directory that isn't there yet, or goes and comes back,
+      as at a checkout of another branch and back, is watched once it is there (BUG-76). What changes in a
+      file before its watch is in place is no event. So each time a watch says that it is, every open file
+      in its directory is looked at.
 
   ## Honesty (ADR-0012 / ADR-0017)
 
@@ -416,23 +420,9 @@ defmodule Geex.Reconcile do
     # What changed in the file between its buffer's read of it and now is no event, and a start
     # reads its files one after another, for seconds when one has a long history. So the file is
     # looked at once, as after an event.
-    send(self(), {:file_event, self(), {path, []}})
+    look_at(path)
     dir = Path.dirname(path)
-
-    cond do
-      MapSet.member?(state.watched, dir) ->
-        {:noreply, state}
-
-      # A file opened in a folder that isn't there (yet): `inotifywait` would only complain
-      # and exit, leaving a dead watch (BUG-30, BUG-34). Left out, the folder is watched by
-      # the next open of a file there.
-      not Geex.Disk.dir?(dir) ->
-        Logger.debug("geex reconcile: #{dir} isn't there; not watched")
-        {:noreply, state}
-
-      true ->
-        {:noreply, start_watcher(dir, state)}
-    end
+    {:noreply, if(dir in state.watched, do: state, else: start_watcher(dir, state))}
   end
 
   # Write completion (ADR-0032 amendment item 4). A non-atomic write fires several events
@@ -454,6 +444,13 @@ defmodule Geex.Reconcile do
     {:noreply, %{state | settling: Map.put(state.settling, path, ref)}}
   end
 
+  # In place, for the first time or again: from now on every change is told.
+  def handle_info({:file_event, watcher, :ready}, state) do
+    dir = state.watchers[watcher]
+    for path <- BufferSupervisor.paths(), Path.dirname(path) == dir, do: look_at(path)
+    {:noreply, state}
+  end
+
   # A buffer asks for its file to be read again: the watcher saw something else in it while a
   # save was writing it, or the writer died (ADR-0035's 2026-11-15 amendment).
   def handle_info({:recheck, path}, state) do
@@ -472,22 +469,16 @@ defmodule Geex.Reconcile do
     end
   end
 
-  # A watch told us it stopped (its `inotifywait` ended, BUG-34). This is the *authoritative*
-  # signal: the watch's own exit after it is `:normal`, and macOS's `:file_system` worker
-  # doesn't exit at all — it forwards `:stop` and stays — so we cannot rely on an {:EXIT, …}.
-  # Drop it here, freeing its directory so the next open re-watches it (else that dir would
-  # silently, permanently stop reconciling).
-  def handle_info({:file_event, watcher, :stop}, state),
-    do: {:noreply, drop_watcher(state, watcher, :stopped)}
-
-  # An abnormal worker death arrives as a linked EXIT (we trap exits).
+  # A watch ends by itself only in a crash, a linked EXIT (we trap exits). Drop it here, freeing
+  # its directory so the next open re-watches it (else that dir would silently, permanently stop
+  # reconciling).
   def handle_info({:EXIT, pid, reason}, state),
     do: {:noreply, drop_watcher(state, pid, reason)}
 
   def handle_info(_msg, state), do: {:noreply, state}
 
   # Forget a watcher and free its directory for re-watching. Harmless for a pid we
-  # don't track (e.g. a duplicate :stop then EXIT for the same worker).
+  # don't track.
   defp drop_watcher(state, watcher, reason) do
     case Map.pop(state.watchers, watcher) do
       {nil, _} ->
@@ -502,6 +493,9 @@ defmodule Geex.Reconcile do
         %{state | watchers: watchers, watched: MapSet.delete(state.watched, dir)}
     end
   end
+
+  # As after an event.
+  defp look_at(path), do: send(self(), {:file_event, self(), {path, []}})
 
   # Read the changed file and tell its buffer — but only if that path is an open buffer (the
   # Registry is the source of truth). The buffer holds (ADR-0034): it compares the disk with its

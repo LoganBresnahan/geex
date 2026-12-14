@@ -9720,3 +9720,65 @@ is no catalog release. What did change is in the changelog.
   stops it, and one whose `inotifywait` was KILLed may end in between. The next entry's watch doesn't end.
 - **Not checked:** macOS, where BUG-71 was found by reading; Git LFS itself, for which the tests have a filter of
   their own; a project on a network disk.
+
+### 2026-12-13 — A folder that goes and comes back, and geex's own (BUG-75, BUG-76, BUG-77, BUG-80 to BUG-83, ADR-0034, ADR-0035)
+
+- **How it was tried live:** a release of this code, built and started as an installed one is, beside the released
+  0.10.0, each in a private tmux. Where it says "both", they do the same.
+- **A file open, its folder taken away and put back, and then an edit from outside:** by a checkout of a branch
+  without it and back, the same with four seconds between, a stash and its pop, the folder moved away and checked
+  out again, the one above it too, and a checkout while a shell sat in it. 0.10.0 notices the edit in none of the
+  six, this code in all; with nothing done before it, both do.
+- **The tree,** ten ways: a folder deleted and made again, moved and moved back, another put in its place, a stash,
+  a checkout, a repository made anew, a new folder where there were only folders. What was made there next was
+  missed in five by 0.10.0, and in none now.
+- **The project's own folder away for a moment** (BUG-82): moved away for two seconds, deleted and cloned again two
+  seconds later, and at once. The tree says "no files" meanwhile and is right again by itself, with the same folder
+  open, and new files and an edit from outside are seen. After the clone two seconds later 0.10.0's tree stays empty,
+  and after both clones it doesn't notice the edit.
+- **geex started in a subfolder, and a branch checked out that doesn't have it** (BUG-80): an edit from outside is
+  seen, a save merges with it and marks where the two differ, `!pwd` runs, and the terminal is as it was after
+  quitting. 0.10.0 says "the save failed
+  (see the log)", the command doesn't run, and the tree can't be read.
+- **What changes git's list alone** (BUG-83): `git add -f` of an ignored file, `git rm --cached`, a folder added to
+  `.gitignore` in place. The tree follows each; 0.10.0's follows none.
+- **33 situations of one change each,** which the second session wrote: 30 are right, and 4 with 0.10.0. The three
+  are a folder with a line break in its name, one with `\x01` in it, and one that git can't read either.
+- **300 bursts of random changes,** up to twelve at once, with files open, half of them with an `inotifywait` that
+  starts slowly: after each the tree is what git lists, and an edit of each open file is noticed. The first run of
+  them found the tree stale after a folder was shut with `chmod`, as 0.10.0's is, and has it read now.
+- **Checkouts back and forth without a pause,** 1, 10 and 200 times, three tries each, with a quick and a slow
+  `inotifywait`: the tree and the open file are followed after all. 0.10.0's open file after none.
+- **What inotify tells** was tried before it was relied on. `DELETE_SELF` doesn't come while a process is in the
+  folder, and nothing comes for the folders in one that is moved. `inotifywait` said "Watches established" after
+  2.4 ms for one folder, 25 for 4,000, and 204 (384 at worst) for one beside 24 busy loops on 8 cores. Stopped while
+  9,000 files were made, it lost what came after 16,384 events, without a word.
+- **A name with a line break in it** (BUG-77), an empty one, and lines that only look like an event: the watch goes
+  on.
+- **What it costs:** at the start geex asks git 12 times, where it was 5 with the colours alone, since the tree is
+  read once more when its watch is in place; then not at all while nothing changes. A look at a folder takes 2 µs.
+  With files open in 20 folders, ten seconds of a log written in the project's root as fast as it goes take the VM
+  30 ms of CPU, 80 at a hundred lines a second, and 150 when nothing is written; with 0.10.0 they are 20, 30 and
+  40. A read of the tree takes 16 ms in this repository and 130 with 50,000 files. A thousand folders that come at
+  once are 9 questions to git about what it ignores, where there were 1,000.
+- **Faults of the first fixes,** found before any of this was committed, by this session and the second: a tree of
+  more than 4,096 folders was read without end; a bare repository's folder was taken for a work tree; the folders
+  above an open file's were watched too, and a log written there kept nearly two cores busy; and a folder that was
+  made and then replaced by a link to a big one had only the top of the tree followed. Each has a test.
+- **Each piece taken out, one at a time,** 64 of them: a test fails for each. Ten had none before that.
+- **By the second session,** on the code as it was then, in its last round: 470 more bursts, in which it also
+  killed the watches' own processes and the one that looks, 324 on single watches, and 120 across a lowered limit of
+  folders, with none bad; the editor in 28 situations, quiet afterwards in each; and no process left after a quit,
+  a SIGTERM, a closed window or a `kill -9`, 30 of those in the middle of checkouts. It found one fault: the ends
+  of a watch were counted as in a row though it had been in place in between, so after some checkouts in a row it
+  took up to 5 s to be there again. It is 0.8 s at most now. Two costs that it measured are down too:
+- **200 folders open where the system allows 128 watches:** the 73 that have none were tried 584 times in 40 s, and
+  now 146 times, and less often after that; all of it took 65 ms of CPU a second, and now 19.
+- **git at work in a repository of 100,000 files,** while one types in the editor: a loop of commits had the tree
+  read for each, for which the VM took 2.3 cores, and now it takes 0.35; 0.10.0, which doesn't follow the index,
+  takes 0.17. A loop of `touch` and `git status`: 2.3, 0.3 and 0.14. A key took 4 to 5 ms with all three.
+- `mix compile --warnings-as-errors --force` clean, and under `MIX_ENV=test`. `mix test`: 2315 tests + 112
+  properties + 274 doctests, 0 failures, twice, the second with `--warnings-as-errors`.
+- **Not checked:** macOS, where the library's own worker is kept up in the same way (on Linux it was tried, with the
+  library's worker for Linux); a project on a network or a Windows disk, though a hanging disk was made up by the
+  second session; `inotifywait` 4.26, which is written anew in Rust.

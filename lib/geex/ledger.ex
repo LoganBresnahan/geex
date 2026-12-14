@@ -485,7 +485,7 @@ defmodule Geex.Ledger do
   end
 
   defp os_alive?(os_pid) do
-    case System.cmd("kill", ["-0", os_pid], stderr_to_stdout: true) do
+    case Geex.Program.cmd("kill", ["-0", os_pid], stderr_to_stdout: true) do
       {_out, 0} -> true
       _ -> false
     end

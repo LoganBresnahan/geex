@@ -250,8 +250,7 @@ defmodule Geex.InstallTest do
       refute_receive {:geex_installed, _, _}, 100
     end
 
-    # BUG-34: a watch that ends says so; before, its `:stop` never came.
-    test "a watch that ends is dropped, and the log says so" do
+    test "a watch that crashed is dropped, and the log says so" do
       w =
         start_supervised!(
           {Geex.Installed.Watcher,
@@ -262,11 +261,29 @@ defmodule Geex.InstallTest do
 
       log =
         ExUnit.CaptureLog.capture_log(fn ->
-          send(w, {:file_event, worker, :stop})
-          assert %{worker: nil} = :sys.get_state(w)
+          Process.exit(worker, :crashed)
+          Geex.Wait.until(fn -> :sys.get_state(w).worker == nil end)
         end)
 
-      assert log =~ "geex install: the watch on"
+      assert log =~ "geex install: the watch on #{Installed.root()} ended (:crashed)"
+    end
+
+    test "so is one before the watch was in place, or in a folder that went", ctx do
+      w =
+        start_supervised!(
+          {Geex.Installed.Watcher,
+           name: :installed_watcher_gone, notify: self(), delay_ms: 0, start_worker: stub(self())}
+        )
+
+      assert_receive {:started, worker}
+      grammars = Path.dirname(Installed.dir(:grammar, "json"))
+
+      for what <- [:ready, {grammars, [:gone]}] do
+        files = json_files(%{"LICENSE" => "MIT, #{inspect(what)}\n"})
+        {:ok, _} = Install.install_path(write_zip(ctx, "json.zip", files))
+        send(w, {:file_event, worker, what})
+        assert_receive {:geex_installed, :grammar, "json"}
+      end
     end
 
     @tag :inotify
@@ -275,20 +292,18 @@ defmodule Geex.InstallTest do
         {Geex.Installed.Watcher, name: :installed_watcher_real, notify: self(), delay_ms: 20}
       )
 
-      # `inotifywait` sets its watch some time after it starts: install, each one different from
-      # the last, until one is noticed.
-      noticed? = fn i ->
-        files = json_files(%{"LICENSE" => "MIT, #{i}\n"})
-        {:ok, _} = Install.install_path(write_zip(ctx, "json.zip", files))
+      # Before its watch is in place, most likely: then that brings the read.
+      {:ok, _} = Install.install_path(write_zip(ctx, "json.zip", json_files()))
+      assert_receive {:geex_installed, :grammar, "json"}
+      changed = json_files(%{"LICENSE" => "MIT, and more\n"})
+      {:ok, _} = Install.install_path(write_zip(ctx, "json.zip", changed))
+      assert_receive {:geex_installed, :grammar, "json"}
 
-        receive do
-          {:geex_installed, :grammar, "json"} -> true
-        after
-          100 -> false
-        end
-      end
-
-      assert Enum.any?(1..50, noticed?)
+      # BUG-76: the folder that the next install makes is another one.
+      File.rm_rf!(Path.dirname(Installed.dir(:grammar, "json")))
+      changed = json_files(%{"LICENSE" => "MIT, and less\n"})
+      {:ok, _} = Install.install_path(write_zip(ctx, "json.zip", changed))
+      assert_receive {:geex_installed, :grammar, "json"}
     end
 
     # A stand-in worker that answers FileSystem.subscribe/1, and tells `test` it started.

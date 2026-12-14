@@ -48,8 +48,9 @@ One Mix app, `:geex`, under `lib/geex/`:
   derives who last wrote each line, in runs; `Buffer.Doc` is the text, in pieces of whole lines only
   it knows of (ADR-0058)), `Geex.Session` (active-buffer pointer, the
   recent buffers, and each buffer's view-local cursor), `Geex.Reconcile` (file-watch marks an open buffer *behind*; a fast-forward or
-  save records the change as `:external` commands, merging with `git merge-file`, ADR-0034), `Geex.Git`
-  (the one place geex starts git, ADR-0060).
+  save records the change as `:external` commands, merging with `git merge-file`, ADR-0034), `Geex.Watch`
+  (a file watch that keeps itself up, whatever happens to its folders, ADR-0034's 2026-12-13 amendment),
+  `Geex.Git` (the one place geex starts git, ADR-0060).
 - **Projections** — `Geex.MCP.*` (Protocol is pure; HTTP is the loopback
   Bandit/Plug transport; tool categories: edits, `Operations`, `ViewActions`,
   `Grid`) — **frozen by ADR-0032**: keep it green, add no tools; and the TUI: `Geex.Loop` (+ `loop/`;
@@ -90,8 +91,8 @@ One Mix app, `:geex`, under `lib/geex/`:
 4. **The terminal belongs to the renderer.** In TUI mode only
    `Geex.TerminalIO` writes the tty; `Logger` is redirected to
    `Geex.log_file/0` before the app boots (`Geex.run/1`, hence `--no-start`).
-   A child process inherits the tty as its stderr, so every `System.cmd`/`Port.open`
-   the editor makes sends stderr to stdout, a file or `/dev/null`; the file watches'
+   A child process inherits the tty as its stderr, so every program
+   the editor starts sends its stderr to stdout, a file or `/dev/null`; the file watches'
    (`inotifywait` and geex's shell around it, `Geex.Watch`) go to the log (BUG-30).
    No `IO.puts`/`IO.write` in `lib/` outside `terminal_io.ex`, the
    `lib/mix/tasks/` CLI tasks, and `cli.ex`'s `--version`/`--help`/usage/`install`/
@@ -187,6 +188,9 @@ inject a stub via `Geex.Reconcile`'s `:start_watcher` option.
   configures (no file monitor, filter, hook or fetch, BUG-69), and the repository from choosing the
   project's folder (BUG-78, ADR-0060). `git_test.exs` sets the traps, makes every call, and fails on a git
   started elsewhere. A new subcommand gets a trap there first.
+- **Programs are started by `Geex.Program`**, never `System.cmd` or `Port.open` (BUG-80, ADR-0035's
+  2026-12-13 amendment): the VM starts none once the folder it was started in was deleted, and
+  `Geex.Program` leaves that folder. `program_test.exs` fails on one started elsewhere.
 - **The user's files go through `Geex.Disk`**, never `File` (BUG-22, ADR-0035's 2026-11-18
   amendment): `File`'s calls share one OTP file server, and one that hangs stalls them all.
   geex's own files (its state, config and data directories) stay on `File`; `disk_test.exs`

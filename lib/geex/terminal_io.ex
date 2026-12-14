@@ -418,7 +418,7 @@ defmodule Geex.TerminalIO do
   defp stty(nil, _dev, _args), do: {"no sh found", :no_sh}
 
   defp stty(sh, dev, args) do
-    System.cmd(sh, ["-c", ~s|exec stty "$@" < "$0"|, dev | args], stderr_to_stdout: true)
+    Geex.Program.cmd(sh, ["-c", ~s|exec stty "$@" < "$0"|, dev | args], stderr_to_stdout: true)
   rescue
     e in ErlangError -> {Exception.message(e), :no_sh}
   end

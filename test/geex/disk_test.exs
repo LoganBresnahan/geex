@@ -79,6 +79,29 @@ defmodule Geex.DiskTest do
       refute File.exists?(deep)
     end
 
+    # The folder is the whole VM's: this one, and back.
+    test "cwd, cd", %{dir: dir} do
+      was = File.cwd!()
+      on_exit(fn -> File.cd!(was) end)
+      assert Disk.cwd() == File.cwd()
+
+      for name <- ["é ü", "gone"] do
+        sub = Path.join(dir, name)
+        File.mkdir!(sub)
+        assert Disk.cd(sub) == :ok
+        assert Disk.cwd() == File.cwd()
+        assert Path.basename(File.cwd!()) == name
+      end
+
+      File.rmdir!(Path.join(dir, "gone"))
+      assert Disk.cwd() == {:error, :enoent}
+      assert File.cwd() == {:error, :enoent}
+      file = Path.join(dir, "f")
+      File.write!(file, "")
+      for path <- [Path.join(dir, "gone"), file], do: assert(Disk.cd(path) == File.cd(path))
+      assert Disk.cd(was) == :ok
+    end
+
     test "read_link_all", %{dir: dir} do
       file = Path.join(dir, "f")
       File.write!(file, "")
@@ -120,6 +143,7 @@ defmodule Geex.DiskTest do
       written = Path.join(dir, "w")
       moved = Path.join(dir, "w2")
       deep = Path.join(dir, "a/b")
+      cwd = File.cwd!()
       other_fifo = Fifo.make!(Path.join(dir, "other"))
       fifo = Fifo.make!(Path.join(dir, "held"))
 
@@ -141,6 +165,8 @@ defmodule Geex.DiskTest do
         {"mkdir_p", fn -> Disk.mkdir_p(deep) end, :ok},
         {"rmdir", fn -> Disk.rmdir(deep) end, :ok},
         {"read_link_all", fn -> elem(Disk.read_link_all(link), 0) end, :ok},
+        {"cwd", &Disk.cwd/0, {:ok, cwd}},
+        {"cd", fn -> Disk.cd(cwd) end, :ok},
         {"read of another FIFO", fn -> Disk.read(other_fifo) end, {:error, :not_regular}}
       ]
 
@@ -183,6 +209,7 @@ defmodule Geex.DiskTest do
       lib/geex/buffer.ex lib/geex/reconcile.ex lib/geex/session.ex lib/geex/loop.ex
       lib/geex/loop/file_ops.ex lib/geex/tree.ex lib/geex/tree/watcher.ex lib/geex/git.ex
       lib/geex/markdown/preview.ex lib/geex/search/project.ex lib/geex/loop/resolver.ex
+      lib/geex/watch.ex lib/geex/watch/looker.ex lib/geex/program.ex
     )
 
     test "make no call through the file server: Geex.Disk's instead" do

@@ -12,6 +12,17 @@ what was ruled out.
 
 ---
 
+## BUG-79 — A named pipe called `.gitignore` keeps the tree waiting
+
+- **Status:** open. Found 2026-12-13 by the second session, which tried odd things in a project. In every release.
+- **Symptom:** with a named pipe (`mkfifo`) where git reads a file of its own, as `.gitignore`, the tree says
+  "reading…" for good, and `git status` in a terminal waits as well. After geex is closed one git is left, waiting.
+- **Cause (verified):** git opens the pipe and waits for somebody to write to it. The tree's reader waits for git.
+- **Recommended fix:** a limit on how long geex waits for its git, with the git ended and the reason said. It
+  takes someone to make such a pipe, and a clone can't bring one.
+
+---
+
 ## BUG-74 — A submodule's folder isn't in the tree
 
 - **Status:** open. Found 2026-12-13, while the tree's colours were compared with what git says. In every

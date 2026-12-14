@@ -21,6 +21,68 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-83 — The tree doesn't follow what only changes git's list of files  ✅ FIXED (2026-12-13)
+
+- **Status:** fixed 2026-12-13 (verification in testing.md). Found the same day by the second session. In every
+  release.
+- **Symptom:** you add a folder to `.gitignore` with `echo tmp/ >> .gitignore`, take a file out of git with
+  `git rm --cached`, or add an ignored one with `git add -f`. The tree stays as it was until a file comes or goes
+  somewhere, or until `Alt+F` or `Alt+T`.
+- **Cause (verified):** the tree is read again when a file comes, goes or is renamed. Here none does: a file's text
+  changed, or git's index. A `.gitignore` saved by an editor that writes another file and renames it was seen.
+- **Fix:** a `.gitignore` that changes has the tree read too, and so has the index, when other names are in it
+  than before. What is in `.git/info/exclude`, or in an ignore file outside the project, still waits for the next
+  read ([ADR-0060](adr/0060-what-git-says-in-the-tree.md) §3).
+
+---
+
+## BUG-82 — The tree stays empty once the project's folder was away for a moment  ✅ FIXED (2026-12-13)
+
+- **Status:** fixed 2026-12-13 (verification in testing.md). Found the same day by the second session, in its
+  pass over BUG-75's fix. On Linux, in every release.
+- **Symptom:** geex is open, and the project's folder is deleted and cloned again. The tree is empty, or shows
+  the files and follows nothing that comes or goes, until `Alt+F` or `Alt+T`.
+- **Cause (verified):** the tree's watcher didn't watch a root that wasn't there when it was read, and the next
+  read was to come from an event of that watch. Where the new folder was there in time, BUG-75 did it.
+- **Fix:** the root is watched, there or not: the watch looks for it and says when it is in place
+  ([ADR-0034](adr/0034-panes-tree-edits-hold.md)'s amendment of 2026-12-13).
+
+---
+
+## BUG-81 — After many checkouts in a row, the tree follows nothing any more  ✅ FIXED (2026-12-13)
+
+- **Status:** fixed 2026-12-13 (verification in testing.md). Found the same day by the second session. On Linux,
+  in every release.
+- **Symptom:** a script goes back and forth between two branches, one of which lacks a folder. Afterwards the
+  tree is right, but new files don't show in it until `Alt+F` or `Alt+T`. It took 200 times there and back for
+  two in ten.
+- **Cause (verified):** `inotifywait` ends when one of the folders it is given isn't there any more as it starts.
+  After three such ends in a row the tree's watcher gave up, and so it did where the system's limit on watches
+  was reached. An open file's watch wasn't started again at all, until you opened another file there.
+- **Fix:** a watch that ended is put in place again, however often: after a tenth of a second at first, and
+  after a minute at most ([ADR-0034](adr/0034-panes-tree-edits-hold.md)'s amendment of 2026-12-13).
+
+---
+
+## BUG-80 — geex can't save or run anything once the folder it was started in is gone  ✅ FIXED (2026-12-13)
+
+- **Status:** fixed 2026-12-13 (verification in testing.md). Found the same day by the second session. In every
+  release.
+- **Symptom:** you start geex in a folder of the project, and check out a branch that doesn't have that folder.
+  `Ctrl-O` says "the save failed (see the log)" and the file is as it was; a `!` command says "the command's
+  runner failed"; the tree stays as it is, with "the file tree couldn't be read". Coming back to your branch
+  changes nothing.
+- **Cause (verified):** the VM asks where it is before it starts any program, also one that is to run elsewhere,
+  and starts none when its folder was deleted. The folder that is there again is another one. geex asks git
+  about nearly everything, a save too.
+- **Fix:** when a program can't be started for that reason, geex goes to the folder it was started in, if there is
+  one again, or to the nearest above it, and starts it once more
+  ([ADR-0035](adr/0035-the-loop-never-waits.md)'s amendment of 2026-12-13).
+- **What was ruled out:** leaving that folder as soon as geex is up. tmux and some terminals open a new split
+  where the program in the old one is.
+
+---
+
 ## BUG-78 — A repository can choose the folder geex takes for the project  ✅ FIXED (2026-12-13)
 
 - **Status:** fixed 2026-12-13 (verification in testing.md). Found the same day by the second session, in its
@@ -37,6 +99,52 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 - **What was ruled out:** only asking git whether you are inside the work tree (`--is-inside-work-tree`). In a
   folder above, such as your home, you are. And telling git the folder in every call (`GIT_WORK_TREE=.`), which
   makes a work tree of a bare repository's folder: the tree then left out the real ones in it.
+
+---
+
+## BUG-77 — A file with a line break in its name ends the watch of its folder  ✅ FIXED (2026-12-13)
+
+- **Status:** fixed 2026-12-13 (verification in testing.md). Found the same day, while BUG-75 was fixed. On Linux,
+  in every release.
+- **Symptom:** make a file whose name has a line break in it, and the watch it is under ends: that of the whole
+  tree, or of the open files in its folder. The tree starts another with its next read, and the open files got
+  one when you opened another file there. What changed in between wasn't seen.
+- **Cause (verified):** `inotifywait` prints a name as it is, so this one comes as two lines. The second isn't an
+  event, and the `file_system` library's parser raises on it, which ended the process that reads them.
+- **Fix:** a line that isn't an event is left to the log, one that only looks like it too.
+
+---
+
+## BUG-76 — An open file isn't marked "behind disk" once its folder went and came back  ✅ FIXED (2026-12-13)
+
+- **Status:** fixed 2026-12-13 (verification in testing.md). Found the same day by the second session. On Linux, in
+  every release.
+- **Symptom:** you have a file open. You check out a branch that doesn't have its folder, and come back. From then
+  on geex doesn't notice what anybody else writes to that file, nor to another open one in the folder: no "behind
+  disk". A save still took it in, so nothing was lost. The same after a stash and its pop, if the folder is new,
+  and after one is moved away and another put in its place.
+- **Cause (verified):** a watch is on the folder itself. The one that comes back under its name is another, and the
+  watch went on, on the one that was gone, so nothing ever asked for a new one.
+- **Fix:** a watch keeps itself up: it sees when its folder is gone or another, and is put in place again as soon as
+  there is one ([ADR-0034](adr/0034-panes-tree-edits-hold.md)'s amendment of 2026-12-13).
+- **What was ruled out:** going by what the system tells. A folder that a shell is in says nothing when it is
+  deleted, until the shell leaves, and one that goes along with a folder above it never does. And watching the
+  folders above it too, the first fix: a log written in the project's root then kept geex busy.
+
+---
+
+## BUG-75 — The tree doesn't follow a folder that went and came back  ✅ FIXED (2026-12-13)
+
+- **Status:** fixed 2026-12-13 (verification in testing.md). Found the same day by the second session, which
+  compared the tree with git after some thousand steps. On Linux, in every release.
+- **Symptom:** a folder is deleted and made again in one go, as by `rm -r` and `mkdir`, or a stash and its pop.
+  What is made in it later isn't in the tree until something else has the tree watch other folders.
+- **Cause (verified):** as BUG-76: the new folder is another one. The read of the tree that followed found the same
+  names, so the watch was kept.
+- **Fix:** the watch tells which of its folders is gone, and that one is no longer counted as watched.
+- **Found with it:** a folder that only holds folders, as `src/main` in a Java project, wasn't watched, so a new one
+  beside them wasn't seen. What changed in the few milliseconds a new watch takes to be in place was nobody's: the
+  tree is read once more then. And a folder shut or opened with `chmod` didn't have the tree read.
 
 ---
 

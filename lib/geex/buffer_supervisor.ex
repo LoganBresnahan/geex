@@ -58,6 +58,11 @@ defmodule Geex.BufferSupervisor do
   @spec whereis(String.t()) :: {:ok, pid()} | :error
   def whereis(path) when is_binary(path), do: running(path)
 
+  @doc "The paths of the open buffers: every one but a scratch, shown or not."
+  @spec paths() :: [String.t()]
+  def paths,
+    do: Registry.select(Geex.Registry, [{{:"$1", :_, :_}, [{:is_binary, :"$1"}], [:"$1"]}])
+
   @doc """
   The process registered in `Geex.Registry` under `key`, or `:error`: none is, or it has ended. The
   registry hears of an end a moment later, so `Registry.lookup/2` can still answer with the process

@@ -367,7 +367,7 @@ defmodule Geex.Shell do
   defp send_term(nil, _tries), do: :ok
 
   defp send_term(os, tries) do
-    System.cmd("sh", ["-c", @term_script, to_string(os), to_string(tries)],
+    Geex.Program.cmd("sh", ["-c", @term_script, to_string(os), to_string(tries)],
       stderr_to_stdout: true
     )
 
@@ -380,7 +380,7 @@ defmodule Geex.Shell do
 
   defp send_kill(os) do
     script = ~s|kill -s KILL -- "-$0" "$0" 2>/dev/null|
-    System.cmd("sh", ["-c", script, to_string(os)], stderr_to_stdout: true)
+    Geex.Program.cmd("sh", ["-c", script, to_string(os)], stderr_to_stdout: true)
     :ok
   end
 
@@ -389,7 +389,7 @@ defmodule Geex.Shell do
 
     args = ["-c", script, "sh" | args]
     options = [:binary, :exit_status, :use_stdio, :hide, cd: cwd, env: @env, args: args]
-    Port.open({:spawn_executable, sh}, options ++ extra)
+    Geex.Program.open({:spawn_executable, sh}, options ++ extra)
   end
 
   # The alternate-screen switch in `data`, or across the boundary with the bytes before it; no

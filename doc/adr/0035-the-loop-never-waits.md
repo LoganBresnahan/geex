@@ -12,7 +12,8 @@
   and the edits since its last pass as one move: BUG-45); again (a diff's time follows the texts,
   not how much they differ: BUG-51); again (the ASCII of a long line is read by its bytes
   wherever it is: BUG-53); again (the start reads its files outside the session: BUG-55); and again
-  (the highlighter keeps the syntax tree and a frame asks it, [ADR-0059](0059-keep-the-syntax-tree.md)).
+  (the highlighter keeps the syntax tree and a frame asks it, [ADR-0059](0059-keep-the-syntax-tree.md));
+  amended 2026-12-13 (geex leaves a folder that is gone: BUG-80).
   First instance built: the file tree's reader (`6a6e3df`,
   [ADR-0034](0034-panes-tree-edits-hold.md)'s 2026-10-16 amendment).
 - **Date:** 2026-10-16
@@ -82,6 +83,9 @@ Each is parked in the roadmap until a real case hits it:
   "behind" marks of a 50-file rewrite land sooner.
 
 ### 5. New work it makes cheap (not decided)
+
+The first is decided and built since ([ADR-0053](0053-search.md)), the second built and proposed
+([ADR-0060](0060-what-git-says-in-the-tree.md)).
 
 - **Project search:** files searched in parallel (`Task.async_stream`), results streamed into a
   pane as they're found; a new query kills the old search.
@@ -838,3 +842,25 @@ that file, the stretches around the screen; all of them would be 634,000. On a b
 3,000 more: a look-up that takes over a millisecond is answered from the library's own thread, and the
 screen's spans come in a message. The loop's own work for a frame came down from about 250,000 to
 220,000 on the Elixir file, and its bound with it, to 320,000.
+
+## Amendment (2026-12-13): geex leaves a folder that is gone (BUG-80)
+
+The 2026-11-18 amendment has one place for the user's files, since a file call could hold up every other
+one. Starting a program has such a trap too. The VM asks where it is before it starts one, whichever folder
+that one is to run in, and when the folder it is in was deleted there is no answer and no program. A checkout
+of a branch that lacks the folder geex was started in was enough, and coming back didn't help, since the
+folder is another one then. From there on nothing was saved, no command ran, and the tree stayed as it was,
+for as long as geex ran.
+
+- **Every program is started by `Geex.Program`:** `cmd/3` is `System.cmd/3`, and `open/2` is `Port.open/2`. A
+  test reads the compiled code and fails on one started elsewhere.
+- **A start that fails because something isn't there** has geex leave its folder, if that is gone: for the
+  folder it was started in, if there is one again, or for the nearest above it that is there. Then the program
+  is started once more. One that isn't installed fails the same way as before.
+- **Nothing is asked when a start works,** which is nearly always. Asking first whether the folder is there
+  wouldn't do either: it can go between the question and the start.
+
+**Ruled out:** leaving for the project's root, or for `/` as a server does, as soon as geex is up. tmux and
+some terminals can open a new split where the program in the old one is, and ask the system for that.
+
+**See** `lib/geex/program.ex`, [bugs-fixed.md](../bugs-fixed.md) BUG-80.

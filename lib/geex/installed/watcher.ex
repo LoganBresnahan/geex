@@ -8,7 +8,9 @@ defmodule Geex.Installed.Watcher do
   install renames its finished directory into place there. A burst of events is read once,
   `delay_ms` after the first: the directories are read again (`Geex.Installed.refresh/0`), and
   for each package that is new or whose sha256 changed, its compiled grammar is dropped and
-  the loop is told `{:geex_installed, kind, name}`. Started with the loop; without
+  the loop is told `{:geex_installed, kind, name}`. They are read too each time the watch says that it
+  is in place, as what came before that is no event: at the start, and once a directory that was
+  deleted is there again. Started with the loop; without
   `inotify-tools` it does nothing, and an install elsewhere shows after a restart.
   """
 
@@ -64,9 +66,6 @@ defmodule Geex.Installed.Watcher do
     do: {:noreply, %{state | known: Map.put(state.known, key, sha256)}}
 
   @impl true
-  def handle_info({:file_event, worker, {_path, _events}}, %{worker: worker, timer: nil} = state),
-    do: {:noreply, %{state | timer: Process.send_after(self(), :read, state.delay_ms)}}
-
   def handle_info(:read, state) do
     Installed.refresh()
     now = known()
@@ -79,13 +78,14 @@ defmodule Geex.Installed.Watcher do
     {:noreply, %{state | timer: nil, known: now}}
   end
 
-  # The watch ended on its own: `inotifywait` exited, as it does when the folders go or the
-  # kernel's limit on inotify is reached (BUG-34). Installs elsewhere show after a restart, as
-  # without inotify-tools.
-  def handle_info({:file_event, worker, :stop}, %{worker: worker} = state) do
+  def handle_info({:file_event, worker, _ready_or_event}, %{worker: worker, timer: nil} = state),
+    do: {:noreply, %{state | timer: Process.send_after(self(), :read, state.delay_ms)}}
+
+  # A watch ends by itself only in a crash. Then it is as without inotify-tools.
+  def handle_info({:EXIT, worker, reason}, %{worker: worker} = state) do
     Logger.warning(
-      "geex install: the watch on #{Installed.root()} ended; an install by another geex " <>
-        "shows after a restart"
+      "geex install: the watch on #{Installed.root()} ended (#{inspect(reason)}); an install by " <>
+        "another geex shows after a restart"
     )
 
     {:noreply, %{state | worker: nil}}

@@ -632,9 +632,7 @@ defmodule Geex.Session do
 
   # The paths of the buffers open under the directory `dir` (none when `dir` was a file).
   defp buffers_under(dir) do
-    Geex.Registry
-    |> Registry.select([{{:"$1", :_, :_}, [], [:"$1"]}])
-    |> Enum.filter(&(is_binary(&1) and String.starts_with?(&1, dir <> "/")))
+    Enum.filter(BufferSupervisor.paths(), &String.starts_with?(&1, dir <> "/"))
   end
 
   # The buffer can die between the `whereis` and this call (it is `:temporary`); the disk

@@ -36,6 +36,17 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 
 ### Fixed
 
+- **A change from outside is seen after a checkout and back, too.** When a folder went and came back, by a
+  branch that doesn't have it, a stash and its pop, or `rm -r` and `mkdir`, geex no longer heard of it: a file
+  open there didn't say "behind disk", and the tree could miss what was new in it. After many checkouts in a
+  row, or when the project's own folder was away for a moment, the tree followed nothing any more (BUG-75,
+  BUG-76, BUG-81, BUG-82, ADR-0034).
+- **The tree follows what git lists.** A folder added to a `.gitignore` in place, a file taken out of git with
+  `git rm --cached` or an ignored one added with `git add -f` now shows, or goes, by itself (BUG-83).
+- **geex goes on when the folder you started it in is deleted.** A checkout of a branch that doesn't have it was
+  enough: from then on geex couldn't save, run a command or read the tree, even when the folder was back
+  (BUG-80, ADR-0035).
+- **A file with a line break in its name** no longer stops geex from following the folder it is in (BUG-77).
 - **The tree is there during a merge conflict.** While a file in the project's top folder had one, the tree was
   empty, or followed nothing any more; and `Alt+F` offered such a file three times (BUG-73).
 - **Project search works when git is set to go into submodules** (`submodule.recurse`). It failed for every

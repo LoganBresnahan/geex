@@ -94,7 +94,7 @@ defmodule Geex.Git do
     # `:git_executable` (app env) only so a test can have no git, or another one.
     case System.find_executable(Application.get_env(:geex, :git_executable, "git")) do
       nil -> :no_git
-      git -> System.cmd("sh", ["-c", @script, git | words])
+      git -> Geex.Program.cmd("sh", ["-c", @script, git | words])
     end
   end
 

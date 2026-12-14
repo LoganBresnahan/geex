@@ -108,7 +108,7 @@ defmodule Geex.Attest.Discovery do
   end
 
   defp own_uid do
-    case System.cmd("id", ["-u"], stderr_to_stdout: true) do
+    case Geex.Program.cmd("id", ["-u"], stderr_to_stdout: true) do
       {out, 0} -> out |> String.trim() |> String.to_integer()
       _ -> nil
     end
@@ -119,7 +119,7 @@ defmodule Geex.Attest.Discovery do
   # The ledger's stale-lock test (`Geex.Ledger`): `kill -0` answers for a process of ours. One
   # it can't signal (another user's, or none) is not a geex of ours.
   defp os_alive?(pid) do
-    match?({_, 0}, System.cmd("kill", ["-0", pid], stderr_to_stdout: true))
+    match?({_, 0}, Geex.Program.cmd("kill", ["-0", pid], stderr_to_stdout: true))
   end
 
   # Write to a temp name and rename into place, so a reader never sees a half-written file;

@@ -41,7 +41,9 @@ defmodule Geex.Application do
           Geex.Session,
           # The edits list behind the edits pane (ADR-0034 §6): bounded, always on, and kept in
           # its file across restarts unless the `edits_log` gate is off.
-          {Geex.Edits, file: edits_file()}
+          {Geex.Edits, file: edits_file()},
+          # What the file watches of the next ones ask to look at their folders (`Geex.Watch`).
+          Geex.Watch.Looker
         ] ++
         loop_child() ++
         reconcile_child() ++

@@ -485,7 +485,7 @@ defmodule Geex.ReconcileTest do
     end
   end
 
-  describe "watcher cleanup (a stopped/dead watcher frees its directory)" do
+  describe "watcher cleanup (a dead watcher frees its directory)" do
     setup do
       recon = start_supervised!({Reconcile, name: :"recon_#{System.unique_integer([:positive])}"})
       %{recon: recon}
@@ -501,21 +501,6 @@ defmodule Geex.ReconcileTest do
       end)
 
       fake
-    end
-
-    test "a :stop event frees the directory so it can be re-watched", %{recon: recon} do
-      dir = "/some/watched/dir"
-      fake = seed_watcher(recon, dir)
-      assert :sys.get_state(recon).watched == MapSet.new([dir])
-
-      # the :file_system worker forwards :stop on a normal backend exit without itself
-      # exiting, so :stop — not an {:EXIT,…} — is the authoritative cleanup signal
-      send(recon, {:file_event, fake, :stop})
-      :sys.get_state(recon)
-
-      state = :sys.get_state(recon)
-      assert state.watched == MapSet.new()
-      assert state.watchers == %{}
     end
 
     test "an {:EXIT, …} for a watched worker frees the directory", %{recon: recon} do
@@ -594,41 +579,6 @@ defmodule Geex.ReconcileTest do
       assert %{who: :outside, sha256: ^sha} = Geex.Wait.until(row)
     end
 
-    # BUG-30: `inotifywait` given a folder that isn't there only complains, on the terminal, and
-    # stops. Skipped, the folder is watched by the next open of a file there once it exists.
-    test "watch/2 starts no watcher for a folder that isn't there, until it is" do
-      test_pid = self()
-
-      recon =
-        start_supervised!(
-          {Reconcile,
-           name: :"recon_#{System.unique_integer([:positive])}",
-           start_watcher: fn dir ->
-             send(test_pid, {:started, dir})
-             :ignore
-           end}
-        )
-
-      later = Path.join(System.tmp_dir!(), "geex_recon_later_#{Geex.Fixtures.uniq()}")
-      on_exit(fn -> File.rm_rf(later) end)
-      path = Path.join(later, "new.txt")
-
-      log =
-        capture_log(fn ->
-          assert Reconcile.watch(recon, path) == :ok
-          :sys.get_state(recon)
-        end)
-
-      refute_received {:started, _}
-      assert :sys.get_state(recon).watched == MapSet.new()
-      refute log =~ "cannot watch"
-
-      File.mkdir_p!(later)
-      assert Reconcile.watch(recon, path) == :ok
-      :sys.get_state(recon)
-      assert_received {:started, ^later}
-    end
-
     test "watch/2 records the directory once when the backend starts" do
       test_pid = self()
 
@@ -663,6 +613,115 @@ defmodule Geex.ReconcileTest do
       assert map_size(state.watchers) == 1
       assert_received {:started, ^dir}
       refute_received {:started, _}
+    end
+  end
+
+  # What changed before a watch is in place is no event, and a watch can be put in place again: a folder that
+  # goes and comes back is another one (BUG-76, `Geex.WatchTest`).
+  describe "a watch that says it is in place" do
+    defp folder do
+      dir = Path.join(System.tmp_dir!(), "geex_recon_#{Geex.Fixtures.uniq()}")
+      File.mkdir_p!(dir)
+      on_exit(fn -> File.rm_rf(dir) end)
+      dir
+    end
+
+    test "has the open files in its folder looked at, each time" do
+      dir = folder()
+      [a, b, other] = paths = for name <- ~w(a b sub/c), do: Path.join(dir, name)
+      File.mkdir!(Path.dirname(other))
+      for path <- paths, do: File.write!(path, "0\n")
+      bufs = for path <- paths, into: %{}, do: {path, open_registered(path)}
+
+      watch = spawn_link(fn -> Process.sleep(:infinity) end)
+      name = :"recon_#{System.unique_integer([:positive])}"
+      opts = [name: name, settle_ms: 0, start_watcher: fn ^dir -> {:ok, watch} end]
+      recon = start_supervised!({Reconcile, opts})
+      :ok = Reconcile.watch(recon, a)
+      :sys.get_state(recon)
+
+      for n <- 1..2 do
+        for path <- paths, do: File.write!(path, "#{n}\n")
+        send(recon, {:file_event, watch, :ready})
+        sha = hex("#{n}\n")
+        seen? = fn path -> match?(%{sha256: ^sha}, Buffer.snapshot(bufs[path]).behind) end
+        Geex.Wait.until(fn -> seen?.(a) and seen?.(b) end)
+        :sys.get_state(recon)
+        # `sub` has a watch of its own to say so.
+        refute seen?.(other)
+      end
+    end
+
+    @tag :inotify
+    test "does so however its folder went and came back: an edit from outside is seen as before" do
+      above = folder()
+      root = Path.join(above, "p")
+      at = &Path.join(root, &1)
+
+      git = fn args ->
+        who = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        {_, 0} = System.cmd("git", ["-C", root | who] ++ args, stderr_to_stdout: true)
+      end
+
+      [f, linked, later] = for path <- ~w(src/doc/f.md link/f.md later/on/f.md), do: at.(path)
+      for dir <- ~w(src one two), do: File.mkdir_p!(at.(dir))
+      git.(~w(init -q -b main))
+      git.(~w(commit -q --allow-empty -m one))
+      git.(~w(branch without))
+      File.mkdir_p!(at.("src/doc"))
+      for path <- ~w(src/doc/f.md one/f.md two/f.md), do: File.write!(at.(path), "f\n")
+      File.ln_s!("one", at.("link"))
+      git.(~w(add -A))
+      git.(~w(commit -qm two))
+
+      name = :"recon_#{System.unique_integer([:positive])}"
+      recon = start_supervised!({Reconcile, name: name})
+      bufs = for path <- [f, linked, later], into: %{}, do: {path, open_registered(path)}
+      for path <- [f, linked, later], do: :ok = Reconcile.watch(recon, path)
+
+      # As long as it is gone, nothing is there to be watched.
+      missed = fn ->
+        %{watchers: watchers} = :sys.get_state(recon)
+        {watch, _} = Enum.find(watchers, fn {_, dir} -> dir == at.("src/doc") end)
+        Geex.Wait.until(fn -> match?(%{running: nil, again: nil}, :sys.get_state(watch)) end)
+      end
+
+      # A process in the folder, which holds it: the system says that it is gone only when it leaves.
+      args = [:binary, args: ["-c", "echo in; read a"], cd: at.("src/doc")]
+      inside = fn -> Port.open({:spawn_executable, "/bin/sh"}, args) end
+      away = fn path -> File.rename!(path, path <> ".#{System.unique_integer([:positive])}") end
+
+      trips = [
+        {"a control", f, []},
+        {"checkout and back", f, [~w(checkout -qf without), ~w(checkout -q main)]},
+        {"and back later", f, [~w(checkout -qf without), missed, ~w(checkout -q main)]},
+        {"moved away, another made", f,
+         [fn -> away.(at.("src/doc")) end, ~w(checkout -q -- src/doc)]},
+        {"one above it moved away, another made", f,
+         [fn -> away.(at.("src")) end, ~w(checkout -q -- src)]},
+        {"a process is in it", f,
+         [inside, fn -> File.rm_rf!(at.("src/doc")) end, ~w(checkout -q -- src/doc)]},
+        {"one above the project moved away, a copy made", f,
+         [fn -> File.cp_r!(above, above <> ".2") end, fn -> away.(above) end]
+         |> Kernel.++([fn -> File.rename!(above <> ".2", above) end])},
+        {"a link to another folder", linked,
+         [fn -> File.rm!(at.("link")) end, fn -> File.ln_s!("two", at.("link")) end]},
+        {"not there when it was opened", later, [fn -> File.mkdir_p!(at.("later/on")) end]}
+      ]
+
+      for {what, path, trip} <- trips do
+        for step <- trip, do: if(is_list(step), do: git.(step), else: step.())
+        text = "#{what}\n"
+        File.write!(path, text)
+        sha = hex(text)
+
+        seen = fn ->
+          send(Geex.Watch.Looker, :look)
+          match?(%{sha256: ^sha}, Buffer.status(bufs[path]).behind)
+        end
+
+        Geex.Wait.until(seen, "not seen: #{what}")
+      end
     end
   end
 end

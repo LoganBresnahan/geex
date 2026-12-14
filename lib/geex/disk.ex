@@ -109,6 +109,14 @@ defmodule Geex.Disk do
   @spec rm(Path.t()) :: :ok | {:error, File.posix()}
   def rm(path), do: :file.delete(IO.chardata_to_string(path), [:raw])
 
+  @doc "`File.cwd/0`, the folder the whole VM is in, without the file server."
+  @spec cwd() :: {:ok, String.t()} | {:error, File.posix()}
+  def cwd, do: with({:ok, dir} <- :prim_file.get_cwd(), do: {:ok, IO.chardata_to_string(dir)})
+
+  @doc "`File.cd/1`, for the whole VM, without the file server."
+  @spec cd(Path.t()) :: :ok | {:error, File.posix()}
+  def cd(dir), do: :prim_file.set_cwd(IO.chardata_to_string(dir))
+
   @doc "`File.rmdir/1`, without the file server."
   @spec rmdir(Path.t()) :: :ok | {:error, File.posix()}
   def rmdir(path), do: :prim_file.del_dir(IO.chardata_to_string(path))

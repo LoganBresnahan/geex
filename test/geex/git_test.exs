@@ -82,6 +82,7 @@ defmodule Geex.GitTest do
         root: fn -> assert Session.root_of(Path.join(repo, "sub")) =~ ~r|/repo\z| end,
         files: fn -> assert "sub/a" in Tree.list(repo) end,
         ignored: fn -> assert [_, _] = Tree.Watcher.new_dirs(repo, [Path.join(repo, "sub")]) end,
+        names: fn -> assert Tree.Watcher.names(repo) end,
         search: fn -> assert {_, 0} = search.(true) end,
         tracked: fn -> assert {_, 0} = search.(false) end,
         # An error where git gives up on what it can't fetch.

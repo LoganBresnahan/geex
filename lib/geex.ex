@@ -242,9 +242,8 @@ defmodule Geex do
   # temporary directory could be planted (a symlink) by another user of the machine. It rotates
   # at 1 MB, keeping one previous file (`geex.log.0`).
   #
-  # What a file watch writes to stderr goes there too (`Geex.Watch`'s `:watch_log`, BUG-30): each
-  # watch is an `inotifywait` under a shell, and what either writes to stderr would otherwise land
-  # on the terminal geex draws on, under the renderer, and scramble the screen.
+  # What a file watch's shell writes to stderr goes there too (`Geex.Watch`'s `:watch_log`, BUG-30): it
+  # would otherwise land on the terminal geex draws on, under the renderer, and scramble the screen.
   @doc false
   def redirect_logs_to_file do
     dir = state_dir()
