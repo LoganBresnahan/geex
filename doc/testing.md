@@ -10032,3 +10032,24 @@ The maintainer's word: tag `tree_sitter_wasm` `v0.1.3`, publish `catalog-v6`, re
 
 `tree_sitter_wasm`'s `v0.1.3` is tagged on `453d7f6` and pushed. **Not yet:** the release workflow's dry run,
 `catalog-v6` published, geex's `v0.12.0` tag and its runs (next, in that order).
+
+### 2026-12-17 — 0.12.0 published, smoke green (ADR-0041)
+
+- `catalog-v6` published (pre-release, not latest) with the 33 assets built here and rebuilt identically by the
+  verifier; the ruby and json packages downloaded back from it are byte-identical. `tree_sitter_wasm`'s `v0.1.3` tag
+  is on `453d7f6`, the commit geex pins.
+- The release workflow's dry run on `a9533eb` (49990322562) failed both Linux builds at "Check the launcher":
+  shellcheck's SC1007 on `want= force=`, from `7ccdca1`'s `--force`, never released. `bbd7530` writes
+  `want='' force=''`, verified by the second session under dash, bash, `bash --posix` and busybox sh; its dry run
+  (49991452172) green on the four builds. ci.yml doesn't shellcheck the launcher, a template, so a push didn't
+  catch it: next.
+- `v0.12.0` tagged on `bbd7530`: release run 49992233756 green, the four builds, publish, and the six smokes from
+  the public URL (ubuntu-22.04 and 24.04, x64 and arm, macos-15 and macos-15-intel). The release is the latest,
+  with six assets.
+- The maintainer's install: `geex self update` from 0.11.0 gave 0.12.0 (0.11.0 kept as previous, 0.10.0 removed);
+  `geex install ruby`, `javascript` and `typescript` put the `catalog-v6` packages in, each with its `locals.scm`.
+  `geex highlight` on a Ruby sample draws locals and parameters (`sum`, `i`, `discount`, `cart`) as variables, and
+  `attr_reader`'s `items`, `.sum`, `.price` and `puts` as methods. Three geex 0.11.0 editors were running and
+  were left alone: they show the new colours once restarted.
+
+**Not checked:** the macOS packages beyond CI's smokes.
