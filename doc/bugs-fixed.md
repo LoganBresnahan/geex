@@ -8,6 +8,52 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-87 — Two test runs at once can share a temporary folder  ✅ FIXED (2026-12-17)
+
+- **Status:** fixed 2026-12-17 (verification in testing.md). Found 2026-12-16 by ruby-syntax-verifier, hunting one
+  failure no test named among about 31 runs. Tests only; no release is affected.
+- **Symptom:** none seen for certain. Two suites run at once on one machine (two checkouts, or a clone beside
+  `~/geex`) can make the same folder in the system's temporary directory and delete each other's files.
+- **Cause (verified):** `search/project_test.exs` (three tests, `geex_real_<n>`) and `cli_test.exs` (`geex-cli-<n>`)
+  named the folder by `System.unique_integer/1` alone, a count each VM starts again, so two VMs give the same
+  numbers. `Geex.Fixtures.uniq/0` puts the VM's OS pid first for this; the rest of the suite already used it.
+- **Fix:** the four names use `Geex.Fixtures.uniq/0`. No other test names a shared path by the count alone.
+
+---
+
+## BUG-86 — Two shell tests ask every process on the machine, after a fixed wait  ✅ FIXED (2026-12-17)
+
+- **Status:** fixed 2026-12-17 (verification in testing.md). Found 2026-12-16 by ruby-syntax-verifier. Tests only.
+- **Symptom:** none seen. `shell_test.exs`'s "stop/1 ends the whole process group, children too" and "`:first`
+  stops the whole process group…" could fail on a busy machine, or pass when they shouldn't.
+- **Cause (verified):** each looked for `sleep <n>` in `ps -eo args`, every process on the machine, once, 100 ms
+  after the stop (ADR-0057: no fixed wait, nothing machine-wide). And both passed with the TERM sent to the shell
+  alone, not its group: the sleep kept the output pipe open, so the command ran on until the KILL after the grace
+  ended the group. The `:first` test could also pass with nothing to stop, had the cap stopped the group before the
+  sleep began.
+- **Fix:** the sleep's own pid, from the shell that starts it (`$!`), is asked about (`ps -p`) until it is gone
+  (`Geex.Wait.until/2`); the grace is longer than any wait, so only the TERM to the group passes; in the `:first`
+  test the lines wait for the sleep's pid in a file.
+
+---
+
+## BUG-85 — The watchdog's test fails when it is held off a scheduler  ✅ FIXED (2026-12-17)
+
+- **Status:** fixed 2026-12-17 (verification in testing.md). Found 2026-12-16 by ruby-syntax-verifier, likely (not
+  proven) the one failure no test named among about 31 runs that day. Tests only.
+- **Symptom:** `stop_watchdog_test.exs`'s "once the limit is past…" fails on `refute_receive {:a, _}, 20`.
+- **Cause (verified):** after `arm(50, :a)`, `refute_receive …, 20` fails if the test process is held off a
+  scheduler for about 30 ms or more: when it runs again, the BEAM reads its mailbox before the timeout that has
+  fired, and the restore is there. `:erlang.suspend_process/1` for 60 ms makes it fail every time. The same file had
+  two more waits ADR-0057 rules out: `Process.sleep(20)` before reading the captured log, which comes from a
+  process of the watchdog's own through a handler that doesn't wait for the line to land, and a `refute_receive …,
+  60` that waited for nothing to come.
+- **Fix:** the restore says when it ran (`System.monotonic_time/1`), and the test asserts it was at least 50 ms
+  after the arm; a `:logger` handler of the test's own sends it the warning, which it waits for with
+  `assert_receive`; the second arm's test asserts the first watchdog still has the name, which the code makes so.
+
+---
+
 ## BUG-84 — An index made by hand puts files from outside the project in the tree  ✅ FIXED (2026-12-13)
 
 - **Status:** fixed 2026-12-13 (verification in testing.md). Found the same day by the second session, trying to

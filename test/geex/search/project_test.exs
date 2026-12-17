@@ -61,7 +61,7 @@ defmodule Geex.Search.ProjectTest do
   end
 
   test "real_path/1 follows a symlink, so a link to home is home", %{} do
-    dir = Path.join(System.tmp_dir!(), "geex_real_#{System.unique_integer([:positive])}")
+    dir = Path.join(System.tmp_dir!(), "geex_real_#{Geex.Fixtures.uniq()}")
     File.mkdir_p!(Path.join(dir, "home/me"))
     File.ln_s!(Path.join(dir, "home/me"), Path.join(dir, "link"))
 
@@ -77,7 +77,7 @@ defmodule Geex.Search.ProjectTest do
 
   test "real_path/1 takes a directory name that isn't UTF-8, and a link to one" do
     # A Latin-1 directory name raised UnicodeConversionError in the loop (mod-verify's review).
-    dir = Path.join(System.tmp_dir!(), "geex_real_#{System.unique_integer([:positive])}")
+    dir = Path.join(System.tmp_dir!(), "geex_real_#{Geex.Fixtures.uniq()}")
     latin = Path.join(dir, "caf" <> <<0xE9>> <> "/proj")
     File.mkdir_p!(latin)
     File.ln_s!(latin, Path.join(dir, "link" <> <<0xE9>>))
@@ -98,7 +98,7 @@ defmodule Geex.Search.ProjectTest do
   # BUG-23: a link's target came back as characters, and `list_to_binary/1` raised on one above
   # U+00FF, crashing the loop on `search-project` (mod-verify's review); an `é` became a byte.
   test "real_path/1 follows a link to a name with characters past Latin-1, as UTF-8" do
-    dir = Path.join(System.tmp_dir!(), "geex_real_#{System.unique_integer([:positive])}")
+    dir = Path.join(System.tmp_dir!(), "geex_real_#{Geex.Fixtures.uniq()}")
     on_exit(fn -> File.rm_rf(dir) end)
 
     for name <- ["projł", "日本", "café"] do

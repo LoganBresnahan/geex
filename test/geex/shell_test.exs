@@ -40,20 +40,25 @@ defmodule Geex.ShellTest do
   end
 
   test "stop/1 ends the whole process group, children too", %{dir: dir} do
-    # A sleep no other process runs, started by a child shell of the command's.
-    secs = 3000 + rem(System.unique_integer([:positive]), 5000)
-    {pid, _ref} = Shell.start("sh -c 'sleep #{secs}' & echo started; wait", cwd: dir)
-    assert_receive {:geex_shell, ^pid, {:lines, ["started"], ""}}
-    {ps, _} = System.cmd("ps", ["-eo", "args"])
-    assert ps =~ "sleep #{secs}"
+    # A sleep started by a child shell of the command's, which says its pid. No KILL in the
+    # time the test waits: it would end the group too, so only the TERM to it passes.
+    {pid, _ref} =
+      Shell.start("sh -c 'sleep 3000 & echo $!; wait' & wait", cwd: dir, grace_ms: 3_600_000)
+
+    assert_receive {:geex_shell, ^pid, {:lines, [sleep], ""}}
+    assert sleeping?(sleep)
 
     Shell.stop(pid)
     {_out, status} = collect(pid)
     assert status == 128 + 15
+    Geex.Wait.until(fn -> not sleeping?(sleep) end, "the child's sleep outlived the stop")
+  end
 
-    Process.sleep(100)
-    {ps, _} = System.cmd("ps", ["-eo", "args"])
-    refute ps =~ "sleep #{secs}"
+  # Whether the process `pid` (a string) is still a `sleep`: asked of that pid alone, not of every
+  # process on the machine, and asked until it isn't, not once after a fixed time (BUG-86).
+  defp sleeping?(pid) do
+    {args, _status} = System.cmd("ps", ["-o", "args=", "-p", pid])
+    String.starts_with?(args, "sleep ")
   end
 
   test "a command that ignores TERM is KILLed, the grace after the TERM", %{dir: dir} do
@@ -178,14 +183,18 @@ defmodule Geex.ShellTest do
   test "`:first` stops the whole process group once the lines came, and says so once", %{
     dir: dir
   } do
-    secs = 3000 + rem(System.unique_integer([:positive]), 5000)
-    {pid, _ref} = Shell.start("sh -c 'sleep #{secs}' & seq 1 1000; wait", cwd: dir, first: 100)
+    # The lines wait for the sleep's pid in a file, so the cap can't stop the group before the
+    # sleep has started, which would pass with nothing to stop.
+    command =
+      "sh -c 'sleep 3000 & echo $! > sleep.pid; wait' & " <>
+        "until [ -s sleep.pid ]; do sleep 0.01; done; seq 1 1000; wait"
+
+    {pid, _ref} = Shell.start(command, cwd: dir, first: 100, grace_ms: 3_600_000)
     msgs = drain_all(pid)
     assert Enum.count(msgs, &(&1 == :capped)) == 1
     assert List.last(msgs) == {:exit, 128 + 15}
-    Process.sleep(100)
-    {ps, _} = System.cmd("ps", ["-eo", "args"])
-    refute ps =~ "sleep #{secs}"
+    sleep = dir |> Path.join("sleep.pid") |> File.read!() |> String.trim()
+    Geex.Wait.until(fn -> not sleeping?(sleep) end, "the child's sleep outlived the cap")
   end
 
   defp drain_all(pid, acc \\ []) do

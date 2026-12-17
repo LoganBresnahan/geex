@@ -172,7 +172,7 @@ defmodule Geex.CLITest do
     # A VM of its own, started as the launcher starts geex but for the terminal. It ends itself
     # with status 9 if geex doesn't.
     test "ends geex, which says so" do
-      dir = Path.join(System.tmp_dir!(), "geex-cli-#{System.unique_integer([:positive])}")
+      dir = Path.join(System.tmp_dir!(), "geex-cli-#{Geex.Fixtures.uniq()}")
       File.mkdir_p!(dir)
       on_exit(fn -> File.rm_rf!(dir) end)
 

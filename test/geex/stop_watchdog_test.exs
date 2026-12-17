@@ -10,6 +10,17 @@ defmodule Geex.StopWatchdogTest do
 
   alias Geex.StopWatchdog
 
+  # A `:logger` handler that sends each line's text to `to`: the warning is logged in a process of
+  # the watchdog's own, and `capture_log/1`'s handler only sends it on to its buffer, so neither the
+  # halt nor a sleep says it is there yet; this message does.
+  defmodule Forward do
+    @moduledoc false
+    def log(%{msg: {:string, text}}, %{config: %{to: to}}),
+      do: send(to, {:logged, IO.chardata_to_string(text)})
+
+    def log(_event, _config), do: :ok
+  end
+
   setup do
     on_exit(fn ->
       if pid = Process.whereis(StopWatchdog), do: Process.exit(pid, :kill)
@@ -22,7 +33,8 @@ defmodule Geex.StopWatchdogTest do
     StopWatchdog.arm(
       enabled: true,
       after: ms,
-      restore: fn -> send(me, {tag, :restored}) end,
+      # When, so a test can say the deadline held without a wait of its own (BUG-85).
+      restore: fn -> send(me, {tag, {:restored, System.monotonic_time(:millisecond)}}) end,
       halt: fn -> send(me, {tag, :halted}) end
     )
   end
@@ -58,26 +70,31 @@ defmodule Geex.StopWatchdogTest do
   end
 
   test "once the limit is past: the terminal put back, then the halt, said in the log" do
-    log =
-      capture_log(fn ->
-        assert arm(50, :a) == :ok
-        refute_receive {:a, _}, 20
-        # The terminal first (mod-verify's mutant: `assert_receive` alone doesn't see the order).
-        assert_receive {:a, first}
-        assert first == :restored
-        assert_receive {:a, :halted}
-        # The log is written before the halt.
-        Process.sleep(20)
-      end)
+    id = :"stop_watchdog_test_#{System.unique_integer([:positive])}"
+    :ok = :logger.add_handler(id, Forward, %{config: %{to: self()}})
+    on_exit(fn -> :logger.remove_handler(id) end)
 
-    assert log =~ "the stop didn't finish in 0 s"
-    assert log =~ "BUG-21"
+    # Nothing before the limit: what came is the restore, and it says when (BUG-85: a
+    # `refute_receive` for 20 ms failed when this process was held off a scheduler that long).
+    armed = System.monotonic_time(:millisecond)
+    assert arm(50, :a) == :ok
+    # The terminal first (mod-verify's mutant: `assert_receive` alone doesn't see the order).
+    assert_receive {:a, first}
+    assert {:restored, at} = first
+    assert at - armed >= 50
+    assert_receive {:a, :halted}
+    assert_receive {:logged, "geex: the stop didn't finish in 0 s" <> _ = line}
+    assert line =~ "BUG-21"
   end
 
   test "a second arm leaves the first deadline" do
     arm(100, :first)
+    first = Process.whereis(StopWatchdog)
+    # The second starts nothing: the first keeps the name, so no `{:second, _}` can come, however
+    # long this process is held off (BUG-85's sibling: a `refute_receive` for 60 ms waited for
+    # nothing to come).
     arm(10, :second)
-    refute_receive {:second, _}, 60
+    assert Process.whereis(StopWatchdog) == first
     assert_receive {:first, :halted}
     refute_received {:second, _}
   end
