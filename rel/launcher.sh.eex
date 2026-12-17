@@ -45,7 +45,7 @@ if [ "${1:-}" = self ] && [ "${versions##*/}" = versions ] && [ -f "$root/instal
     2:rollback:*|2:prune:*|2:uninstall:*) exec sh -s -- "--$2" <"$root/install.sh" ;;
     2:update:*|3:update:--force:*|4:update:--version:*|\
     5:update:--force:--version:*|5:update:--version:*:--force)
-      want= force=
+      want='' force=''
       base=https://github.com/LoganBresnahan/geex/releases/latest/download
       shift 2
       while [ $# -gt 0 ]; do
