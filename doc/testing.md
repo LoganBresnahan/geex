@@ -10001,3 +10001,18 @@ The maintainer's choice, relayed by the mod: work around tree-sitter-typescript 
 
 **Not checked:** `.d.ts` files (the query marks them whole as declarations either way); tsx beyond the corpus and the
 catalog's load check (no tsx fixture in the tests).
+
+### 2026-12-16 — tree_sitter_wasm's deadline tests count work, not time (the library's `453d7f6`)
+
+The library's CI failed on macos-15 at `b9c1567` in "the limit holds where every look at the clock would fall on a
+match": its two deadline tests compared `:timer.tc` times (a 1 ms call against a whole one, 10 ms against 29 there),
+with the code that had passed at `6a7683a`. Not re-run (ADR-0057). The mod's go: the tests compare `query_work/1` now,
+how often a query over the tree asked whether to go on, the same for a whole run every time (21,001 and 321,034 for
+the first test's two trees; 64,802 for four of the second's five, 61,802 for the one with a `null,` before), at most
+6.7% of it by 1 ms here. A cursor callback, or a loop over matches, that ignored the deadline fails its test (two mutants). The
+library's tests read no clock. geex pins `453d7f6`; nothing in geex calls `query_work/1`.
+
+- Library: 73 tests green twice, and with `--warnings-as-errors`; cargo fmt and clippy `-D warnings` clean.
+- geex: `mix compile --warnings-as-errors` clean; `mix test --warnings-as-errors` green twice (counts as in the entry above).
+
+**Library CI:** green on the four systems at `453d7f6` once pushed (run 49980491566, 73 tests on each).
