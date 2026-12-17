@@ -82,10 +82,18 @@ outside every process's heap: which nodes are definitions, and for each referenc
 the definition it resolves to. This is tree-sitter-highlight's walk (`highlight.rs`, 0.26.9, the
 version the library builds), rule for rule:
 
-- **The captures go in tree-sitter's order:** by the byte they start at, then by pattern, so at one
-  byte a pattern earlier in `locals.scm` comes first. (In the catalog's four no scope and definition
-  begin at one byte; a grammar where they did would have its scope open first only if its pattern
-  came first.)
+- **The captures go in about tree-sitter's order:** by the byte they start at, then by pattern, so at
+  one byte a pattern earlier in `locals.scm` comes first. tree-sitter's own order is close to that but
+  not the same: its `captures()` gives a finished match's capture as soon as no unfinished match has
+  an earlier one, and a match that has captured nothing yet doesn't count. So a later pattern's
+  capture can come out before an earlier pattern's capture of a node inside it at the same byte,
+  when the later one's match is finished and the earlier one's has captured nothing yet (the
+  verifier's N4, from upstream's cursor). Only there can the walks differ: when one of the two is a
+  scope, for instance, it opens before the other capture in one walk and after it in the other, and
+  what comes inside it can land in another scope (the verifier's probes: a definition in a scope
+  that inherits, a reference in one that doesn't, a definition around a scope, and two scopes,
+  which is its F2, §7). On the verifier's 1,758 files, with the package's locals alone and with
+  geex's additions (§7) before them, the two walks were the same node by node: 0 differences.
 - **A scope** (`local.scope`) is opened at its node and closed once a capture starts past the byte
   after its last: one that starts right after it is still in it, as upstream has it. In JavaScript's
   `{let a=1}a` the last `a` is the block's; minified code is where that shows. It inherits unless
@@ -260,8 +268,17 @@ publishes them**: the additions ship with geex, in `Geex.Highlight.Locals`, as g
 query does (ADR-0056 §2).
 
 - **Where they go.** `Geex.Highlight.Grammars` puts them **before** the package's `locals.scm`, one
-  query, so their patterns come first. At one byte, the walk takes captures in pattern order (§3);
-  the additions rely on it.
+  query, so their patterns come first. At one byte, the walk takes captures in pattern order (§3,
+  with how upstream's order can differ); the additions rely on it, and are written so that both
+  orders give the same walk. The arrow's scope below is the node alone, whose match is finished at
+  the arrow, so upstream gives it first too. Ruby's class and `class << x` bodies come first of
+  all: a body can begin with a scope at its first byte (`def self.x`), and their match is finished
+  at the body, before the cursor reaches that scope, so upstream opens the body first; after
+  `singleton_method` geex would open the method's scope first and the body's inside it, and a
+  method's names would be the class's (the verifier's F2, 35 classes in 28 of its 598 Ruby files).
+- **The rule:** any change to the additions passes the run of the library beside upstream's crate,
+  given the additions' exact text, before it lands; upstream's alone isn't enough (F2 passed it).
+  The comment above the additions says so.
 - **Only tree-sitter's own captures and settings** (`local.scope`, `local.scope-inherits`,
   `local.definition`). No capture of geex's own, so upstream's crate, given the same query, works
   them out as geex does, and the run beside it checks the additions too.
@@ -273,8 +290,9 @@ query does (ADR-0056 §2).
   (`foo(1)`, `foo x`), the name is the scope, opened before upstream's pattern makes it a reference;
   what follows starts past it. With neither, `foo { … }` is left to upstream: the name as a scope
   would hold a block right after it (`foo{ x }`), whose names would find nothing.
-- **Ruby:** that rule; `singleton_method`, `class`, `module` and `singleton_class` as scopes that
-  don't inherit, as Ruby's are; `rescue => e`, `for x in`, and the names a pattern match binds (`in
+- **Ruby:** that rule; `singleton_method`, `module`, and the bodies of `class` and
+  `singleton_class`, as scopes that don't inherit, as Ruby's are (the body, so that `class Foo < x`
+  and `class << x` read `x` where they are, as Ruby does: the verifier's F1, at the mod's word); `rescue => e`, `for x in`, and the names a pattern match binds (`in
   x`, `in [a, *r]`, `in {id: x}`, `in … => x`, `v => x`, `v in x`) as definitions; `_1` to `_9`
   as definitions where they are, each use its own.
 - **JavaScript, TypeScript and TSX** (one set: their packages' locals include JavaScript's):
@@ -284,7 +302,10 @@ query does (ADR-0056 §2).
   open one first and define the parameter in it; without that, the parameter would be the scope
   around's too. In JavaScript locals change only the builtins' colours (`console`, `require`, …),
   so these matter for a name like those.
-- **Left out, as locals can't say them.** Ruby's `it`: a pattern can't tell the block's `it` from
+- **Left out, as locals can't say them.** The `x` of Ruby's `def x.m`: Ruby reads it where the
+  `def` is, but the method's parameters and body need one scope that starts before them, and `x`
+  comes first, so it is in that scope and finds nothing there (10 nodes in the verifier's 598 Ruby
+  files were `class << x`, now right; `def x.m`, 5 in 4 files, stays a method). Ruby's `it`: a pattern can't tell the block's `it` from
   RSpec's `it "does" do`, a call, which would be drawn as a variable. Ruby's `in {name:}`: its only
   node is the key, a symbol, and a reference takes its definition's colour, so every use of `name`
   would be drawn as a symbol. JavaScript's `const {s} = o`: a reference takes its definition's
@@ -315,6 +336,10 @@ query does (ADR-0056 §2).
 
 **Left:**
 
+- tree-sitter's exact order for the walk. It is the order its cursor gives captures over the query
+  upstream compiles, the locals and the highlights in one, where an unfinished highlight's match
+  can hold locals' captures back; following it would ask that whole query of every parse, beside
+  the locals'. Meanwhile the rule above keeps the additions to what both orders agree on.
 - Working out only what an edit changed. The table would be kept from the tree before and mended,
   where scopes, definitions and the names in them changed. Every mistake there is a wrong colour
   far from the edit, found by nothing; it is worth doing if a file of a size people edit shows the

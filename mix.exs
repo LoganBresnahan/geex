@@ -31,7 +31,7 @@ defmodule Geex.MixProject do
   # there is another (ADR-0041 §5). A local build uses whatever is there, and names it.
   # It is the library's v0.1.3. The pin is the commit, because a tag can be moved. The version stays
   # up here: CI finds the pin by its whole line.
-  @tree_sitter_wasm_ref "6a7683aca63539e4989408d877c5eeab4a1ffc0a"
+  @tree_sitter_wasm_ref "b9c156781b81fc009793aed3b437c59b619fc5fc"
 
   # A local prod build carries its commits in its version: geex's and the tree_sitter_wasm NIF's
   # (`0.3.0+1a2b3c4d.5e6f7a8b`), plus `.dirty` when either tree is uncommitted. Each version

@@ -117,6 +117,29 @@ defmodule Geex.Highlight.LocalsTest do
       assert drawn(text, "ruby", "y", 1) == "variable"
     end
 
+    test "class Foo < x and class << x read x where they are; a class body's locals stay in it" do
+      text =
+        "base = Object\nclass Foo < base\n  z = 1\nend\nobj = Object.new\nclass << obj\nend\nz\n"
+
+      assert drawn(text, "ruby", "base", 1) == "variable"
+      assert drawn(text, "ruby", "obj", 1) == "variable"
+      assert drawn(text, "ruby", "z", 1) == "function.method"
+    end
+
+    test "a class body that begins with def self.x: the method's names stay in the method" do
+      # The verifier's F2: the body's scope opens first, as upstream's cursor has it.
+      text =
+        "class Foo\n  def self.build(options)\n    options\n  end\n  configure { options }\nend\n"
+
+      assert drawn(text, "ruby", "options", 1) == "variable.parameter"
+      assert drawn(text, "ruby", "options", 2) == "function.method"
+    end
+
+    test "left out: def x.m's x, inside the method's scope" do
+      text = "obj = Object.new\ndef obj.greet; end\n"
+      assert drawn(text, "ruby", "obj", 1) == "function.method"
+    end
+
     test "_1 is a block's numbered parameter, never a method" do
       assert drawn("list.map { _1 + 1 }\n", "ruby", "_1") == "variable"
     end

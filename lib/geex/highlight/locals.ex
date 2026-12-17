@@ -24,15 +24,28 @@ defmodule Geex.Highlight.Locals do
   A call with no receiver and no arguments, `foo { … }`, is left to upstream: its name as a scope
   would hold a block that starts right after it (`foo{ x }`), whose `x` would find nothing.
 
-  Left out, as locals can't say them: Ruby's `it` (a pattern can't tell the block's `it` from
+  Left out, as locals can't say them: the `x` of Ruby's `def x.m`, which Ruby reads where the `def`
+  is, but which is inside the scope the method's parameters and body need, one that starts before
+  them; Ruby's `it` (a pattern can't tell the block's `it` from
   RSpec's `it "does" do`, a call), and `in {name:}`, whose only node is the key, a symbol, whose
   colour every use of `name` would take. JavaScript's `const {s} = o`: a use of a name takes its
   definition's colour only if the definition has one (ADR-0061 §3), and JavaScript's highlights give
   that node none.
   """
 
+  # A change to these passes the run of the library beside upstream's crate, given their exact text,
+  # before it lands (ADR-0061 §7): the walk's order only approximates upstream's (§3), and what
+  # upstream's crate gives alone isn't what geex gives.
   @ruby ~S"""
   ;; geex: Ruby's locals, what upstream's leave out (ADR-0061 §7)
+
+  ; Ruby's own scopes that see nothing around them, as a method doesn't. Of a class and `class << x`,
+  ; the body: `class Foo < x` and `class << x` read `x` where they are. These two first: a body can
+  ; begin with a scope (`def self.x`) at its first byte, and tree-sitter's cursor gives the body's
+  ; capture first, its match finished at the body; were they after `singleton_method`, geex would
+  ; open the method's scope first and the body's inside it (ADR-0061 §3, §7).
+  (class body: (_) @local.scope (#set! local.scope-inherits false))
+  (singleton_class body: (_) @local.scope (#set! local.scope-inherits false))
 
   ; A call's method name is never a local: in a scope of its own that finds nothing.
   (call
@@ -45,11 +58,9 @@ defmodule Geex.Highlight.Locals do
     (#set! local.scope-inherits false)
     arguments: (argument_list))
 
-  ; Ruby's own scopes that see nothing around them, as a method doesn't.
+  ; The rest of Ruby's scopes that see nothing around them.
   ((singleton_method) @local.scope (#set! local.scope-inherits false))
-  ((class) @local.scope (#set! local.scope-inherits false))
   ((module) @local.scope (#set! local.scope-inherits false))
-  ((singleton_class) @local.scope (#set! local.scope-inherits false))
 
   ; Names bound by `rescue => e` and `for x in`.
   (exception_variable (identifier) @local.definition)

@@ -9934,3 +9934,28 @@ untagged.
 
 **Not checked:** the geex rev and the library's rev 2 by the verifier, at this writing; a `catalog-v6` package installed
 from a published release (not published); the grammars on macOS; the cap's edge in a running editor (a test has it).
+
+### 2026-12-16 — Locals: the verifier's run, a class's body as its scope, and the walk's order (ADR-0061)
+
+- **Verified by ruby-syntax-verifier** (library `6a7683a`, geex `e113fde`, both pushed): upstream 0.26.9's own walk and
+  emission given geex's exact locals (its additions, then the v6 package's), against geex through `Syntax`, over 1,758
+  files (1.06 M highlighted nodes, 143,541 locals): 0 differences in walk, spans, or upstream's quirks. 1,963 random
+  edits with geex's full locals: 0 mismatches against a fresh parse. Old packages render byte-identical ANSI to 0.1.2.
+  The 2 MB cap at its edge through `Syntax` and live in the TUI. A 970 KB Ruby file in the TUI: `foo = 1` typed at line
+  1 recoloured line 39,994, the screen equal to a fresh open, and undo to the first.
+- **Its F1, at the mod's word:** a whole `class` or `class << x` as the scope put `class Foo < x`'s and `class << x`'s
+  `x` inside it, a method where Ruby reads the local. Now their body is the scope: in upstream's walk that changes the
+  verifier's 10 corpus nodes and nothing else, and upstream's crate agrees with geex on a sample of the three shapes.
+  `def x.m`'s `x` stays a method, left out (ADR-0061 §7). The new test fails on the old patterns.
+- **Its F2,** in that first fix: a class body beginning with `def self.x` had geex open the method's scope first and the
+  body's inside it (pattern order), where upstream's cursor opens the body first, so a method's parameters reached
+  class-level blocks (`configure { options }`; 35 classes in 28 of its 598 Ruby files). The two body patterns now
+  come first of the additions; its test, from the verifier, fails without that. ADR-0061 §7 now has the rule: a change
+  to the additions passes the library beside upstream's crate on their exact text (upstream's alone passed F1).
+- **Its N4, D1 and D2:** the walk takes captures by start, then pattern, which tree-sitter's cursor only approximates;
+  the library's comment and README, and ADR §3, say where the two can differ, in the verifier's wording. Following the
+  cursor's exact order is under ADR-0061's *Left*.
+- `mix compile --warnings-as-errors` clean. `mix test --warnings-as-errors`: 2343 tests + 115 properties + 281 doctests,
+  0 failures, twice. The library: 73 tests.
+
+**Not checked:** this rev by the verifier, at this writing.
