@@ -13,9 +13,9 @@ undo, replay, collab, provenance, MCP export, and the dogfood loop all fall out 
 ## Where we are
 
 **Current (2026-12-16):** 2348 tests + 115 properties + 281 doctests green, `--warnings-as-errors`
-clean, under Elixir 1.20.5. The latest release is 0.11.0 (2026-12-14), naming the catalog's
-`catalog-v5`; `main` names `catalog-v6` (Ruby, and the grammars' locals, 12.10), built and not yet
-published. What lands after it goes under "Unreleased" in [CHANGELOG.md](../CHANGELOG.md).
+clean, under Elixir 1.20.5. The latest release is 0.12.0 (2026-12-16), naming the catalog's
+`catalog-v6` (Ruby, and the grammars' locals, 12.10). What lands after it goes under "Unreleased" in
+[CHANGELOG.md](../CHANGELOG.md).
 
 **What is built.** The editor: split panes with tabs, the file tree, search and replace, a markdown
 preview, shell commands, the mouse, and highlighting and themes from a catalog, with every key a
@@ -557,13 +557,12 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
       ([adr/0023](adr/0023-theming-and-extension-loading.md)'s amendment,
       [adr/0060](adr/0060-what-git-says-in-the-tree.md) §6). With the themes of an older catalog geex works
       the colours out from the theme.
-   10. **Ruby, and a grammar's locals** — **built 2026-12-16**, for the next release with `catalog-v6`
+   10. **Ruby, and a grammar's locals** — **built 2026-12-16**, in 0.12.0 with `catalog-v6`
       ([adr/0061](adr/0061-locals.md)), the maintainer's pick: a name defined in the file is coloured as
       its definition, so Ruby's locals are no longer method calls. `tree_sitter_wasm` 0.1.3 works them out
       with each tree; Ruby, JavaScript, TypeScript and TSX packages carry upstream's `locals.scm`, and geex
       adds what those leave out. Left: Ruby's `it` and `in {name:}`, and JavaScript's `{s}`, which locals
       can't say (§7); working out only what an edit changed, if a file under the 2 MB cap shows the cost.
-      Next, at the maintainer's word: tag the library's `v0.1.3`, publish `catalog-v6`, release.
    - The user config (`config.toml`, [adr/0025](adr/0025-user-config-layer.md)) is still unbuilt;
      ADR-0023's `[grammars]` path line waits for it. `geex install ./path` is the offline path
      meanwhile.

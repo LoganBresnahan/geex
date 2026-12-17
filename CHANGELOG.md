@@ -4,7 +4,11 @@ What each release of geex changed, for someone using it. Newest first. Each entr
 decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install or upgrade with
 `geex self update`, or see [doc/install.md](doc/install.md).
 
-## Unreleased
+## 0.12.0 — 2026-12-16
+
+Ruby is in the catalog, and a name defined in the file is coloured as its definition: in Ruby a local is
+a variable, not a method call. Update, then install Ruby, or install JavaScript, TypeScript and TSX again, from
+`Alt+Y` or with `geex install`, to get the new packages (`catalog-v6`).
 
 ### Added
 

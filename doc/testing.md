@@ -10016,3 +10016,19 @@ library's tests read no clock. geex pins `453d7f6`; nothing in geex calls `query
 - geex: `mix compile --warnings-as-errors` clean; `mix test --warnings-as-errors` green twice (counts as in the entry above).
 
 **Library CI:** green on the four systems at `453d7f6` once pushed (run 49980491566, 73 tests on each).
+
+### 2026-12-16 — Release 0.12.0 prepared (ADR-0041)
+
+The maintainer's word: tag `tree_sitter_wasm` `v0.1.3`, publish `catalog-v6`, release geex 0.12.0. `@version`
+0.12.0; the CHANGELOG's Unreleased named `0.12.0 — 2026-12-16`; the roadmap's latest release and item 12.10.
+`catalog_release` was already `catalog-v6`, and geex pins the library's `453d7f6`, whose version is 0.1.3.
+
+- `catalog-v6` rebuilt from nothing by the verifier, in its own clone of `8718bf2` + `453d7f6`: all 33 assets
+  byte-identical to the ones built here, `catalog.json` identical to the committed one. Against `catalog-v5`, 29 assets
+  are the same bytes (14 grammars, 15 themes); javascript, typescript and tsx are v5's package plus a `locals.scm`,
+  their other files byte-identical; ruby is new.
+- `mix compile --warnings-as-errors` clean; `mix test --warnings-as-errors` green twice: 2348 tests + 115 properties
+  + 281 doctests, 0 failures.
+
+`tree_sitter_wasm`'s `v0.1.3` is tagged on `453d7f6` and pushed. **Not yet:** the release workflow's dry run,
+`catalog-v6` published, geex's `v0.12.0` tag and its runs (next, in that order).
