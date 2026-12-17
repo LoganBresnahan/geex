@@ -10053,3 +10053,28 @@ The maintainer's word: tag `tree_sitter_wasm` `v0.1.3`, publish `catalog-v6`, re
   were left alone: they show the new colours once restarted.
 
 **Not checked:** the macOS packages beyond CI's smokes.
+
+### 2026-12-17 — Three test bugs fixed (BUG-85, 86, 87), and CI shellchecks the launcher (ADR-0057, ADR-0041)
+
+The mod's brief, from ruby-syntax-verifier's hunt for the one failure no test named among about 31 runs on 2026-12-16.
+
+- **BUG-85** (`stop_watchdog_test.exs`): with the test process suspended for 60 ms just after the arm
+  (`:erlang.suspend_process/1`), the old test failed 3 of 3 and the new one passed 3 of 3. Mutants, each killed: the
+  limit not waited (`Process.sleep(0)`), the halt before the restore, nothing logged, a second arm replacing the
+  first, a second arm running too.
+- **BUG-86** (`shell_test.exs`): the TERM sent to the shell alone, not its group, passed both old tests and the new ones
+  at first (the KILL after the grace ended the sleep, which held the output pipe open); with a grace longer than any
+  wait, both new tests fail on it, beside BUG-27's.
+- **BUG-87**: the four temporary folders named by `Geex.Fixtures.uniq/0`; a grep of `test/` finds no other shared path
+  named by the count alone.
+- **CI:** ci.yml's "Shell scripts" step renders `rel/launcher.sh.eex` with stand-in values and runs `shellcheck -s sh`
+  and `dash -n` on it (not here: no shellcheck on this machine). On GitHub, `50edaa9` pushed as `ci/launcher-shellcheck`:
+  ci 49994649926 green, the step and the suite (and the release dry run 49994649830 green on the four builds, publish
+  skipped); the same plus `bbd7530`'s old line back, as `ci/launcher-shellcheck-old-line`: ci 49994646366 fails at
+  "Shell scripts" with SC1007 on `want= force=`, as the release dry run 49994646371 does at "Check the launcher".
+- `mix compile --warnings-as-errors` clean; `mix test --warnings-as-errors` green twice: 2348 tests + 115 properties +
+  281 doctests, 0 failures.
+
+**Not checked:** the suite under load (the verifier's); `shell_test.exs`'s other waits (a `refute_receive …, 300` in a
+BUG-27 test, a `Process.sleep(20)` in the sink test) and `cli_test.exs`'s `refute_receive :geex_quit, 50`, left for
+another brief.

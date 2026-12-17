@@ -56,6 +56,11 @@ jobs:
           shellcheck -s sh install.sh rel/smoke.sh
           shellcheck rel/build-runtime.sh
           dash -n install.sh
+          # The launcher is a template, rendered with stand-in values as release.yml checks the
+          # built one: 0.12.0's dry run was the first to see SC1007 in it (bbd7530).
+          sed 's/<%= @version %>/0.0.0/g; s/<%= @erts %>/0/g' rel/launcher.sh.eex > "$RUNNER_TEMP/launcher"
+          shellcheck -s sh "$RUNNER_TEMP/launcher"
+          dash -n "$RUNNER_TEMP/launcher"
 
       - name: Compile
         working-directory: geex
