@@ -9959,3 +9959,16 @@ from a published release (not published); the grammars on macOS; the cap's edge 
   0 failures, twice. The library: 73 tests.
 
 **Not checked:** this rev by the verifier, at this writing.
+
+### 2026-12-16 — Locals, round 3 verified and pushed (ADR-0061)
+
+- **ruby-syntax-verifier, on library `b9c1567` and geex `ac91aaf`:** upstream 0.26.9 given the exact text geex loads
+  (the additions, then v6's locals) against geex through `Syntax`: 0 differences on 1,758 files (1,061,371 highlighted
+  nodes, 143,551 locals each side); the packages' locals alone: 0 (121,419). `class << x` changes exactly the 10 nodes
+  against e113fde's additions. The F2 test fails, alone, with the bodies moved back. In the TUI the block's `options` in
+  its leak.rb is the method colour, as `configure`. Its recount from the parse tree: 35 class bodies begin with a
+  `singleton_method`, in 28 of 598 files. Suite twice plus `--warnings-as-errors`: 2343 tests + 115 properties + 281
+  doctests. Pushed: the library's master to `b9c1567`, geex's main to `ac91aaf`.
+- **Its N6:** ADR-0061 §7's rule now covers a change to a package's `locals.scm` as well as to the additions.
+
+**Not checked:** the library's tag and `catalog-v6` (the maintainer's word); CI on the pushed commits, at this writing.

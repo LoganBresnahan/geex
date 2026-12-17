@@ -33,9 +33,9 @@ defmodule Geex.Highlight.Locals do
   that node none.
   """
 
-  # A change to these passes the run of the library beside upstream's crate, given their exact text,
-  # before it lands (ADR-0061 §7): the walk's order only approximates upstream's (§3), and what
-  # upstream's crate gives alone isn't what geex gives.
+  # A change to these, or to a package's locals.scm, passes the run of the library beside upstream's
+  # crate, given the exact text geex loads, before it lands (ADR-0061 §7): the walk's order only
+  # approximates upstream's (§3), and what upstream's crate gives alone isn't what geex gives.
   @ruby ~S"""
   ;; geex: Ruby's locals, what upstream's leave out (ADR-0061 §7)
 

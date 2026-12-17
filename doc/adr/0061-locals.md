@@ -84,8 +84,11 @@ version the library builds), rule for rule:
 
 - **The captures go in about tree-sitter's order:** by the byte they start at, then by pattern, so at
   one byte a pattern earlier in `locals.scm` comes first. tree-sitter's own order is close to that but
-  not the same: its `captures()` gives a finished match's capture as soon as no unfinished match has
-  an earlier one, and a match that has captured nothing yet doesn't count. So a later pattern's
+  not the same: its `captures()` gives a finished match's capture, or one it knows will finish, as
+  soon as no unfinished match has an earlier one waiting; a match that has captured nothing yet
+  doesn't count, nor one whose captures have all been given (the verifier's N5, from tree-sitter
+  0.26.9's `query.c`). A capture comes out ahead only of captures not found yet, and the cursor
+  visits a node before what is inside it, so those are of nodes inside it. So a later pattern's
   capture can come out before an earlier pattern's capture of a node inside it at the same byte,
   when the later one's match is finished and the earlier one's has captured nothing yet (the
   verifier's N4, from upstream's cursor). Only there can the walks differ: when one of the two is a
@@ -276,9 +279,12 @@ query does (ADR-0056 §2).
   at the body, before the cursor reaches that scope, so upstream opens the body first; after
   `singleton_method` geex would open the method's scope first and the body's inside it, and a
   method's names would be the class's (the verifier's F2, 35 classes in 28 of its 598 Ruby files).
-- **The rule:** any change to the additions passes the run of the library beside upstream's crate,
-  given the additions' exact text, before it lands; upstream's alone isn't enough (F2 passed it).
-  The comment above the additions says so.
+- **The rule:** any change to the additions, or to a package's `locals.scm` (a catalog release with
+  another upstream tag for ruby, javascript, typescript or tsx, or a grammar given locals for the
+  first time), passes the run of the library beside upstream's crate, given the exact text geex
+  loads, before it lands, or for a catalog before it ships: both runs, with the additions and with
+  the packages' locals alone. The walk's order meets new patterns either way (the verifier's N6).
+  Upstream's alone isn't enough (F2 passed it). The comment above the additions says so.
 - **Only tree-sitter's own captures and settings** (`local.scope`, `local.scope-inherits`,
   `local.definition`). No capture of geex's own, so upstream's crate, given the same query, works
   them out as geex does, and the run beside it checks the additions too.
