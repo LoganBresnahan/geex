@@ -10078,3 +10078,37 @@ The mod's brief, from ruby-syntax-verifier's hunt for the one failure no test na
 **Not checked:** the suite under load (the verifier's); `shell_test.exs`'s other waits (a `refute_receive …, 300` in a
 BUG-27 test, a `Process.sleep(20)` in the sink test) and `cli_test.exs`'s `refute_receive :geex_quit, 50`, left for
 another brief.
+
+### 2026-12-17 — The three waits left after BUG-85 to 87 (BUG-88, BUG-89, ADR-0057)
+
+The mod's brief: an event where the code orders one, else the reason it can't be and the wait left.
+
+- **`cli_test.exs`'s "other signals OTP's handler ignores are ignored":** `refute_receive :geex_quit, 50` is now
+  `refute_received`. A quit is sent before `handle_event/2` returns (`Geex.stop/0` sends it), so nothing that would come
+  is still to come. Mutant, killed: `:sigusr2` taken as a quit.
+- **`shell_test.exs`'s "a flood the runner can't keep up with stays bounded":** its 100 × `Process.sleep(20)` samples
+  are now `Geex.Wait.until/2` (every 5 ms) until the runner has sent the sink 40 batches (one each 50 ms flush), the
+  peak kept, or at once when the bound is broken or the runner is gone (ruby-syntax-verifier's F2: waiting only for the
+  batches, a runner with no drain and no overflow stop filled the machine's memory for up to 30 s). A runner that ended
+  passes: on a loaded machine a correct one stops the command past its overflow cap (an assert of 40 batches failed
+  so, beside 12 busy loops). Mutant, killed: no drain and no overflow stop ("chunks waiting, at most: 2591"). Not
+  caught, as before (2fe8eed's tests too): no drain alone, which the overflow stop keeps bounded.
+- **F2b, the tests that start `yes`:** each kills its runner on exit, and "past the cap the command is stopped…" and
+  "`|`: stdout past the cap…" wait for their message with `await_unflooded/2`, which fails as soon as the runner holds
+  more than 4,096 chunks or 64 MB. Whole-file runs under `MemoryMax=1500M`: no drain and no overflow stop, 7962d78's
+  file passed 1.4 GB and was killed, this one fails two tests in 5 s at 342 MiB; the pipe's cap broken, it fails its
+  test in 7 s at 353 MiB.
+- **BUG-89** (found running the file beside 12 busy loops): "an unfinished line…" failed 3 of 15 runs; the command now
+  waits for the test's cue, 0 of 8 under the same load. Its loop also ends once the test's folder is gone
+  (ruby-syntax-verifier's F3): with the `half` assert made to fail, the cue's shell was left polling under init without
+  that, and none is left with it.
+- **The pipe test** asserts its runner's `DOWN :normal` before its `on_exit` kill can cut short the removal of its temp
+  files (the verifier's N1), and `await_unflooded/2` shows what the runner said when the wait fails (N2): made to want
+  `{:piped, 0, …}`, it fails with "it said: [{:piped, 143, :too_big, ""}]". It keeps only the last five (N3).
+- **`shell_test.exs`'s BUG-27 test "its TERM waits for the group…":** its `refute_receive …, 300` is left. What it
+  refutes is a KILL that a wrong stopper sends on a clock (the 50 ms grace, counted from the stop, or after a TERM
+  tried once), and only time shows such a KILL absent: there is no event to wait for instead. Found reading it: BUG-88,
+  the 200 TERM tries ran out ~2 s after the stop, so a test held off that long failed. Suspended 2.5 s after the stop,
+  the old test failed 3 of 3 (`ended 137`), the new one (100,000 tries) passed 3 of 3. Mutant, still killed: a TERM
+  tried once.
+- `mix compile --warnings-as-errors` clean; `mix test --warnings-as-errors` green twice: 2348 tests + 115 properties + 281 doctests, 0 failures.

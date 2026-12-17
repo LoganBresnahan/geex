@@ -8,6 +8,34 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-89 — A shell test fails on a loaded machine: two writes 300 ms apart came in one flush  ✅ FIXED (2026-12-17)
+
+- **Status:** fixed 2026-12-17 (verification in testing.md). Found the same day, running `shell_test.exs` beside 12
+  busy loops for ruby-syntax-verifier's F2b; there before this round. Tests only.
+- **Symptom:** "an unfinished line is shown as it stands, and ends as a line" waits 30 s for `{:lines, [], "half"}` and
+  fails; its mailbox has `{:lines, [], "half done"}`.
+- **Cause (verified):** the command was `printf 'half'; sleep 0.3; printf ' done'`, and the runner sends what waits
+  every 50 ms. On a loaded machine the 300 ms passed before a flush, so the two writes went in one batch: 3 failures in
+  15 runs of the file beside 12 busy loops.
+- **Fix:** the command prints the rest only once the test, having seen `half`, makes a file (`go`), or once the test's
+  folder is gone, as it is after a failure, so no shell is left polling: 0 failures in 8 runs under the same load.
+
+---
+
+## BUG-88 — A shell test fails when it is held off a scheduler for 2 s  ✅ FIXED (2026-12-17)
+
+- **Status:** fixed 2026-12-17 (verification in testing.md). Found the same day, reading the BUG-27 tests for the
+  mod's brief on the waits left after BUG-85 to 87; never seen to fail on its own. Tests only.
+- **Symptom:** `shell_test.exs`'s "its TERM waits for the group, and the KILL counts its grace from the TERM"
+  receives `ended 137` where it refutes any `ended`.
+- **Cause (verified):** the stopper tries its TERM 200 times, 10 ms apart, while the shell has no group, then
+  KILLs. The test makes the group (writes `go`) after its own 300 ms `refute_receive`, so a test process held off a
+  scheduler for about 2 s lets the tries run out: suspended for 2.5 s, it failed 3 of 3.
+- **Fix:** the test gives the stopper 100,000 tries (about 1,000 s). Its `refute_receive …, 300` stays: what it
+  refutes is a KILL a wrong stopper sends on a clock, the grace's, so only time shows it absent.
+
+---
+
 ## BUG-87 — Two test runs at once can share a temporary folder  ✅ FIXED (2026-12-17)
 
 - **Status:** fixed 2026-12-17 (verification in testing.md). Found 2026-12-16 by ruby-syntax-verifier, hunting one
@@ -15,8 +43,8 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 - **Symptom:** none seen for certain. Two suites run at once on one machine (two checkouts, or a clone beside
   `~/geex`) can make the same folder in the system's temporary directory and delete each other's files.
 - **Cause (verified):** `search/project_test.exs` (three tests, `geex_real_<n>`) and `cli_test.exs` (`geex-cli-<n>`)
-  named the folder by `System.unique_integer/1` alone, a count each VM starts again, so two VMs give the same
-  numbers. `Geex.Fixtures.uniq/0` puts the VM's OS pid first for this; the rest of the suite already used it.
+  named the folder by `System.unique_integer/1` alone, a count each VM starts again, so two VMs can give the
+  same numbers. `Geex.Fixtures.uniq/0` puts the VM's OS pid first for this; the rest of the suite already used it.
 - **Fix:** the four names use `Geex.Fixtures.uniq/0`. No other test names a shared path by the count alone.
 
 ---

@@ -150,7 +150,9 @@ defmodule Geex.CLITest do
 
     test "other signals OTP's handler ignores are ignored" do
       assert {:ok, nil} = CLI.Signals.handle_event(:sigusr2, nil)
-      refute_receive :geex_quit, 50
+      # A quit is sent before `handle_event/2` returns (`Geex.stop/0` sends it), so nothing that
+      # would come is still to come: no wait for it (ADR-0057).
+      refute_received :geex_quit
     end
 
     # mod-verify's mutant: a backstop sooner than the loop's wait cuts a write it would let finish.

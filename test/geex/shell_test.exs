@@ -107,10 +107,13 @@ defmodule Geex.ShellTest do
 
     test "its TERM waits for the group, and the KILL counts its grace from the TERM", ctx do
       %{port: port} = ctx
-      spawn(fn -> Shell.stopper(ctx.shell, 50, ctx.runner) end)
+      # Tries enough for ~1,000 s: the 200 a stop has run out ~2 s after it, so a test held off a
+      # scheduler that long saw the shell KILLed (BUG-88).
+      spawn(fn -> Shell.stopper(ctx.shell, 50, ctx.runner, 100_000) end)
 
       # No group yet, and TERM ignored: nothing may end the shell. A KILL counted from the stop
-      # (50 ms) would, and a TERM tried once would have given up for it.
+      # (50 ms) would, and a TERM tried once would have given up for it. That KILL would come on
+      # a clock, the grace's, so only time shows it doesn't: a wait that can't be an event.
       refute_receive {^port, {:data, "ended" <> _}}, 300
 
       File.write!(ctx.go, "")
@@ -214,8 +217,15 @@ defmodule Geex.ShellTest do
   end
 
   test "an unfinished line is shown as it stands, and ends as a line", %{dir: dir} do
-    {pid, _ref} = Shell.start("printf 'half'; sleep 0.3; printf ' done'", cwd: dir)
+    # The rest of the line waits for the test to have seen the start: a `sleep 0.3` between them
+    # was one flush on a loaded machine (BUG-89). Or for the test's folder to go, as it does when
+    # the test fails before its cue: no shell left polling for good (ruby-syntax-verifier's F3).
+    command =
+      "printf 'half'; until [ -e go ] || [ ! -d '#{dir}' ]; do sleep 0.01; done; printf ' done'"
+
+    {pid, _ref} = Shell.start(command, cwd: dir)
     assert_receive {:geex_shell, ^pid, {:lines, [], "half"}}
+    File.write!(Path.join(dir, "go"), "")
     assert {"half done\n", 0} = collect(pid)
   end
 
@@ -233,33 +243,93 @@ defmodule Geex.ShellTest do
   test "a flood the runner can't keep up with stays bounded", %{dir: dir} do
     sink = spawn(fn -> Process.sleep(:infinity) end)
     {pid, ref} = Shell.start("yes geex", cwd: dir, owner: sink)
+    # Should the test fail, no runner flooding on for the rest of the run: its owner, a sink, is
+    # unlinked, and nothing else would stop it (ruby-syntax-verifier's F2b). Gone already on a
+    # pass, so the kill does nothing then.
+    on_exit(fn -> Process.exit(pid, :kill) end)
 
-    waiting =
-      for _ <- 1..100 do
-        Process.sleep(20)
-
-        case Process.info(pid, :message_queue_len) do
-          {:message_queue_len, n} -> n
-          nil -> 0
-        end
-      end
-
-    Shell.stop(pid)
-    assert_receive {:DOWN, ^ref, :process, ^pid, :normal}
     # The cap is 2,048, checked at every chunk; the headroom is for the chunks that arrive while
     # the runner handles one. Before the fix, loaded peaks were 1.2–3.4 times the cap.
-    assert Enum.max(waiting) < 2_048 + 512, "chunks waiting, at most: #{Enum.max(waiting)}"
+    bound = 2_048 + 512
+
+    # Looked at until the runner has sent the sink 40 batches (one each `@flush_ms`, about 2 s):
+    # as long as the runner's own work takes, not a time of the test's (ADR-0057). And no longer
+    # once the bound is broken or the runner is gone, so a runner that doesn't keep the flood
+    # bounded fails at once rather than filling the machine's memory (ruby-syntax-verifier's F2).
+    Geex.Wait.until(
+      fn ->
+        with {:message_queue_len, n} <- Process.info(pid, :message_queue_len),
+             do: Process.put(:waiting, max(n, Process.get(:waiting, 0)))
+
+        {:message_queue_len, batches} = Process.info(sink, :message_queue_len)
+        batches >= 40 or Process.get(:waiting, 0) >= bound or not Process.alive?(pid)
+      end,
+      "the runner sent the sink fewer than 40 batches"
+    )
+
+    # A runner that ended stopped the command past its overflow cap, as a loaded machine can make
+    # it do: the mailbox stayed bounded all the same.
+    waiting = Process.get(:waiting, 0)
+    assert waiting < bound, "chunks waiting, at most: #{waiting}"
+    Shell.stop(pid)
+    assert_receive {:DOWN, ^ref, :process, ^pid, :normal}
   end
 
   test "past the cap the command is stopped, and says why", %{dir: dir} do
     {pid, _ref} = Shell.start("yes geex", cwd: dir, overflow: 1)
-    assert_receive {:geex_shell, ^pid, :overflow}
+    on_exit(fn -> Process.exit(pid, :kill) end)
+    await_unflooded(pid, &(&1 == :overflow))
     assert {_out, 143} = collect(pid)
   end
 
   test "`|`: stdout past the cap stops the command", %{dir: dir} do
-    {pid, _ref} = Shell.start("yes", cwd: dir, input: "", max_piped: 100_000)
-    assert_receive {:geex_shell, ^pid, {:piped, 143, :too_big, ""}}
+    {pid, ref} = Shell.start("yes", cwd: dir, input: "", max_piped: 100_000)
+    on_exit(fn -> Process.exit(pid, :kill) end)
+    await_unflooded(pid, &(&1 == {:piped, 143, :too_big, ""}))
+    # Ended by itself, its temp files gone, before the kill could cut that short.
+    assert_receive {:DOWN, ^ref, :process, ^pid, :normal}
+  end
+
+  # Waits for the runner `pid` to say what `wanted?` takes, and fails as soon as it holds a flood:
+  # more chunks waiting, or more output, than a runner that keeps to its caps ever does. A runner
+  # that doesn't fills the machine's memory within seconds, long before a wait for the message
+  # would end (ruby-syntax-verifier's F2b); the `on_exit` kill then ends it.
+  defp await_unflooded(pid, wanted?) do
+    Geex.Wait.until(
+      fn ->
+        receive do
+          {:geex_shell, ^pid, msg} ->
+            # The last five, newest first: a runner that keeps sending could fill the test's memory.
+            Process.put(:said, Enum.take([msg | Process.get(:said, [])], 5))
+            wanted?.(msg)
+        after
+          0 ->
+            {chunks, bytes} = holding(pid)
+
+            if chunks > 4_096 or bytes > 64 * 1024 * 1024,
+              do: flunk("a flood not stopped: #{chunks} chunks waiting, #{bytes} bytes held")
+
+            false
+        end
+      end,
+      "the runner never said it stopped"
+    )
+  rescue
+    # What it said instead, as `assert_receive` would show the mailbox.
+    error in ExUnit.AssertionError ->
+      said = :said |> Process.get([]) |> Enum.reverse()
+      reraise %{error | message: "#{error.message}; it said: #{inspect(said)}"}, __STACKTRACE__
+  end
+
+  # The chunks waiting in `pid`'s mailbox, and the bytes of the binaries it holds.
+  defp holding(pid) do
+    case Process.info(pid, [:message_queue_len, :binary]) do
+      [message_queue_len: chunks, binary: binaries] ->
+        {chunks, binaries |> Enum.map(&elem(&1, 1)) |> Enum.sum()}
+
+      nil ->
+        {0, 0}
+    end
   end
 
   test "`|`: a failure keeps its status and stderr, and the temp files go", %{dir: dir} do
