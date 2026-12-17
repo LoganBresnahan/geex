@@ -349,12 +349,15 @@ defmodule Geex.Highlight.Syntax do
       marked = TypeScript.capture()
       marks = for {from, to, ^marked} <- spans, do: {from, to}
 
+      # A capture named with a `_` first is a query's own, for its predicates (`@_name`), and no
+      # colour: tree-sitter's convention, which geex's TypeScript workarounds use.
       {:ok,
        %{
          spans:
            for(
              {from, to, capture} <- spans,
              capture != marked,
+             not String.starts_with?(capture, "_"),
              do: %Span{start_byte: from, end_byte: to, capture: capture}
            ),
          ranges: Ranges.merge(marks, syntax.text) ++ Enum.flat_map(inner, & &1.ranges),

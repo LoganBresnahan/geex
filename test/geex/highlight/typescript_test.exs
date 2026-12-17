@@ -208,6 +208,66 @@ defmodule Geex.Highlight.TypeScriptTest do
     assert {:ok, %{ranges: []}} = Highlight.overlay("x = 1\n", "elixir")
   end
 
+  # ADR-0056's 2026-12-16 amendment: where tree-sitter-typescript v0.23.2 misreads valid code, a
+  # pattern marked `WORKAROUND tree-sitter-typescript:` gives the marks the code should have.
+  describe "tree-sitter-typescript's misreads, worked around" do
+    defp runs(text) do
+      {:ok, %{ranges: ranges}} = Highlight.overlay(text, "typescript")
+      for {s, e} <- ranges, do: binary_part(text, s, e - s)
+    end
+
+    test "a JavaScript variable named `as` is no `as` expression" do
+      assert runs("let as = 1, b = 2;\n") == []
+      # Still marked: the type after `as`, with comments between or after (a run stops at one).
+      assert runs("let n = x as /* c */ number;\n") == ["as", "number"]
+      assert runs("let n = x as number /* c */;\n") == ["as number"]
+      assert runs("let m = y satisfies // why\n  T;\n") == ["satisfies", "T"]
+      assert runs("let p = (a as b) as const;\n") == ["as b", "as const"]
+    end
+
+    test "a JavaScript method named `abstract` is no abstract signature" do
+      assert runs("class K { abstract() {} }\n") == []
+      # Still marked: one in an abstract class.
+      text = "abstract class A { abstract m(): void; protected abstract n?(): void; }\n"
+      assert runs(text) == ["abstract", "abstract m(): void", "protected abstract n?(): void"]
+
+      # And one whose class body is lost to an error further on (here a stray `*/`; in real files,
+      # syntax the grammar doesn't know, such as `for await (using x of …)`): it is still a class's.
+      assert runs("abstract class A {\n  abstract m(): void;\n  */\n") == ["abstract m(): void"]
+    end
+
+    test "`export import X = require(…)` is marked whole" do
+      assert runs(~s|export import X = require("x");\n|) == [~s|export import X = require("x");|]
+      # A call after a plain alias, or one not named `require`, is JavaScript.
+      assert runs(~s|export import Y = A.B;\n("x");\n|) == ["export import Y = A.B;"]
+      # Nor after a valid alias of a namespace named `require`.
+      assert runs(~s|export import X = require;\n("x");\n|) == ["export import X = require;"]
+    end
+
+    test "a pattern's own captures (`@_name`) are no colour" do
+      text = ~s|export import X = require("x");\nabstract class A { abstract m(): void; }\n|
+      {:ok, %{spans: spans}} = Highlight.overlay(text, "typescript")
+      refute Enum.any?(spans, &String.starts_with?(&1.capture, "_"))
+    end
+
+    test "still misread, left open: `public abstract override w?: number;`" do
+      # The misread's tree depends on what follows the member (an ERROR of three modifiers, or one
+      # holding an abstract signature that runs into the next member), so no pattern recognises it.
+      # As the last member, or before a field or a member led by another modifier (`static`,
+      # `private`…), it is an ERROR of its own and only two of its modifiers are marked; before a
+      # method led by its name, an accessor, a generator or an `abstract` member, the misread
+      # signature is marked through that member's head (ruby-syntax-verifier's D-TS1).
+      text = "abstract class Q { public abstract override w?: number; }\n"
+      assert runs(text) == ["abstract", "public", "override"]
+
+      text = "abstract class Q { public abstract override w?: number;\n  x = 1;\n}\n"
+      assert runs(text) == ["abstract", "public", "override"]
+
+      text = "abstract class Q { public abstract override w?: number;\n  m() {}\n}\n"
+      assert runs(text) == ["abstract", "public abstract override w?: number;\n  m()"]
+    end
+  end
+
   test "a grammar that rejects the query is highlighted without it, with a warning" do
     log =
       capture_log(fn ->

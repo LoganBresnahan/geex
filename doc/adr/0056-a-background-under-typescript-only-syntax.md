@@ -3,7 +3,8 @@
 - **Status:** Accepted 2026-12-07 (the maintainer's ask and answers; the design accepted at their
   word the same day); built 2026-12-07 on the branch `typescript-backgrounds`; merged and
   released in 0.9.0 (2026-12-08). Amended 2026-12-12 by [ADR-0059](0059-keep-the-syntax-tree.md): how
-  §3's ranges are kept, and TypeScript inside Markdown
+  §3's ranges are kept, and TypeScript inside Markdown; amended 2026-12-16: three of the grammar's
+  misreads worked around (the maintainer's choice, relayed by the mod)
 - **Date:** 2026-12-07
 - **Amends:** [ADR-0023](0023-theming-and-extension-loading.md) (a palette slot, `typescript`),
   [ADR-0040](0040-bare-geex-and-the-catalog.md) §7 (a General setting) and its 2026-11-06
@@ -143,7 +144,8 @@ On the branch `typescript-backgrounds`, each step with its tests:
   from it, so plain TypeScript there looks selected, and Tokyo Night's is 5.0. Fixed
   2026-12-08 by a palette `typescript` in those two themes' catalog copies (see As built), for
   the catalog release geex 0.9.0 names; no code change.
-- Known limits of tree-sitter-typescript v0.23.2, not worked around: it misparses the valid
+- Known limits of tree-sitter-typescript v0.23.2 (three worked around since, by the 2026-12-16
+  amendment; the fourth open): it misparses the valid
   `let as = 1, …` into an error and an `as` expression, so `as` and `1` are marked; it doesn't
   parse `export import X = require(…)`, so that statement's mark stops at `require`; it misparses
   a JavaScript method named `abstract` (`class K { abstract() {} }`) as an abstract signature
@@ -209,6 +211,46 @@ isn't one.
 TypeScript in a Markdown file's code block has the background too, in the file pane, its own
 indentation left unmarked (§4) also in a quote, where it comes after the `> `. The preview's code
 blocks still don't draw it.
+
+## Amendment (2026-12-16): the grammar's misreads, worked around where a pattern can tell them
+
+The maintainer chose to work around tree-sitter-typescript v0.23.2's misreads in geex's query
+rather than patch the grammar, which the catalog builds as upstream publishes it. Where the misread
+tree has a shape a pattern can tell from what valid code gives, a pattern of `Geex.Highlight.TypeScript`
+marks the code as it should be. Each is marked `WORKAROUND tree-sitter-typescript:` in the query,
+naming the misread and the plain rule to put back once the grammar reads it right, and has a test
+of the right marks:
+
+- **`let as = 1, …`** (worked around): read as `let as` and the type `1`, with an ERROR (the `=`)
+  between. The type after `as` (and after `satisfies`) must now be the first thing after the
+  keyword, comments aside, and the last.
+- **`class K { abstract() {} }`** (worked around): read as an abstract signature whose name is
+  missing, an empty node. Only a signature with a name is marked. A pattern anchored to the class
+  body instead lost real abstract methods in files the grammar can't read (the class body is then
+  lost to an ERROR: 5 files of the run below, puppeteer's `Frame.ts` among them).
+- **`export import X = require("x");`** (worked around): read as `export import X = require`
+  with a missing `;`, then `("x");` as a statement of its own, which is now marked with it: only
+  after a missing `;`, since `export import X = require;` is a valid alias of a namespace named
+  `require` (the verifier's F-TS1).
+- **`public abstract override w?: number;`** (open): misread in a way that depends on what follows
+  it, so no one shape to tell. As the class's last member, or before a field or a member led by
+  another modifier (`static`, `private`, `async`, `readonly`, a decorator…), it is an ERROR of its
+  own, and of it only `public` and `override` are marked. Before a method led by its name (`m() {}`,
+  `#p() {}`, `[k]() {}`), a `get` or `set` accessor, a generator or an `abstract` member, it is an
+  abstract signature that runs into that member, marked through the member's head (`m()` of
+  `m() {}`). Both as before this amendment (the verifier's D-TS1).
+
+A capture named with a `_` first (`@_name`, for a predicate) is no colour: `Geex.Highlight.Syntax`
+leaves it out of the spans, tree-sitter's convention.
+
+**Checked** over every distinct `.ts` and `.tsx` file on the maintainer's machine outside `.d.ts`
+(22,436, 1,825 of them TSX), the old query against the new: 6 files' marks differ, all files the
+grammar already reads with an error. Five are for the better: a `let as`, a `satisfies` that ran on
+over a stretch of code, an `as` in a doc comment, an `export import type = require(…)` now marked
+whole, a method named `abstract<T>()` no longer marked. One is a wash: effect's `Atom.ts`, where the
+grammar loses the `const` of `} as const` and the next statement to an ERROR, lost a right mark (the
+`as`) and a wrong one (the next method's name). No file without an error changed (the verifier's
+D-TS2, which also found no other span changed, and none in 811 files of its own).
 
 ## See
 

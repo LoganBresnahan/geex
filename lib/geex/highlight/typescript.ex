@@ -12,6 +12,11 @@ defmodule Geex.Highlight.TypeScript do
   JSX belongs to JavaScript and isn't marked; nor are decorators. Node types TypeScript's grammar
   renames from JavaScript's (`required_parameter`, `public_field_definition`, `extends_clause`)
   are plain JavaScript and aren't marked by type, only by the TypeScript parts inside them.
+
+  Where tree-sitter-typescript misreads valid code into a tree a pattern can tell apart, a pattern
+  works around it (ADR-0056's 2026-12-16 amendment): each is marked `WORKAROUND
+  tree-sitter-typescript:`, naming the misread and the plain rule to put back once the grammar reads
+  it right, and has a test of the right marks.
   """
 
   @capture "typescript"
@@ -38,7 +43,10 @@ defmodule Geex.Highlight.TypeScript do
   (function_signature) @typescript
   ; An overload in a class body (elsewhere it is inside an interface or a type, marked whole).
   (method_signature) @typescript
-  (abstract_method_signature) @typescript
+  ; WORKAROUND tree-sitter-typescript: `class K { abstract() {} }`, a JavaScript method named
+  ; `abstract`, is read as an abstract signature whose name is missing (empty). Only one with a
+  ; name is marked. Plain rule: (abstract_method_signature).
+  (abstract_method_signature name: (_) @_name (#not-eq? @_name "")) @typescript
   ; Anchored to the name: a JavaScript field named `abstract` (`abstract = 3`) misparses as an
   ; abstract field with an error before its name, and isn't marked.
   (public_field_definition "abstract" . name: (_)) @typescript
@@ -61,9 +69,13 @@ defmodule Geex.Highlight.TypeScript do
   (public_field_definition "!" @typescript)
 
   ; Expressions: `x as T`, `x as const`, `x satisfies T`, `x!`.
-  (as_expression "as" @typescript (_) @typescript .)
+  ; WORKAROUND tree-sitter-typescript: `let as = 1, b = 2;`, a JavaScript variable named `as`, is
+  ; read as `let as` and the type `1`, with an ERROR (the `=`) between. The type has to be the
+  ; first thing after the keyword, comments aside, and the last. Plain rule:
+  ; (as_expression "as" @typescript (_) @typescript .), and the same for `satisfies`.
+  (as_expression "as" @typescript . (comment)* . (_) @typescript .)
   (as_expression "as" @typescript "const" @typescript)
-  (satisfies_expression "satisfies" @typescript (_) @typescript .)
+  (satisfies_expression "satisfies" @typescript . (comment)* . (_) @typescript .)
   (non_null_expression "!" @typescript)
 
   ; Type-only imports and exports, whole: in JavaScript they are gone.
@@ -95,6 +107,15 @@ defmodule Geex.Highlight.TypeScript do
   (export_statement "=") @typescript
   (import_alias) @typescript
   (export_statement "as" "namespace") @typescript
+  ; WORKAROUND tree-sitter-typescript: `export import X = require("x");` is read as `export import
+  ; X = require` with a missing `;`, then a statement of its own, `("x");`. That statement is
+  ; marked with it, only after the missing `;` (`export import X = require;` is a valid alias of a
+  ; namespace named `require`). Plain rule: none; the `import_alias` above marks it whole.
+  ((export_statement
+     declaration: (import_alias (identifier) (identifier) @_require . (MISSING ";")))
+   .
+   (expression_statement (parenthesized_expression (string))) @typescript
+   (#eq? @_require "require"))
 
   ; A `this` parameter: a JavaScript function can't declare one.
   (required_parameter pattern: (this)) @typescript

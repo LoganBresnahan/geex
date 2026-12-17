@@ -20,6 +20,10 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 
 ### Fixed
 
+- **Three places where TypeScript's background was wrong because the grammar misreads valid code.** A
+  JavaScript variable named `as` (`let as = 1, b = 2`) and a method named `abstract` no longer get the
+  background, and `export import X = require("x");` gets it whole. `public abstract override w?: number;`
+  is still misread: what gets the background depends on what follows it (ADR-0056).
 - **A theme you only move onto no longer says "✓ in use".** In `Alt+Y`'s Themes it says "previewing", and the mark
   stays on the theme you chose until Enter chooses another (ADR-0040).
 - **`geex self update --force` installs the version you have again.** The message offered `--force`, and the command

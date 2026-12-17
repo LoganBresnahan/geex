@@ -12,7 +12,7 @@ undo, replay, collab, provenance, MCP export, and the dogfood loop all fall out 
 
 ## Where we are
 
-**Current (2026-12-16):** 2340 tests + 115 properties + 281 doctests green, `--warnings-as-errors`
+**Current (2026-12-16):** 2348 tests + 115 properties + 281 doctests green, `--warnings-as-errors`
 clean, under Elixir 1.20.5. The latest release is 0.11.0 (2026-12-14), naming the catalog's
 `catalog-v5`; `main` names `catalog-v6` (Ruby, and the grammars' locals, 12.10), built and not yet
 published. What lands after it goes under "Unreleased" in [CHANGELOG.md](../CHANGELOG.md).
@@ -927,7 +927,10 @@ design in [adr/0028](adr/0028-editor-shell-and-minibuffer.md) (shell + parity),
    key. 2026-12-08, at the maintainer's word: Birds of Paradise's selection becomes purple
    (`#603F7C`) and keeps the blue for TypeScript, while Kanagawa and Tokyo Night get a `typescript`
    colour of their own, since their selections sat close to the fallback. Those colours are in the
-   catalog's theme copies, shipped in `catalog-v4` with geex 0.9.0.
+   catalog's theme copies, shipped in `catalog-v4` with geex 0.9.0. Three of the grammar's misreads of
+   valid code (`let as`, a method named `abstract`, `export import X = require(…)`) are worked around in
+   geex's query since 2026-12-16 (ADR-0056's amendment, the maintainer's choice); the fourth,
+   `public abstract override w?: number;`, stays open.
 26. **The code kept easy to change** — the maintainer's go 2026-12-11, after a look at how the
    code is organized: the layers are sound, but the key loop is one module of 8,227 lines, a
    fifth of `lib/`, and grows about 2,000 a month. In order:

@@ -9972,3 +9972,32 @@ from a published release (not published); the grammars on macOS; the cap's edge 
 - **Its N6:** ADR-0061 §7's rule now covers a change to a package's `locals.scm` as well as to the additions.
 
 **Not checked:** the library's tag and `catalog-v6` (the maintainer's word); CI on the pushed commits, at this writing.
+
+### 2026-12-16 — tree-sitter-typescript's misreads, worked around (ADR-0056's 2026-12-16 amendment)
+
+The maintainer's choice, relayed by the mod: work around tree-sitter-typescript v0.23.2's misreads in geex's query.
+
+- **Three workarounds**, each marked `WORKAROUND tree-sitter-typescript:` with its plain rule: `let as = 1, …` (the
+  type after `as`/`satisfies` the first thing after it, comments aside, and the last), a method named `abstract` (only a
+  signature with a name), `export import X = require(…)` (the stray `("x");` marked with it). Left open: `public
+  abstract override w?: number;`, whose misread tree changes with what follows. A capture named `_…` is no colour now.
+- **Tests:** one per workaround, with the valid forms that must stay marked (comments between `as` and its type, a
+  nested `as`, an abstract class's methods, one in a class lost to a later error, a plain alias followed by a call).
+  Six mutants (each plain rule, the anchor without comments for `as` and `satisfies`, a class-body anchor, no
+  `require` pattern): all killed.
+- **Corpus:** all 22,436 distinct `.ts`/`.tsx` files on this machine outside `.d.ts` (1,825 TSX), the catalog-v6
+  typescript and tsx grammars, the old query against the new: 6 files differ, every one already read with an error,
+  five for the better and one a wash (listed in ADR-0056's amendment). A first try anchored to the class body lost real abstract methods
+  in 5 files whose class body the grammar loses to an error (puppeteer's `Frame.ts`, after `for await (using …)`); its
+  shrunk form is a test.
+- **ruby-syntax-verifier's round 4**, fixed before the push: F-TS1, the `require` pattern marked a valid statement after
+  `export import X = require;` (a namespace named `require`), now only after a MISSING `;`; D-TS1, the open case's marks
+  depend on what follows it (both kinds pinned); D-TS2, the corpus list (one `let as`, and
+  `Atom.ts` a wash).
+- **Live** (tmux, `-e`, Birds of Paradise, the installed typescript grammar): `let as = 1, b = 2;` and `class K {
+  abstract() {} }` on the pane's own background; `export import X = require("x");` on the TypeScript one to its `;`;
+  `as number` and an abstract class's `abstract m(): void` still on it.
+- `mix compile --warnings-as-errors` clean. `mix test --warnings-as-errors`: 2348 tests + 115 properties + 281 doctests, 0 failures, twice.
+
+**Not checked:** `.d.ts` files (the query marks them whole as declarations either way); tsx beyond the corpus and the
+catalog's load check (no tsx fixture in the tests).
