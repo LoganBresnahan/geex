@@ -560,7 +560,7 @@ defmodule Geex.Highlight.SyntaxTest do
   end
 
   test "errors are the text's own language's" do
-    assert Syntax.read("a", "ruby", []) == {:error, {:unknown_language, "ruby"}}
+    assert Syntax.read("a", "cobol", []) == {:error, {:unknown_language, "cobol"}}
     big = "[" <> String.duplicate("0,", 200_000) <> "0]"
     assert Syntax.read(big, "json", [], timeout_ms: 0) == {:error, :timeout}
   end

@@ -54,7 +54,7 @@ defmodule Geex.HighlightTest do
     end
 
     test "unknown language is a tagged error, not a crash" do
-      assert {:error, {:unknown_language, "ruby"}} = Highlight.overlay("puts 1", "ruby")
+      assert {:error, {:unknown_language, "cobol"}} = Highlight.overlay("puts 1", "cobol")
     end
 
     test "empty source yields an ok result (no spans)" do
@@ -75,8 +75,8 @@ defmodule Geex.HighlightTest do
     end
 
     test "unknown language errors and is not cached" do
-      assert {:error, {:unknown_language, "ruby"}} = Geex.Highlight.Grammars.handle("ruby")
-      assert :persistent_term.get({Geex.Highlight.Grammars, "ruby"}, :miss) == :miss
+      assert {:error, {:unknown_language, "cobol"}} = Geex.Highlight.Grammars.handle("cobol")
+      assert :persistent_term.get({Geex.Highlight.Grammars, "cobol"}, :miss) == :miss
     end
   end
 end

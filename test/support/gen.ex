@@ -365,4 +365,41 @@ defmodule Geex.Gen do
       {:llm, "model"}
     ])
   end
+
+  # A few names, so that definitions and uses meet often, one of them a method's name too.
+  @ruby_names ~w(a b x each)
+
+  @doc """
+  A Ruby program, as statements (`ruby_statement/0`), for a property about a grammar's locals
+  (ADR-0061): assignments, methods with parameters, blocks with theirs, and uses of a few names,
+  each statement a line or a few. Every one parses without a syntax error, so a tree read one edit
+  at a time is the one read from nothing (ADR-0059 §6). Shrinks toward fewer statements.
+  """
+  @spec ruby() :: StreamData.t([String.t()])
+  def ruby, do: list_of(ruby_statement(), max_length: 12)
+
+  @doc "One statement of `ruby/0`, ending in a newline."
+  @spec ruby_statement() :: StreamData.t(String.t())
+  def ruby_statement do
+    name = member_of(@ruby_names)
+    use = one_of([name, map(name, &"#{&1} + 1"), map(name, &"#{&1}.size")])
+
+    simple =
+      one_of([
+        map({name, use}, fn {n, v} -> "  #{n} = #{v}\n" end),
+        map(use, &"  puts #{&1}\n")
+      ])
+
+    body = map(list_of(simple, max_length: 3), &Enum.join/1)
+
+    one_of([
+      map({name, use}, fn {n, v} -> "#{n} = #{v}\n" end),
+      map(use, &"puts #{&1}\n"),
+      map({name, name, name}, fn {r, m, a} -> "#{r}.#{m}(#{a})\n" end),
+      map({name, uniq_list_of(name, max_length: 2), body}, fn {n, ps, b} ->
+        "def #{n}(#{Enum.join(ps, ", ")})\n#{b}end\n"
+      end),
+      map({name, name, body}, fn {r, p, b} -> "#{r}.each do |#{p}|\n#{b}end\n" end)
+    ])
+  end
 end

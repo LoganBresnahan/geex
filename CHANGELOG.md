@@ -6,6 +6,18 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 
 ## Unreleased
 
+### Added
+
+- **Ruby, in the catalog** (`catalog-v6`): `.rb`, `Gemfile`, `Rakefile` and the rest, and Ruby code blocks in
+  Markdown fenced as `rb` too.
+- **A name defined in the file is coloured as its definition.** Ruby's locals were all drawn as method calls;
+  now a local is a variable, a parameter's uses look like the parameter, and a bare name defined nowhere is still
+  a method. In JavaScript and TypeScript a local named `console`, `window` or `require` is no longer drawn as the
+  builtin. geex adds what the grammars' own rules leave out: a call's method name is never a local, and Ruby's
+  `rescue => e`, `for x in`, pattern matches and `def self.m`, and JavaScript's `x =>`, `catch (e)`, `for (const x
+  of …)` and imports, all count. A file over 2 MB is coloured as before. It needs the grammars from `catalog-v6`;
+  those installed from an older catalog colour as they did (ADR-0061).
+
 ### Fixed
 
 - **A theme you only move onto no longer says "✓ in use".** In `Alt+Y`'s Themes it says "previewing", and the mark

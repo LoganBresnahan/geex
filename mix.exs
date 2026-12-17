@@ -5,7 +5,7 @@ defmodule Geex.MixProject do
   # The GitHub release the embedded catalog's packages are on (ADR-0040 §2). Bumped only when the
   # catalog changes, not with every version: a catalog release holds the full set of packages, and
   # a geex build names the release of the catalog it embeds.
-  @catalog_release "catalog-v5"
+  @catalog_release "catalog-v6"
 
   def project do
     [
@@ -29,9 +29,9 @@ defmodule Geex.MixProject do
   # The tree_sitter_wasm commit geex is built against: CI and release builds check it out beside
   # this checkout (`../tree_sitter_wasm`, the path dep), and a release build stops when the one
   # there is another (ADR-0041 §5). A local build uses whatever is there, and names it.
-  # It is the library's v0.1.2. The pin is the commit, because a tag can be moved. The version stays
+  # It is the library's v0.1.3. The pin is the commit, because a tag can be moved. The version stays
   # up here: CI finds the pin by its whole line.
-  @tree_sitter_wasm_ref "05e9d4e1562a490046e6682dd71a0303a31401ce"
+  @tree_sitter_wasm_ref "6a7683aca63539e4989408d877c5eeab4a1ffc0a"
 
   # A local prod build carries its commits in its version: geex's and the tree_sitter_wasm NIF's
   # (`0.3.0+1a2b3c4d.5e6f7a8b`), plus `.dirty` when either tree is uncommitted. Each version

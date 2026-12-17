@@ -17,13 +17,17 @@ defmodule Mix.Tasks.Geex.Catalog do
      `tree_sitter_wasm` NIF pins (#{"0.26.9"}), so its ABI matches; `TREE_SITTER` names it, else
      `PATH`, else `~/.cargo/bin`.
   3. **Merge** the recipe's highlights, an inherited grammar's included, into one
-     `highlights.scm`, each part headed by where it came from.
-  4. **Check** it loads: `TreeSitterWasm.load_grammar/3` must accept the wasm and the query, and
+     `highlights.scm`, each part headed by where it came from; and its `locals`, if it names any,
+     into one `locals.scm` the same way ([ADR-0061](../../../doc/adr/0061-locals.md) §1).
+  4. **Check** it loads: `TreeSitterWasm.load_grammar/4` must accept the wasm, the query and the
+     locals, and
      for markdown and markdown_inline also geex's own render query (`Geex.Markdown.Parse`,
      ADR-0043 §7), so a grammar change that breaks the preview stops the build; for typescript
      and tsx, the query with geex's TypeScript query after it (`Geex.Highlight.TypeScript`,
-     ADR-0056 §2), so a change that breaks the TypeScript backgrounds stops it too.
-  5. **Pack** `parser.wasm`, `highlights.scm`, `manifest.json` and the upstream licence files
+     ADR-0056 §2), so a change that breaks the TypeScript backgrounds stops it too; for those with
+     locals, the locals with geex's additions before them (`Geex.Highlight.Locals`, ADR-0061 §7).
+  5. **Pack** `parser.wasm`, `highlights.scm`, `locals.scm` if any, `manifest.json` and the
+     upstream licence files
      into a deterministic zip (`Geex.Catalog.Package`), named by its hash, in
      `_build/catalog/dist/`.
 
@@ -42,7 +46,7 @@ defmodule Mix.Tasks.Geex.Catalog do
   alias Geex.Catalog.Package
 
   @cli_version "0.26.9"
-  # The release the assets go on: mix.exs's `catalog_release` (`catalog-v5`). It holds the whole
+  # The release the assets go on: mix.exs's `catalog_release` (`catalog-v6`). It holds the whole
   # catalog, and is bumped only when the catalog changes (ADR-0040 §2).
   @releases "https://github.com/LoganBresnahan/geex/releases/download/"
   @catalog "catalog/catalog.json"
@@ -107,15 +111,18 @@ defmodule Mix.Tasks.Geex.Catalog do
 
     wasm = File.read!(out)
     File.rm(out)
-    highlights = highlights(recipe, recipes)
+    highlights = merged(recipe.highlights, recipes)
+    locals = if recipe[:locals], do: merged(recipe.locals, recipes)
+    opts = if locals, do: [locals: locals], else: []
 
-    case TreeSitterWasm.load_grammar(wasm, recipe.name, highlights) do
+    case TreeSitterWasm.load_grammar(wasm, recipe.name, highlights, opts) do
       {:ok, _grammar} -> :ok
       {:error, reason} -> Mix.raise("geex catalog: #{recipe.name} doesn't load: #{reason}")
     end
 
     check_render_query!(recipe.name, wasm)
     check_typescript_query!(recipe.name, wasm, highlights)
+    check_locals_query!(recipe.name, wasm, highlights, locals)
     check_injections_query!(recipe.name, wasm)
 
     abi =
@@ -145,7 +152,7 @@ defmodule Mix.Tasks.Geex.Catalog do
         {"parser.wasm", wasm},
         {"highlights.scm", highlights},
         {"manifest.json", JSON.encode!(manifest)}
-      ] ++ licenses
+      ] ++ if(locals, do: [{"locals.scm", locals}], else: []) ++ licenses
 
     entry(:grammar, manifest, Package.zip(files), base)
   end
@@ -203,6 +210,43 @@ defmodule Mix.Tasks.Geex.Catalog do
   end
 
   @doc """
+  Check geex's additions to grammar `name`'s locals (`Geex.Highlight.Locals.query/1`, none for
+  most) compiled before the package's `locals`, as geex loads them (ADR-0061 §7), against the
+  `wasm` just built, and stop the build if they don't compile together, or if geex keeps additions
+  for a grammar whose package has no locals. geex would still highlight such a package, with the
+  package's locals alone; this is where a grammar change that renames a node they name is caught.
+  """
+  @spec check_locals_query!(
+          String.t(),
+          binary(),
+          String.t(),
+          String.t() | nil,
+          String.t() | nil | :geex
+        ) :: :ok
+  def check_locals_query!(name, wasm, highlights, locals, query \\ :geex) do
+    query = if query == :geex, do: Geex.Highlight.Locals.query(name), else: query
+
+    case {query, locals} do
+      {nil, _locals} ->
+        :ok
+
+      {_query, nil} ->
+        Mix.raise("geex catalog: geex adds to #{name}'s locals, but its recipe names none")
+
+      {query, locals} ->
+        case TreeSitterWasm.load_grammar(wasm, name, highlights, locals: query <> "\n" <> locals) do
+          {:ok, _grammar} ->
+            :ok
+
+          {:error, reason} ->
+            Mix.raise(
+              "geex catalog: #{name} doesn't load geex's additions to its locals: #{reason}"
+            )
+        end
+    end
+  end
+
+  @doc """
   Check geex's query for the languages inside a file of grammar `name`
   (`Geex.Highlight.Injections.query/1`, none for most) against the `wasm` just built, and stop the
   build if it doesn't compile. geex would still highlight such a package, without the languages
@@ -222,10 +266,10 @@ defmodule Mix.Tasks.Geex.Catalog do
     end
   end
 
-  # The recipe's query files, in order, each headed by where it came from. A file from another
-  # grammar (an inherited query) is read from that grammar's recipe.
-  defp highlights(recipe, recipes) do
-    Enum.map_join(recipe.highlights, "\n", fn {from, path} ->
+  # A recipe's query files (its highlights or its locals), in order, each headed by where it came
+  # from. A file from another grammar (an inherited query) is read from that grammar's recipe.
+  defp merged(files, recipes) do
+    Enum.map_join(files, "\n", fn {from, path} ->
       source = Enum.find(recipes, &(&1.name == from)) || Mix.raise("no recipe #{from}")
       text = File.read!(Path.join(fetch!(source), path))
 

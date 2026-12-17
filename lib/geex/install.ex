@@ -12,14 +12,14 @@ defmodule Geex.Install do
   2. **Check** its sha256 against the catalog's. A local package has nothing to check against:
      its own hash is recorded.
   3. **Unpack** it in memory, after checking every entry: a file, a flat name from the
-     package's expected set (`parser.wasm`, `highlights.scm`, `manifest.json`, `LICENSE*`,
-     `NOTICE*`; a theme's `<name>.json`), no repeats, at most 64 MB unpacked in all. Every file
+     package's expected set (`parser.wasm`, `highlights.scm`, a grammar's `locals.scm` if it has
+     one (ADR-0061), `manifest.json`, `LICENSE*`, `NOTICE*`; a theme's `<name>.json`), no repeats, at most 64 MB unpacked in all. Every file
      is written by geex as a plain file, so an entry the zip marks as a symlink lands as a file
      holding its target's name, never a link. A local zip is untrusted, so it is unpacked in a
      process whose heap is capped: a zip whose entries lie about their size is killed, not the
      editor.
   4. **Validate** it: the manifest names the expected kind and name; a grammar's ABI is one this
-     geex loads and the NIF accepts its wasm and query; a theme passes `Geex.Theme.from_json/1`.
+     geex loads and the NIF accepts its wasm and queries, its locals too; a theme passes `Geex.Theme.from_json/1`.
   5. **Write** it to a temporary directory beside its place, `installed.json` (its sha256, its
      source, when) last, and rename it into place. A failure leaves what was there.
 
@@ -393,7 +393,7 @@ defmodule Geex.Install do
   defp expected?(n, kind, name) do
     n == "manifest.json" or String.starts_with?(n, ["LICENSE", "NOTICE"]) or
       case kind do
-        :grammar -> n in ["parser.wasm", "highlights.scm"]
+        :grammar -> n in ["parser.wasm", "highlights.scm", "locals.scm"]
         :theme -> n == name <> ".json"
       end
   end
@@ -550,6 +550,9 @@ defmodule Geex.Install do
 
       true ->
         opts = if dir = Grammars.cache_dir(), do: [cache_dir: dir], else: []
+        # A package's locals (ADR-0061) are checked with the rest: one that doesn't compile is
+        # refused, as highlights that don't are.
+        opts = if locals = files["locals.scm"], do: [{:locals, locals} | opts], else: opts
 
         case TreeSitterWasm.load_grammar(
                files["parser.wasm"],

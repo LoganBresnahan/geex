@@ -61,6 +61,7 @@ defmodule Geex.Highlight.Injections do
     "js" => "javascript",
     "ts" => "typescript",
     "py" => "python",
+    "rb" => "ruby",
     "ex" => "elixir",
     "exs" => "elixir",
     "iex" => "elixir",

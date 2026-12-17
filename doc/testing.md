@@ -9893,3 +9893,44 @@ Two reports by the maintainer, on 0.11.0.
   280 doctests, 0 failures, twice.
 
 **Not checked:** the launcher on macOS, whose `sh` is another; CI's smoke runs it there, but not `--force`.
+
+### 2026-12-16 — Ruby, and a grammar's locals (ADR-0061)
+
+The maintainer's pick, relayed by the mod: Ruby's locals were all drawn as method calls (`#is-not? local` was never
+honoured). Built by ruby-syntax-builder; the library's rev 1 (`7f39e78`) was VERIFIED by ruby-syntax-verifier and pushed,
+untagged.
+
+- **The library against upstream** (ruby-syntax-verifier, rev 1): `locals/2` and `spans/3` against tree-sitter-highlight
+  0.26.9's own decisions over 1,758 real files (Ruby, JS, TS, `.d.ts`, TSX; 1.06 M highlighted nodes, 121,419 locals):
+  0 differences; the same with no `locals.scm` shows every local as one. Spans asked in 3,000-byte pieces equal the whole
+  text's. 2,084 random edits over 88 files, each reparsed from the tree before and compared with a fresh parse: 21 differ,
+  all in 2 files, and all also without locals, on 0.1.2, and in native tree-sitter: its own error recovery after an
+  unterminated `"`.
+- **geex's additions (§7) beside upstream:** a sample with each addition, through upstream's crate given the package's
+  locals, then geex's additions before them, and through geex: every word the additions change (23 in Ruby; 12 in
+  JavaScript on each of javascript, typescript and tsx) changes the same way in both, and nothing else differs but §6's.
+  Each addition fails its test when the additions are taken out, and the arrow's own scope fails its test when that
+  alone is.
+- **Real files, which bytes locals change** (upstream: the package's locals and geex's against none; geex: with
+  against without): csv.rb, rdoc's markdown.rb, fileutils.rb, optparse.rb, net/http.rb, ipaddr.rb, lodash.js,
+  argparse.js — the same bytes the same way in both, 54,994 in Ruby and 24,374 in JavaScript. openai's client.ts,
+  ajv's core.ts, KaTeX's Parser.ts and buildCommon.ts: the same, plus 659, 1,237, 511 and 786 bytes geex alone changes,
+  all §6's: a parameter's uses `variable.parameter` (8 of them over `constructor`), where upstream keeps `variable`.
+- **Cost** (reparse after one typed character → with locals, real files cut to size): Ruby 2.0 → 54.9 ms at 1 MB,
+  6.4 → 96.9 ms at 2 MB, 10.7 → 143 ms at 3 MB; JavaScript 3.0 → 28.2, 2.6 → 68.0 ms at 1 and 2 MB. geex's additions
+  add 21.8 → 24.3 ms to the 400 KB markdown.rb's locals, nothing measurable to JavaScript's. Above 2 MB read a text is
+  parsed without locals (§3's cap, the mod's word after the verifier's 11.7 and 18 MB numbers).
+- **A frame** on a 647 KB, 36,000-line Ruby file with 48,000 locals (`frame_cost_test.exs`): the loop 0.33 M
+  reductions, the highlighter 9,000, 24 definitions looked up for the screen and none on a repaint.
+- **Catalog:** `mix geex.catalog` from nothing, twice: 18 grammars, 15 themes, exit 0, `catalog.json` the same bytes;
+  only ruby (new), javascript, typescript and tsx change. Not published.
+- **Dogfood,** tmux on a private socket, scratch XDG data/state/config/runtime dirs with the fixtures and Birds of
+  Paradise: in a Ruby method `sum`, `cart`, `tax`, `i` and `name =` in the variable colour, `each`, `price`, `user`,
+  `.name` and an undefined `rate` in the method colour; typing `rate = 2` above turned the use of `rate` to the variable
+  colour, and `Alt+Z` back. In TypeScript a parameter named `console` and its use in the variable colour (this theme
+  draws `variable.builtin` the same). No warning or error in the log.
+- `mix compile --warnings-as-errors` clean. `mix test --warnings-as-errors`: 2340 tests + 115 properties + 281 doctests,
+  0 failures, twice. The library: 73 tests, twice, and with `--warnings-as-errors`; cargo fmt and clippy clean.
+
+**Not checked:** the geex rev and the library's rev 2 by the verifier, at this writing; a `catalog-v6` package installed
+from a published release (not published); the grammars on macOS; the cap's edge in a running editor (a test has it).

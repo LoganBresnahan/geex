@@ -410,6 +410,75 @@ defmodule Geex.InstallTest do
       assert {:error, {:bad_manifest, :display}} = Install.install_path(zip)
     end
 
+    # ADR-0061: a grammar package's locals.scm. JSON's keys as names, its strings as their uses.
+    @json_locals """
+    (object) @local.scope
+    (pair key: (string) @local.definition)
+    (string) @local.reference
+    """
+
+    test "a grammar's locals.scm is installed with it, checked, and used", ctx do
+      zip = write_zip(ctx, "l.zip", json_files(%{"locals.scm" => @json_locals}))
+      assert {:ok, _} = Install.install_path(zip)
+      dir = Installed.dir(:grammar, "json")
+      assert File.read!(Path.join(dir, "locals.scm")) == @json_locals
+
+      # The value "a" is a use of the key "a", so it is drawn as the key is.
+      {:ok, %{spans: spans}} = Highlight.overlay(~s({"a": 1, "b": "a"}), "json")
+      key = for %{start_byte: 1} = span <- spans, do: span.capture
+      use = for %{start_byte: 14} = span <- spans, do: span.capture
+      assert use == key
+      assert "string.special.key" in use
+
+      # One that doesn't compile is refused, as highlights that don't are.
+      bad = write_zip(ctx, "b.zip", json_files(%{"locals.scm" => "(no_such_node) @local.scope"}))
+      assert {:error, {:engine, "locals: " <> _}} = Install.install_path(bad)
+      assert File.read!(Path.join(dir, "locals.scm")) == @json_locals
+    end
+
+    test "locals the engine turns down are left out, and the grammar loads without them", ctx do
+      zip = write_zip(ctx, "l.zip", json_files(%{"locals.scm" => @json_locals}))
+      assert {:ok, _} = Install.install_path(zip)
+      File.write!(Path.join(Installed.dir(:grammar, "json"), "locals.scm"), "(no_such_node) @x")
+      Grammars.forget("json")
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert {:ok, %{grammar: grammar}} = Grammars.handle("json")
+          {:ok, tree} = TreeSitterWasm.parse(grammar, ~s({"a": "a"}))
+          assert TreeSitterWasm.locals(tree) == nil
+        end)
+
+      assert log =~ "json doesn't load its locals.scm"
+    end
+
+    test "a package's own locals.scm that doesn't load is what the warning names, not geex's additions" do
+      Geex.Fixtures.install(Application.get_env(:geex, :data_dir))
+      Installed.refresh()
+      File.write!(Path.join(Installed.dir(:grammar, "ruby"), "locals.scm"), "(no_such_node) @x")
+      Grammars.forget("ruby")
+      on_exit(fn -> Grammars.forget("ruby") end)
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert {:ok, %{grammar: grammar}} = Grammars.handle("ruby")
+          {:ok, tree} = TreeSitterWasm.parse(grammar, "x = 1\nx\n")
+          assert TreeSitterWasm.locals(tree) == nil
+        end)
+
+      assert log =~ "ruby doesn't load its locals.scm"
+      refute log =~ "additions"
+    end
+
+    test "a package without locals.scm has no locals, as before" do
+      Geex.Fixtures.install(Application.get_env(:geex, :data_dir))
+      Installed.refresh()
+      Grammars.forget("json")
+      assert {:ok, %{grammar: grammar}} = Grammars.handle("json")
+      {:ok, tree} = TreeSitterWasm.parse(grammar, ~s({"a": "a"}))
+      assert TreeSitterWasm.locals(tree) == nil
+    end
+
     test "a cached grammar from a build since replaced is compiled again" do
       Geex.Fixtures.install(Application.get_env(:geex, :data_dir))
       Installed.refresh()

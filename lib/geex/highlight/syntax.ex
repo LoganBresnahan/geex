@@ -28,6 +28,13 @@ defmodule Geex.Highlight.Syntax do
   # kept tree would hold what is no longer so. It is a paragraph at a time.
   @afresh ["markdown_inline"]
 
+  # A grammar's locals (ADR-0061) are worked out for all of a text with every parse, after an edit
+  # too, about a query of the whole text: above this many bytes read they are left out, and the text
+  # is coloured as by a grammar without them. Measured 2026-12-16 after one typed character, at
+  # 2 MB they add 90 ms (Ruby) and 65 ms (JavaScript) to a reparse of 6 ms and 3 ms; at 3 MB,
+  # 132 ms and about 135 ms. Which colours a file gets is the file's, never the machine's load.
+  @locals_max 2_000_000
+
   # Ranges this near each other (bytes) are asked about as one: looking through the bytes between
   # costs no more than starting again.
   @near 128
@@ -179,6 +186,12 @@ defmodule Geex.Highlight.Syntax do
     }
   end
 
+  defp read(parts), do: Enum.sum_by(parts, fn {from, to} -> to - from end)
+
+  @doc false
+  # For tests: the bytes read above which a text has no locals.
+  def locals_max, do: @locals_max
+
   # A number is less than an atom.
   defp time(context), do: min(context.timeout, left(context.until))
 
@@ -190,6 +203,7 @@ defmodule Geex.Highlight.Syntax do
              after: if(before != nil and language not in @afresh, do: before.tree),
              # Every byte is what the parser reads with no ranges given.
              ranges: if(parts != all(text), do: parts),
+             locals: read(parts) <= @locals_max,
              timeout_ms: time(context),
              wait_ms: min(left(context.turn), left(context.until))
            ) do

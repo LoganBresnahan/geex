@@ -5,7 +5,8 @@ defmodule Geex.Highlight.Grammars do
   The grammars are what `Geex.Installed` lists ([ADR-0040](../../../doc/adr/0040-bare-geex-and-the-catalog.md)
   §4): the ones installed from the catalog or a local package; geex ships none (§1). Each is a
   directory with `parser.wasm`,
-  `highlights.scm` and `manifest.json`. Compiling a grammar (wasm + query) is the expensive
+  `highlights.scm` and `manifest.json`, and `locals.scm` for a grammar that has locals
+  ([ADR-0061](../../../doc/adr/0061-locals.md)). Compiling a grammar (wasm + query) is the expensive
   step, so the resulting `TreeSitterWasm` handle is compiled **once per language** and memoized
   in `:persistent_term`, a process-independent, read-many cache for an immutable handle;
   `forget/1` drops one when its package is replaced. The compiled wasm is also kept on disk
@@ -20,7 +21,7 @@ defmodule Geex.Highlight.Grammars do
 
   require Logger
 
-  alias Geex.Highlight.{Injections, Once, TypeScript}
+  alias Geex.Highlight.{Injections, Locals, Once, TypeScript}
   alias Geex.Installed
 
   # The language ABIs the NIF's tree-sitter (0.26.9) loads.
@@ -60,7 +61,10 @@ defmodule Geex.Highlight.Grammars do
   TypeScript query after it (`Geex.Highlight.TypeScript`, ADR-0056 §2), whose captures are named
   `typescript`. If the engine rejects the two together, the handle is compiled from
   `highlights.scm` alone and a warning is logged. A grammar that doesn't take geex's query for the
-  languages inside it goes without it, with a warning too.
+  languages inside it goes without it, with a warning too. A package's `locals.scm` is loaded with
+  its highlights (ADR-0061), geex's additions to it before it (`Geex.Highlight.Locals`, §7). If the
+  engine rejects the two together, the package's locals are loaded alone, and if it rejects those,
+  none: each time with a warning, and the colours are what they are without.
 
   Returns `{:ok, handle}` or `{:error, reason}`:
 
@@ -144,15 +148,16 @@ defmodule Geex.Highlight.Grammars do
 
   @doc false
   # The package's `highlights.scm`, with `extra` (geex's TypeScript query for the grammars it keeps
-  # one for, ADR-0056 §2) after it. If the engine rejects the two together (a later grammar that
-  # renamed a node the query names), the handle is the package's query alone: the colours never
-  # depend on geex's. Uncached; public so a test can hand it a query the grammar rejects.
+  # one for, ADR-0056 §2) after it, and its `locals.scm` if it has one. If the engine rejects the two
+  # together (a later grammar that renamed a node the query names), the handle is the package's
+  # query alone: the colours never depend on geex's. Uncached; public so a test can hand it a query
+  # the grammar rejects.
   @spec compile_highlights(String.t(), String.t() | nil) ::
           {:ok, TreeSitterWasm.grammar()} | {:error, term()}
   def compile_highlights(language, extra \\ nil) do
     case extra || TypeScript.query(language) do
       nil ->
-        compile(language)
+        compile(language, &highlights/1, true)
 
       extra ->
         with_extra = fn dir ->
@@ -160,11 +165,11 @@ defmodule Geex.Highlight.Grammars do
                do: {:ok, scm <> "\n" <> extra}
         end
 
-        case compile(language, with_extra) do
+        case compile(language, with_extra, true) do
           {:error, {:engine, message}} ->
             # Only the package's query alone tells whose fault it was: a package that doesn't
             # load by itself is its own error, with nothing said about geex's query.
-            with {:ok, grammar} <- compile(language) do
+            with {:ok, grammar} <- compile(language, &highlights/1, true) do
               Logger.warning(
                 "geex highlight: #{language} doesn't load geex's TypeScript query, " <>
                   "highlighting without it: #{message}"
@@ -195,7 +200,7 @@ defmodule Geex.Highlight.Grammars do
     tag = {build(Installed.grammar(language)), :erlang.phash2(query)}
 
     keep({__MODULE__, :render, language}, tag, fn ->
-      compile(language, fn _ -> {:ok, query} end)
+      compile(language, fn _ -> {:ok, query} end, false)
     end)
   end
 
@@ -212,14 +217,71 @@ defmodule Geex.Highlight.Grammars do
     :ok
   end
 
-  defp compile(language, query \\ &File.read(Path.join(&1, "highlights.scm"))) do
+  defp highlights(dir), do: File.read(Path.join(dir, "highlights.scm"))
+
+  # `locals?`: with the package's `locals.scm`, if it has one (ADR-0061). The preview's render
+  # handles are geex's queries, and go without.
+  defp compile(language, query, locals?) do
     with {:ok, dir} <- loadable(language),
          {:ok, wasm} <- File.read(Path.join(dir, "parser.wasm")),
-         {:ok, scm} <- query.(dir) do
-      load_grammar(wasm, language, scm)
+         {:ok, scm} <- query.(dir),
+         {:ok, locals} <- if(locals?, do: locals(dir), else: {:ok, nil}) do
+      with_locals(wasm, language, scm, locals, Locals.query(language))
     else
       {:error, posix} when is_atom(posix) -> {:error, {:grammar_read, posix}}
       {:error, _} = tagged -> tagged
+    end
+  end
+
+  # The package's `locals.scm`, or `nil` for one without.
+  defp locals(dir) do
+    case File.read(Path.join(dir, "locals.scm")) do
+      {:error, :enoent} -> {:ok, nil}
+      read -> read
+    end
+  end
+
+  # The package's locals with geex's additions before them (ADR-0061 §7), which only a package
+  # with locals gets. If the engine rejects the two, the package's alone; if it rejects those, a
+  # grammar without locals, coloured as it was before there were any. If it is rejected without
+  # them as well, that error is the one.
+  defp with_locals(wasm, language, scm, nil, _additions),
+    do: load_grammar(wasm, language, scm, nil)
+
+  defp with_locals(wasm, language, scm, locals, nil),
+    do: package_locals(wasm, language, scm, locals)
+
+  defp with_locals(wasm, language, scm, locals, additions) do
+    with {:error, {:engine, message}} <-
+           load_grammar(wasm, language, scm, additions <> "\n" <> locals),
+         {:ok, grammar} <- load_grammar(wasm, language, scm, locals) do
+      Logger.warning(
+        "geex highlight: #{language} doesn't load geex's additions to its locals, " <>
+          "highlighting with the package's alone: #{message}"
+      )
+
+      {:ok, grammar}
+    else
+      # The package's own locals don't load: that is the warning.
+      {:error, {:engine, _message}} -> package_locals(wasm, language, scm, locals)
+      result -> result
+    end
+  end
+
+  defp package_locals(wasm, language, scm, locals) do
+    case load_grammar(wasm, language, scm, locals) do
+      {:error, {:engine, message}} ->
+        with {:ok, grammar} <- load_grammar(wasm, language, scm, nil) do
+          Logger.warning(
+            "geex highlight: #{language} doesn't load its locals.scm, highlighting without " <>
+              "them: #{message}"
+          )
+
+          {:ok, grammar}
+        end
+
+      result ->
+        result
     end
   end
 
@@ -234,8 +296,9 @@ defmodule Geex.Highlight.Grammars do
 
   # Compiled grammars are kept in `$XDG_CACHE_HOME/geex/wasm` (ADR-0040 §8), so a later start
   # loads them in a few ms instead of compiling them again. Off under test (`wasm_cache`).
-  defp load_grammar(wasm, name, scm) do
+  defp load_grammar(wasm, name, scm, locals) do
     opts = if cache_dir = cache_dir(), do: [cache_dir: cache_dir], else: []
+    opts = if locals, do: [{:locals, locals} | opts], else: opts
 
     case TreeSitterWasm.load_grammar(wasm, name, scm, opts) do
       {:error, message} when is_binary(message) -> {:error, {:engine, message}}

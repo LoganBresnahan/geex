@@ -1,0 +1,1 @@
+{"abi":14,"display":"Ruby","extensions":[".rb",".rbw",".rake",".gemspec",".ru"],"filenames":["Gemfile","Rakefile","Guardfile","Podfile","Vagrantfile","Brewfile"],"kind":"grammar","license":"MIT","name":"ruby","tree_sitter_cli":"0.26.9","upstream":{"commit":"71bd32fb7607035768799732addba884a37a6210","repo":"https://github.com/tree-sitter/tree-sitter-ruby","tag":"v0.23.1"}}

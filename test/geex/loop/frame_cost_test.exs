@@ -266,6 +266,65 @@ defmodule Geex.Loop.FrameCostTest do
     )
   end
 
+  # ADR-0061: a Ruby file full of locals. They are worked out with the tree, all of it, off the
+  # frame; a frame looks up the definitions of the names it shows, once in the tree's life, and the
+  # frame after looks up none.
+  #
+  # Measured 2026-12-16 on this file (647 KB, 36,000 lines, 48,000 locals): the loop's own work
+  # about 0.33 M reductions for each of the three, the highlighter's about 9,000, the buffer's for a
+  # typed character about 9,000; 300 words copied into the highlighter, 1,600 on its heap. A frame
+  # looks up the definitions of 24 names; with `Reactor.await/3` first, which looks up all of the
+  # file, it would be 24,000.
+  test "a big Ruby file full of locals costs the screen, not the file" do
+    dir = Path.join(System.tmp_dir!(), "geex_frame_cost_rb_#{Geex.Fixtures.uniq()}")
+    File.mkdir_p!(dir)
+    on_exit(fn -> File.rm_rf(dir) end)
+    path = Path.join(dir, "big.rb")
+
+    File.write!(
+      path,
+      Enum.map_join(1..6_000, "", fn n ->
+        "def m#{n}(cart, tax)\n  sum = 0\n  cart.each { |i| sum += i.price * tax }\n" <>
+          "  name = user.name\n  sum + rate\nend\n"
+      end)
+    )
+
+    {:ok, pid} = Session.open_file(path)
+    reactor = start_supervised!({Reactor, buffer: pid, language: "ruby"}, id: :rb_reactor)
+    # Waited for without `Reactor.await/3`, which looks up the whole file.
+    landed = fn -> match?(%{overlay: %{pass: %{}}}, :sys.get_state(reactor)) end
+    Geex.Wait.until(landed, "the first pass hasn't landed")
+    tree = fn -> :sys.get_state(reactor).overlay.pass.syntax.tree end
+    assert length(TreeSitterWasm.locals(tree.())) > 40_000
+    assert TreeSitterWasm.looked_up(tree.()) == 0
+
+    Session.set_cursor({18_000, 0})
+
+    state = %{
+      Loop.new_state(120, 40)
+      | tree_shown: false,
+        edits_shown: false,
+        theme: Geex.Fixtures.birds()
+    }
+
+    {:noreply, state} = Loop.handle_info({:geex_active_buffer, pid}, state)
+    state = repaint(state)
+
+    # The screen's definitions were looked up, a screen's worth, and a repaint looks up none.
+    looked_up = TreeSitterWasm.looked_up(tree.())
+    assert looked_up in 1..100, "#{looked_up} definitions looked up"
+    _ = repaint(state)
+    assert TreeSitterWasm.looked_up(tree.()) == looked_up
+
+    check("Ruby", state, reactor, pid,
+      loop: 500_000,
+      highlighter: 20_000,
+      buffer: 16_000,
+      words: 10_000,
+      heap: 20_000
+    )
+  end
+
   # ADR-0059: to the highlighter each paragraph and code block of a Markdown file is a text of its
   # own, and this file has 12,000 of them. It reads and holds those around what is shown, and a
   # frame and a typed character cost no more for the rest.

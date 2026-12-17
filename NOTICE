@@ -193,7 +193,8 @@ SOFTWARE.
 
 -------------------------------------------------------------------------------
 test/fixtures/grammars/typescript/parser.wasm,
-test/fixtures/grammars/typescript/highlights.scm
+test/fixtures/grammars/typescript/highlights.scm,
+test/fixtures/grammars/typescript/locals.scm
 (test fixtures, as above: the catalog's typescript package)
 
 Built with the tree-sitter CLI 0.26.9 (`tree-sitter build --wasm`) from
@@ -203,11 +204,45 @@ highlights.scm is that commit's queries/highlights.scm followed by
 tree-sitter-javascript's (https://github.com/tree-sitter/tree-sitter-javascript,
 tag v0.25.0, commit 44c892e0be05), each unchanged under a one-line header naming
 where it came from. Both are under the MIT License, as below; tree-sitter-javascript's
-copyright is Copyright (c) 2014 Max Brunsfeld.
+copyright is Copyright (c) 2014 Max Brunsfeld. locals.scm is the two
+repositories' queries/locals.scm, in the same order and the same way.
 
 The MIT License (MIT)
 
 Copyright (c) 2017 Max Brunsfeld
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-------------------------------------------------------------------------------
+test/fixtures/grammars/ruby/parser.wasm, test/fixtures/grammars/ruby/highlights.scm,
+test/fixtures/grammars/ruby/locals.scm
+(test fixtures, as above: the catalog's ruby package)
+
+Built with the tree-sitter CLI 0.26.9 (`tree-sitter build --wasm`) from
+tree-sitter-ruby, https://github.com/tree-sitter/tree-sitter-ruby, tag v0.23.1,
+commit 71bd32fb7607035768799732addba884a37a6210. highlights.scm and locals.scm are
+its queries/highlights.scm and queries/locals.scm, unchanged, each under a one-line
+header naming where it came from.
+
+The MIT License (MIT)
+
+Copyright (c) 2016 Rob Rix
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

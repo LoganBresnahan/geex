@@ -181,7 +181,7 @@ defmodule Geex.Highlight.TypeScriptTest do
     {:ok, %{spans: spans}} = Highlight.overlay(@sample, "typescript")
     refute Enum.any?(spans, &(&1.capture == "typescript"))
 
-    # The same spans a handle without geex's query gives: appending patterns adds captures, it
+    # The same spans a handle of the package alone gives, its locals with it (ADR-0061): appending patterns adds captures, it
     # changes none of the package's.
     dir = Fixtures.grammar_dir("typescript")
 
@@ -189,7 +189,8 @@ defmodule Geex.Highlight.TypeScriptTest do
       TreeSitterWasm.load_grammar(
         File.read!(Path.join(dir, "parser.wasm")),
         "typescript",
-        File.read!(Path.join(dir, "highlights.scm"))
+        File.read!(Path.join(dir, "highlights.scm")),
+        locals: File.read!(Path.join(dir, "locals.scm"))
       )
 
     {:ok, raw} = TreeSitterWasm.highlight(bare, @sample)

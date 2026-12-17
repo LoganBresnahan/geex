@@ -12,6 +12,9 @@
 #   highlights  the query files merged into one highlights.scm, as {grammar, path}: a query
 #               inherited from another grammar names that grammar's recipe, so every package
 #               stands alone
+#   locals      (optional) the same for locals.scm, the names local to a scope (ADR-0061): the
+#               files the grammar's tree-sitter.json names, else its queries/locals.scm if it has
+#               one, as tree-sitter's loader takes them. A recipe without gives no locals.scm
 #
 # A grammar's own injections.scm isn't packaged: the queries for the languages inside another (HEEx
 # inside ~H, the code in a Markdown file) are geex's, in Geex.Highlight.Injections (ADR-0059 §4).
@@ -124,7 +127,8 @@
       {"javascript", "queries/highlights.scm"},
       {"javascript", "queries/highlights-jsx.scm"},
       {"javascript", "queries/highlights-params.scm"}
-    ]
+    ],
+    locals: [{"javascript", "queries/locals.scm"}]
   },
   %{
     name: "json",
@@ -184,6 +188,20 @@
     highlights: [{"python", "queries/highlights.scm"}]
   },
   %{
+    name: "ruby",
+    display: "Ruby",
+    repo: "https://github.com/tree-sitter/tree-sitter-ruby",
+    tag: "v0.23.1",
+    commit: "71bd32fb7607035768799732addba884a37a6210",
+    path: ".",
+    extensions: [".rb", ".rbw", ".rake", ".gemspec", ".ru"],
+    filenames: ["Gemfile", "Rakefile", "Guardfile", "Podfile", "Vagrantfile", "Brewfile"],
+    license: "MIT",
+    license_files: ["LICENSE"],
+    highlights: [{"ruby", "queries/highlights.scm"}],
+    locals: [{"ruby", "queries/locals.scm"}]
+  },
+  %{
     name: "rust",
     display: "Rust",
     repo: "https://github.com/tree-sitter/tree-sitter-rust",
@@ -224,7 +242,8 @@
     highlights: [
       {"typescript", "queries/highlights.scm"},
       {"javascript", "queries/highlights.scm"}
-    ]
+    ],
+    locals: [{"typescript", "queries/locals.scm"}, {"javascript", "queries/locals.scm"}]
   },
   %{
     name: "tsx",
@@ -241,7 +260,8 @@
       {"tsx", "queries/highlights.scm"},
       {"javascript", "queries/highlights-jsx.scm"},
       {"javascript", "queries/highlights.scm"}
-    ]
+    ],
+    locals: [{"javascript", "queries/locals.scm"}]
   },
   %{
     name: "yaml",
