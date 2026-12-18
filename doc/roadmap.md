@@ -13,7 +13,7 @@ undo, replay, collab, provenance, MCP export, and the dogfood loop all fall out 
 ## Where we are
 
 **Current (2026-12-17):** 2351 tests + 115 properties + 282 doctests green, `--warnings-as-errors`
-clean, under Elixir 1.20.5. The latest release is 0.12.0 (2026-12-16), naming the catalog's
+clean, under Elixir 1.20.5. The latest release is 0.12.1 (2026-12-17), naming the catalog's
 `catalog-v6` (Ruby, and the grammars' locals, 12.10). What lands after it goes under "Unreleased" in
 [CHANGELOG.md](../CHANGELOG.md).
 

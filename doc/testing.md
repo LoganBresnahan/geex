@@ -10160,3 +10160,16 @@ The maintainer: "i think we missed syntax highlighting for regex in ruby".
 
 **Not checked:** the 14 other themes on screen (by their keys only); a TSX file (its package by the load check
 only); a user's own theme (by the tests' only); the installed program (nothing deployed).
+
+### 2026-12-17 — Release 0.12.1 prepared (ADR-0041)
+
+The maintainer's word: "commit push and cut a new release", once ruby-syntax-verifier had verified BUG-90's fix
+(414e466, VERIFIED in its third round, pushed). `@version` 0.12.1; the CHANGELOG's Unreleased named
+`0.12.1 — 2026-12-17`; the roadmap's latest release. Nothing else changes: `catalog_release` stays `catalog-v6`,
+whose packages BUG-90's fix leaves as they are, and geex still pins the library's `453d7f6` (0.1.3), so neither gets
+a release of its own.
+
+- `mix compile --warnings-as-errors` clean; `mix test --warnings-as-errors` green twice: 2351 tests + 115 properties +
+  282 doctests, 0 failures.
+
+**Not yet:** the release workflow's dry run, geex's `v0.12.1` tag and its runs (next, in that order).

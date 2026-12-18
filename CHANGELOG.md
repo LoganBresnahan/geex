@@ -4,7 +4,10 @@ What each release of geex changed, for someone using it. Newest first. Each entr
 decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install or upgrade with
 `geex self update`, or see [doc/install.md](doc/install.md).
 
-## Unreleased
+## 0.12.1 — 2026-12-17
+
+A regex is coloured as a regex in Ruby, JavaScript and TypeScript, and in Birds of Paradise an escape and `self` have
+their own colours. Update with `geex self update`: no grammar or theme to install again (still `catalog-v6`).
 
 ### Fixed
 
