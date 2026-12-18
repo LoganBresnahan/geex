@@ -10173,3 +10173,18 @@ a release of its own.
   282 doctests, 0 failures.
 
 **Not yet:** the release workflow's dry run, geex's `v0.12.1` tag and its runs (next, in that order).
+
+### 2026-12-17 — 0.12.1 published, smoke green (ADR-0041)
+
+- The release workflow's dry run on `0553bf7` (50195005334): the four builds green. ci.yml green on `414e466`
+  (50194467942) and `0553bf7` (50195006632).
+- `v0.12.1` tagged on `0553bf7`: release run 50195544339, three attempts, none for geex's code. The first had the
+  three other builds green and darwin-arm64 cancelled: "The job was not acquired by Runner of type hosted even after
+  multiple attempts", GitHub's macOS arm64 capacity. Re-run, it built, and publish failed: `gh release create` got
+  "HTTP 408: Upload body timed out due to inactivity" uploading `geex-0.12.1-darwin-x64.tar.gz`, and left no draft
+  (the API lists none). Re-run once more: publish green, and the six smokes from the public URL (ubuntu-22.04 and
+  24.04, x64 and arm, macos-15 and macos-15-intel). The release is the latest, with six assets; the public
+  `releases/latest/download/SHA256SUMS` names the four 0.12.1 packages.
+- `catalog-v6` and `tree_sitter_wasm` unchanged: no release of either.
+
+**Not checked:** the macOS packages beyond CI's smokes; the maintainer's install, still 0.12.0 (theirs to update).
