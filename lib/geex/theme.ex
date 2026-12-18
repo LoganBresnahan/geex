@@ -28,8 +28,13 @@ defmodule Geex.Theme do
 
   Resolution is **longest-prefix**: a capture like `string.escape` falls back to
   `string` if the theme doesn't style the more specific name, and
-  `comment.doc.__attribute__` falls back through `comment.doc` to `comment`. Markdown's markup
-  has two sets of names: its grammar's (`text.title`), which fall back to Zed's (`title`).
+  `comment.doc.__attribute__` falls back through `comment.doc` to `comment`. Some things have two
+  names: the one a grammar captures them as, which falls back to the one Zed styles them by, as a
+  theme ported from Zed has them. Markdown's markup is one (`text.title`, then `title`), and so are
+  a regex (Ruby's `string.special.regex`, then `string.regex`), an escape (`escape`, then
+  `string.escape`) and a name the language gives, such as `self` (`variable.builtin`, then
+  `variable.special`). For those three only Zed's name itself is tried before the grammar's
+  shorter ones, so a theme without it draws them as it did.
   """
 
   alias Geex.Color
@@ -47,13 +52,24 @@ defmodule Geex.Theme do
         }
 
   # What Markdown's grammar captures its markup as (nvim-treesitter's names), and what a theme
-  # ported from Zed styles the same thing as.
+  # ported from Zed styles the same thing as. Zed's name and its shorter ones come first.
   @zed %{
     "text.title" => "title",
     "text.emphasis" => "emphasis",
     "text.strong" => "emphasis.strong",
     "text.uri" => "link_uri",
     "text.reference" => "link_text"
+  }
+
+  # The same for a regex (tree-sitter-ruby's name), an escape and a name the language gives (`self`,
+  # `this`, `console`), where only Zed's name itself comes first: a theme without it goes by the
+  # grammar's name and its shorter ones, as before (ruby-syntax-verifier's F1: else a theme with
+  # `string.special` and no `string.regex` drew a regex as a plain string). A theme that styles the
+  # grammar's name keeps it.
+  @zed_name %{
+    "string.special.regex" => "string.regex",
+    "escape" => "string.escape",
+    "variable.builtin" => "variable.special"
   }
 
   @doc """
@@ -71,9 +87,10 @@ defmodule Geex.Theme do
   """
   @spec style_for(t(), String.t()) :: Style.t() | nil
   def style_for(%__MODULE__{styles: styles}, capture) when is_binary(capture) do
-    case {styles, @zed} do
-      {%{^capture => style}, _} -> style
-      {_, %{^capture => zed}} -> resolve(styles, zed) || resolve(styles, capture)
+    case {styles, @zed, @zed_name} do
+      {%{^capture => style}, _, _} -> style
+      {_, %{^capture => zed}, _} -> resolve(styles, zed) || resolve(styles, capture)
+      {_, _, %{^capture => zed}} -> Map.get(styles, zed) || resolve(styles, capture)
       _ -> resolve(styles, capture)
     end
   end

@@ -22,9 +22,10 @@ defmodule Mix.Tasks.Geex.Catalog do
   4. **Check** it loads: `TreeSitterWasm.load_grammar/4` must accept the wasm, the query and the
      locals, and
      for markdown and markdown_inline also geex's own render query (`Geex.Markdown.Parse`,
-     ADR-0043 §7), so a grammar change that breaks the preview stops the build; for typescript
-     and tsx, the query with geex's TypeScript query after it (`Geex.Highlight.TypeScript`,
-     ADR-0056 §2), so a change that breaks the TypeScript backgrounds stops it too; for those with
+     ADR-0043 §7), so a grammar change that breaks the preview stops the build; for javascript,
+     typescript and tsx, the query with geex's own after it (`Geex.Highlight.Additions`, ADR-0023's
+     2026-12-17 amendment, and `Geex.Highlight.TypeScript`, ADR-0056 §2), so a change that breaks
+     a regex's colour or the TypeScript backgrounds stops it too; for those with
      locals, the locals with geex's additions before them (`Geex.Highlight.Locals`, ADR-0061 §7).
   5. **Pack** `parser.wasm`, `highlights.scm`, `locals.scm` if any, `manifest.json` and the
      upstream licence files
@@ -121,7 +122,7 @@ defmodule Mix.Tasks.Geex.Catalog do
     end
 
     check_render_query!(recipe.name, wasm)
-    check_typescript_query!(recipe.name, wasm, highlights)
+    check_own_query!(recipe.name, wasm, highlights)
     check_locals_query!(recipe.name, wasm, highlights, locals)
     check_injections_query!(recipe.name, wasm)
 
@@ -183,16 +184,17 @@ defmodule Mix.Tasks.Geex.Catalog do
   end
 
   @doc """
-  Check geex's TypeScript query for grammar `name` (`Geex.Highlight.TypeScript.query/1`: for
-  typescript and tsx, none for the rest) compiled after the package's `highlights`, as geex
-  compiles the two into one handle (ADR-0056 §2), against the `wasm` just built, and stop the
-  build if they don't compile together. geex would still highlight such a package, without the
-  TypeScript backgrounds; this is where a grammar change that renames a node the query names is
-  caught.
+  Check geex's own query for grammar `name`'s highlights (`Geex.Highlight.Grammars.own_query/1`:
+  its additions, `Geex.Highlight.Additions`, for javascript, typescript and tsx, and its TypeScript
+  query, `Geex.Highlight.TypeScript`, for typescript and tsx; none for the rest) compiled after the
+  package's `highlights`, as geex compiles them into one handle (ADR-0056 §2), against the `wasm`
+  just built, and stop the build if they don't compile together. geex would still highlight such a
+  package, with the package's query alone; this is where a grammar change that renames a node the
+  query names is caught.
   """
-  @spec check_typescript_query!(String.t(), binary(), String.t(), String.t() | nil | :geex) :: :ok
-  def check_typescript_query!(name, wasm, highlights, query \\ :geex) do
-    query = if query == :geex, do: Geex.Highlight.TypeScript.query(name), else: query
+  @spec check_own_query!(String.t(), binary(), String.t(), String.t() | nil | :geex) :: :ok
+  def check_own_query!(name, wasm, highlights, query \\ :geex) do
+    query = if query == :geex, do: Geex.Highlight.Grammars.own_query(name), else: query
 
     case query do
       nil ->
@@ -204,7 +206,7 @@ defmodule Mix.Tasks.Geex.Catalog do
             :ok
 
           {:error, reason} ->
-            Mix.raise("geex catalog: #{name} doesn't load geex's TypeScript query: #{reason}")
+            Mix.raise("geex catalog: #{name} doesn't load geex's own query: #{reason}")
         end
     end
   end

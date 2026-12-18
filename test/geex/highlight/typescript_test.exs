@@ -277,12 +277,34 @@ defmodule Geex.Highlight.TypeScriptTest do
         send(self(), {:handle, handle})
       end)
 
-    assert log =~ "geex highlight: typescript doesn't load geex's TypeScript query"
+    assert log =~ "geex highlight: typescript doesn't load geex's own query"
 
     assert_received {:handle, handle}
     assert marked(@sample, handle) == []
     {:ok, raw} = TreeSitterWasm.highlight(handle, @sample)
     assert raw != []
+  end
+
+  # ruby-syntax-verifier's N3: a package that rejects only geex's additions keeps the backgrounds.
+  test "a grammar that rejects geex's additions keeps the TypeScript query, with a warning" do
+    ts = TypeScript.query("typescript")
+
+    assert Grammars.fallbacks("typescript") == [Grammars.own_query("typescript"), ts]
+    assert Grammars.fallbacks("javascript") == [Geex.Highlight.Additions.query("javascript")]
+    assert Grammars.fallbacks("json") == []
+
+    log =
+      capture_log(fn ->
+        additions = "(no_such_node) @string.special.regex\n"
+        assert {:ok, handle} = Grammars.compile_highlights("typescript", [additions <> ts, ts])
+        send(self(), {:handle, handle})
+      end)
+
+    assert log =~
+             "typescript doesn't load geex's own query, highlighting with its TypeScript query alone"
+
+    assert_received {:handle, handle}
+    assert marked(@sample, handle) == marked(@sample)
   end
 
   test "a package whose own query doesn't load is its own error: nothing said about geex's" do
@@ -296,7 +318,7 @@ defmodule Geex.Highlight.TypeScriptTest do
         assert {:error, {:engine, _}} = Grammars.compile_highlights("typescript")
       end)
 
-    refute log =~ "TypeScript query"
+    refute log =~ "geex's own query"
   end
 
   test "a grammar geex keeps no query for compiles as before" do
@@ -307,22 +329,22 @@ defmodule Geex.Highlight.TypeScriptTest do
   describe "mix geex.catalog's load check" do
     defp fixture(name, file), do: File.read!(Path.join(Fixtures.grammar_dir(name), file))
 
-    test "compiles the TypeScript query after the highlights against the grammar it built" do
+    test "compiles geex's own query after the highlights against the grammar it built" do
       wasm = fixture("typescript", "parser.wasm")
       highlights = fixture("typescript", "highlights.scm")
-      assert Mix.Tasks.Geex.Catalog.check_typescript_query!("typescript", wasm, highlights) == :ok
+      assert Mix.Tasks.Geex.Catalog.check_own_query!("typescript", wasm, highlights) == :ok
 
-      # A grammar with no TypeScript query has nothing to check.
+      # A grammar geex keeps no query for has nothing to check.
       json = fixture("json", "parser.wasm")
-      assert Mix.Tasks.Geex.Catalog.check_typescript_query!("json", json, "") == :ok
+      assert Mix.Tasks.Geex.Catalog.check_own_query!("json", json, "") == :ok
     end
 
     test "stops the build when the query names a node the grammar doesn't have" do
       wasm = fixture("typescript", "parser.wasm")
       highlights = fixture("typescript", "highlights.scm")
 
-      assert_raise Mix.Error, ~r/typescript doesn't load geex's TypeScript query/, fn ->
-        Mix.Tasks.Geex.Catalog.check_typescript_query!(
+      assert_raise Mix.Error, ~r/typescript doesn't load geex's own query/, fn ->
+        Mix.Tasks.Geex.Catalog.check_own_query!(
           "typescript",
           wasm,
           highlights,

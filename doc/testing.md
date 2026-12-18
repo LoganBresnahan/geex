@@ -10112,3 +10112,51 @@ The mod's brief: an event where the code orders one, else the reason it can't be
   the old test failed 3 of 3 (`ended 137`), the new one (100,000 tries) passed 3 of 3. Mutant, still killed: a TERM
   tried once.
 - `mix compile --warnings-as-errors` clean; `mix test --warnings-as-errors` green twice: 2348 tests + 115 properties + 281 doctests, 0 failures.
+
+### 2026-12-17 — A regex is coloured as one, and Zed's names for an escape and `self` (BUG-90, ADR-0023)
+
+The maintainer: "i think we missed syntax highlighting for regex in ruby".
+
+- **Found:** with 0.12.0 and Birds of Paradise, `geex highlight` drew a Ruby regex in `string.special`'s blue
+  (108,153,187, italic), as a constant, where the theme's regex colour is `#8856D2`. Every capture in the highlight
+  queries of the catalog's 18 grammars resolved against the 15 themes: `string.special.regex` (Ruby) is named by none and fell to
+  `string.special` in all 15; `escape` (Go, JSON, Python, Ruby, Rust) fell to nothing in Birds of Paradise and
+  `variable.builtin` to `variable`, where the other 14 name both, equal to their `string.escape` and
+  `variable.special`. JavaScript's and TypeScript's packages capture a regex as `string.special`, and its slashes as
+  `operator`.
+- **Theme test:** Birds of Paradise's colours for `string.special.regex`, `escape` and `variable.builtin` are its
+  `string.regex`, `string.escape` and `variable.special`; a theme naming the grammar's own keeps it; one with neither
+  goes by `string` and `variable`; one naming `string.special` and neither regex nor escape name draws a regex as
+  `string.special` and gives an escape nothing, as before; the built-in theme styles all three. Without the change it
+  fails: the regex is 108,153,187.
+- **Additions test** (the TypeScript fixture): a regex's pattern, flags and both slashes are `string.special.regex`,
+  a division stays `operator`. Without the addition for typescript it fails (`string.special`), and so does the
+  doctest.
+- **The catalog's packages:** catalog-v6's javascript, typescript and tsx pass `check_own_query!`; ruby has no
+  additions.
+- **Fallback:** a typescript package that rejects the additions keeps the TypeScript backgrounds (the same marks as
+  the fixture's own), with a warning. Mutant, killed: falling straight to the package alone.
+- **Real code:** 2,951 files from `~/node_modules` (1,451 JavaScript with a regex, 1,500 TypeScript), each byte's
+  winning capture with and without the additions, the TypeScript query and the locals on both sides. Changed:
+  JavaScript 224,288 bytes `string.special` → `string.special.regex` and 15,398 `operator` → it (in 1,379 files);
+  TypeScript 14,732 and 718 (140 files). Nothing else.
+- **`mix geex.highlight`**, Birds of Paradise: a Ruby regex `#8856D2`, its `\A`, `\w`, `\d`, `\s` `#BE73FD`, as
+  `"tab\tend"`'s `\t` and Python's `"a\nb"`'s `\n`; Ruby's `self` and JavaScript's `this` `#C699BB`; JavaScript's
+  and TypeScript's `/x+/g` `#8856D2`, slashes and flags included.
+- **Live** (/dogfood handle 1: this checkout's TUI in a private tmux, scratch state): the Ruby sample's regexes and
+  escapes as above; `xy` typed before line 1's regex, which stayed aligned, `xyEMAIL` now a variable; the JavaScript
+  sample's `/x+/g` purple whole and `this` `#C699BB`. The log has no error.
+- **ruby-syntax-verifier**, on the first commit (16dd536): NOT VERIFIED, with F1 to F3 and N1 to N3, all taken.
+  F1: Zed's name was tried with its shorter ones before the grammar's, so a theme with `string.special` and no
+  `string.regex` drew a regex as a plain string; now only Zed's name itself is tried first (the verifier's tested
+  fix and pinning test). F2: an escape in Birds of Paradise wasn't plain text but its string's or regex's colour.
+  F3: geex's own terminal theme changes too, escapes from green to cyan. N1: `variable.builtin` is also `super` and
+  JavaScript's `console`, `window`, `document`, `module`, `arguments`. N2: the catalog has 18 grammars. N3: the
+  fallback above. Its checks otherwise as claimed, in its own clone: Layers over 53 bytes in 8 languages and 4
+  themes, only JavaScript's, TypeScript's and TSX's regex bytes changed; the Markdown preview and the TypeScript
+  backgrounds untouched; the commit's mutants killed; the suite green once.
+- `mix compile --warnings-as-errors --force` clean; `mix test --warnings-as-errors` green twice: 2351 tests + 115
+  properties + 282 doctests, 0 failures.
+
+**Not checked:** the 14 other themes on screen (by their keys only); a TSX file (its package by the load check
+only); a user's own theme (by the tests' only); the installed program (nothing deployed).

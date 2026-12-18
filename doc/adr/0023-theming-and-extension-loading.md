@@ -213,6 +213,43 @@ drags only (ADR-0039 §1), and a hover needs every move; and Zed's brown selecti
 had geex leave for purple in 0.9.0 ([ADR-0056](0056-a-background-under-typescript-only-syntax.md), As
 built, 2026-12-08), as hard to see.
 
+## Amendment (2026-12-17): a regex is a regex, and a grammar's name for a thing finds Zed's
+
+The maintainer saw that Ruby's regexes weren't coloured as regexes (BUG-90). Every theme of the catalog
+has a colour for one, `string.regex`, Zed's name, and Elixir's `~r` gets it. But tree-sitter-ruby captures a
+regex as `string.special.regex`, which no theme names, so it fell back to `string.special`, in Birds of
+Paradise a symbol's and a constant's blue. JavaScript's and TypeScript's packages capture one as
+`string.special` itself, and their rule for the operator `/` takes its slashes. Birds of Paradise, which has
+Zed's names only (§2), had two more of the kind. An escape, `escape` in Go, JSON, Python, Ruby and Rust, had
+no colour of its own and was drawn in what it is in, a string's or a regex's. And `variable.builtin` (`self`,
+`this`, `super`, and JavaScript's `console`, `window`, `document`, `module` and `arguments`) was a plain
+variable. The other 14 themes name both, each in its `string.escape`'s and `variable.special`'s colour.
+
+- **A grammar's name finds Zed's** (`Geex.Theme.style_for/2`): `string.special.regex` finds `string.regex`,
+  `escape` `string.escape`, and `variable.builtin` `variable.special`. A theme that names the grammar's own
+  keeps its colour. One that names neither goes by the grammar's name's shorter ones, as before:
+  unlike Markdown's markup (ADR-0059's Consequences), Zed's name's shorter ones aren't tried, or a theme with
+  `string.special` and no `string.regex` would draw a regex as a plain string, and one with neither escape
+  name an escape in a regex as a string (ruby-syntax-verifier's F1).
+- **geex adds to a package's highlights** what its query colours as something plainer
+  (`Geex.Highlight.Additions`). The packages stay as upstream publishes them, as with the locals
+  ([ADR-0061](0061-locals.md) §7). For JavaScript, TypeScript and TSX: `(regex) @string.special.regex`,
+  and the same for its two slashes. Of two captures over the same bytes the one with more dots is drawn
+  ([ADR-0059](0059-keep-the-syntax-tree.md) §5), so these win. They are compiled after the package's query
+  with the TypeScript query (ADR-0056 §2). If the engine rejects them, the TypeScript query is tried alone,
+  so the TypeScript backgrounds don't depend on them, then the package's query alone, with a warning.
+  `mix geex.catalog`'s check of geex's own query compiles all of it.
+- **What changes:** in 2,951 files of real JavaScript and TypeScript, only a regex's bytes are drawn
+  otherwise, 239,020 that were `string.special` and 16,116 slashes that were `operator`. In 9 of the 15
+  themes `string.regex` is another colour than `string.special`, and Birds of Paradise's is the purple Zed
+  gives it. In Birds of Paradise an escape, in a string or a Ruby regex (`\d`, `\s`), takes the escape's
+  colour, and the names above `variable.special`'s. In geex's own theme, the terminal's colours, which names
+  `string.escape` and not `escape`, an escape is cyan, not the string's green. The other 14 themes change only
+  for a regex.
+- **Not done:** the inside of a regex (its groups, classes and counts) has no colours of its own: that is a
+  grammar for regexes, injected, which the catalog doesn't have. Python's and Go's regexes are strings to
+  their grammars, and stay strings.
+
 ## See
 
 [ADR-0021](0021-capability-connections.md), [ADR-0022](0022-capability-reactor.md),

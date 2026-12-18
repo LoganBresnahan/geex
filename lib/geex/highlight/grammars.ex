@@ -21,7 +21,7 @@ defmodule Geex.Highlight.Grammars do
 
   require Logger
 
-  alias Geex.Highlight.{Injections, Locals, Once, TypeScript}
+  alias Geex.Highlight.{Additions, Injections, Locals, Once, TypeScript}
   alias Geex.Installed
 
   # The language ABIs the NIF's tree-sitter (0.26.9) loads.
@@ -57,11 +57,13 @@ defmodule Geex.Highlight.Grammars do
   the same handle, since a tree parsed with one is no use to a parse with another. That the engine
   rejected it is kept too, until its package is replaced (`forget/1`).
 
-  Its highlight query is the package's `highlights.scm`, and for `typescript` and `tsx` geex's
-  TypeScript query after it (`Geex.Highlight.TypeScript`, ADR-0056 §2), whose captures are named
-  `typescript`. If the engine rejects the two together, the handle is compiled from
-  `highlights.scm` alone and a warning is logged. A grammar that doesn't take geex's query for the
-  languages inside it goes without it, with a warning too. A package's `locals.scm` is loaded with
+  Its highlight query is the package's `highlights.scm`, then geex's own: its additions for what
+  the package colours as something plainer (`Geex.Highlight.Additions`, a regex in JavaScript,
+  TypeScript and TSX), and for `typescript` and `tsx` its TypeScript query
+  (`Geex.Highlight.TypeScript`, ADR-0056 §2), whose captures are named `typescript`. If the engine
+  rejects them together, the TypeScript query is tried alone, then `highlights.scm` alone, and a
+  warning is logged. A grammar that doesn't take geex's query for the languages inside it goes without it,
+  with a warning too. A package's `locals.scm` is loaded with
   its highlights (ADR-0061), geex's additions to it before it (`Geex.Highlight.Locals`, §7). If the
   engine rejects the two together, the package's locals are loaded alone, and if it rejects those,
   none: each time with a warning, and the colours are what they are without.
@@ -147,40 +149,82 @@ defmodule Geex.Highlight.Grammars do
   end
 
   @doc false
-  # The package's `highlights.scm`, with `extra` (geex's TypeScript query for the grammars it keeps
-  # one for, ADR-0056 §2) after it, and its `locals.scm` if it has one. If the engine rejects the two
-  # together (a later grammar that renamed a node the query names), the handle is the package's
-  # query alone: the colours never depend on geex's. Uncached; public so a test can hand it a query
-  # the grammar rejects.
-  @spec compile_highlights(String.t(), String.t() | nil) ::
+  # The package's `highlights.scm`, with geex's own query after it (`own_query/1`: its additions,
+  # and its TypeScript query for the grammars it keeps one for, ADR-0056 §2), and its `locals.scm`
+  # if it has one. If the engine rejects them together (a later grammar that renamed a node a query
+  # names), the TypeScript query is tried alone, so the TypeScript backgrounds don't depend on the
+  # additions (ruby-syntax-verifier's N3), then the package's query alone: the colours never depend
+  # on geex's. Uncached; public so a test can hand it the queries to try, which the grammar rejects.
+  @spec compile_highlights(String.t(), String.t() | [String.t()] | nil) ::
           {:ok, TreeSitterWasm.grammar()} | {:error, term()}
   def compile_highlights(language, extra \\ nil) do
-    case extra || TypeScript.query(language) do
-      nil ->
-        compile(language, &highlights/1, true)
+    tries =
+      case extra do
+        nil -> fallbacks(language)
+        query when is_binary(query) -> [query]
+        queries when is_list(queries) -> queries
+      end
 
-      extra ->
-        with_extra = fn dir ->
-          with {:ok, scm} <- File.read(Path.join(dir, "highlights.scm")),
-               do: {:ok, scm <> "\n" <> extra}
-        end
+    compile_trying(language, tries, nil)
+  end
 
-        case compile(language, with_extra, true) do
-          {:error, {:engine, message}} ->
-            # Only the package's query alone tells whose fault it was: a package that doesn't
-            # load by itself is its own error, with nothing said about geex's query.
-            with {:ok, grammar} <- compile(language, &highlights/1, true) do
-              Logger.warning(
-                "geex highlight: #{language} doesn't load geex's TypeScript query, " <>
-                  "highlighting without it: #{message}"
-              )
+  @doc false
+  # What geex tries after a package's query, in order, before the package's query alone: all of its
+  # own, then its TypeScript query by itself.
+  @spec fallbacks(String.t()) :: [String.t()]
+  def fallbacks(language) do
+    [own_query(language), TypeScript.query(language)]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq()
+  end
 
-              {:ok, grammar}
-            end
+  # `rejected` is what the engine said of the first query it rejected, or nil while none was.
+  defp compile_trying(language, [], nil), do: compile(language, &highlights/1, true)
 
-          result ->
-            result
-        end
+  defp compile_trying(language, [], rejected) do
+    # Only the package's query alone tells whose fault it was: a package that doesn't load by
+    # itself is its own error, with nothing said about geex's query.
+    with {:ok, grammar} <- compile(language, &highlights/1, true) do
+      Logger.warning(
+        "geex highlight: #{language} doesn't load geex's own query, " <>
+          "highlighting without it: #{rejected}"
+      )
+
+      {:ok, grammar}
+    end
+  end
+
+  defp compile_trying(language, [query | rest], rejected) do
+    with_query = fn dir ->
+      with {:ok, scm} <- File.read(Path.join(dir, "highlights.scm")),
+           do: {:ok, scm <> "\n" <> query}
+    end
+
+    case compile(language, with_query, true) do
+      {:error, {:engine, message}} ->
+        compile_trying(language, rest, rejected || message)
+
+      {:ok, _grammar} = result when rejected != nil ->
+        Logger.warning(
+          "geex highlight: #{language} doesn't load geex's own query, " <>
+            "highlighting with its TypeScript query alone: #{rejected}"
+        )
+
+        result
+
+      result ->
+        result
+    end
+  end
+
+  @doc false
+  # geex's own query for `language`'s highlights: its additions, then its TypeScript query, or nil
+  # for a language it keeps neither for. `mix geex.catalog` checks it as geex compiles it.
+  @spec own_query(String.t()) :: String.t() | nil
+  def own_query(language) do
+    case Enum.reject([Additions.query(language), TypeScript.query(language)], &is_nil/1) do
+      [] -> nil
+      queries -> Enum.join(queries, "\n")
     end
   end
 

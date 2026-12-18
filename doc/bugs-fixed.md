@@ -8,6 +8,28 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-90 — A regex isn't coloured as one in Ruby, JavaScript or TypeScript; in Birds of Paradise an escape has no colour of its own  ✅ FIXED (2026-12-17)
+
+- **Status:** fixed 2026-12-17 (verification in testing.md). Reported by the maintainer the same day, for Ruby's
+  regexes; there since Ruby came into the catalog in 0.12.0, and for JavaScript's since it did.
+- **Symptom:** `/^foo(bar)?$/` in a Ruby file is drawn in the colour of a symbol or a constant (Birds of Paradise's
+  blue), not the theme's regex colour (its purple); in JavaScript and TypeScript too, with the slashes in the
+  operators' colour. In Birds of Paradise the `\n` in `"a\nb"` has no colour of its own in Ruby, Python, Go, Rust
+  and JSON, and is drawn in the string's (in a Ruby regex, the regex's); `self`, `this`, `super` and JavaScript's
+  `console` are a plain variable.
+- **Cause (verified):** a theme ported from Zed names a regex `string.regex`, and all 15 of the catalog's do, but
+  tree-sitter-ruby captures one as `string.special.regex`, which none names: the lookup dropped the last part and
+  found `string.special`. JavaScript's and TypeScript's packages capture a regex as `string.special` itself, and
+  their rule for the operator `/` takes its slashes. Birds of Paradise has Zed's names only, `string.escape` and
+  `variable.special`; the other 14 themes name `escape` and `variable.builtin` too, which the grammars use.
+- **Fix:** `Geex.Theme.style_for/2` tries Zed's name for those three after the grammar's own, then the grammar's
+  name's shorter ones, as before; and geex adds `(regex) @string.special.regex`, and the same for its slashes, to
+  JavaScript's, TypeScript's and TSX's highlights (`Geex.Highlight.Additions`, ADR-0023's 2026-12-17 amendment),
+  falling back to the TypeScript query alone if a package rejects them. No package changes. geex's own theme, the
+  terminal's colours, names `string.escape` and not `escape`, so its escapes are cyan now, not the string's green.
+
+---
+
 ## BUG-89 — A shell test fails on a loaded machine: two writes 300 ms apart came in one flush  ✅ FIXED (2026-12-17)
 
 - **Status:** fixed 2026-12-17 (verification in testing.md). Found the same day, running `shell_test.exs` beside 12

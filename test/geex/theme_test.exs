@@ -169,6 +169,43 @@ defmodule Geex.ThemeTest do
       end
     end
 
+    # Ruby's regexes took `string.special`'s colour, a symbol's, in every theme; and Birds of
+    # Paradise, styled by Zed's names only, drew an escape in no colour and `self` as a variable.
+    test "a regex, an escape and `self` take the colours a theme has for them under Zed's names" do
+      fg = fn theme, name -> with %{fg: fg} <- Theme.style_for(theme, name), do: fg end
+      birds = theme()
+      assert fg.(birds, "string.special.regex") == {:rgb, 0x88, 0x56, 0xD2}
+      assert fg.(birds, "string.special.regex") == fg.(birds, "string.regex")
+      assert fg.(birds, "escape") == {:rgb, 0xBE, 0x73, 0xFD}
+      assert fg.(birds, "variable.builtin") == {:rgb, 0xC6, 0x99, 0xBB}
+
+      # A theme that styles the grammar's name keeps its own colour for it.
+      own =
+        for {name, rgb} <- [{"escape", {:rgb, 1, 2, 3}}, {"variable.builtin", {:rgb, 4, 5, 6}}],
+            reduce: birds do
+          t -> put_in(t.styles[name], %Theme.Style{fg: rgb})
+        end
+
+      assert fg.(own, "escape") == {:rgb, 1, 2, 3}
+      assert fg.(own, "variable.builtin") == {:rgb, 4, 5, 6}
+
+      # A theme with neither name: the plainer names still count.
+      plain = %{birds | styles: Map.take(birds.styles, ~w(string variable))}
+      assert fg.(plain, "string.special.regex") == fg.(birds, "string")
+      assert fg.(plain, "variable.builtin") == fg.(birds, "variable")
+
+      # One that names `string.special` but neither of Zed's names: a regex is still a special string,
+      # and an escape has no colour of its own, so it takes what it is in (a string's, a regex's).
+      special = %{birds | styles: Map.take(birds.styles, ~w(string string.special variable))}
+      assert fg.(special, "string.special.regex") == fg.(birds, "string.special")
+      assert Theme.style_for(special, "escape") == nil
+
+      # The built-in theme too.
+      for name <- ~w(string.special.regex escape variable.builtin) do
+        assert Theme.style_for(Theme.default(), name) not in [nil, %Theme.Style{}], name
+      end
+    end
+
     test "nil when neither the capture nor any prefix is styled" do
       assert Theme.style_for(theme(), "totally.unknown.capture") == nil
     end

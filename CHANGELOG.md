@@ -4,6 +4,20 @@ What each release of geex changed, for someone using it. Newest first. Each entr
 decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install or upgrade with
 `geex self update`, or see [doc/install.md](doc/install.md).
 
+## Unreleased
+
+### Fixed
+
+- **A regex is coloured as a regex** in Ruby, JavaScript and TypeScript, in the colour each theme has for one:
+  in Birds of Paradise the purple Zed gives a regex. They were in the theme's colour for a special string, Birds
+  of Paradise's blue for a symbol, and JavaScript's and TypeScript's slashes were drawn as division. No package to
+  reinstall (BUG-90, ADR-0023).
+- **In Birds of Paradise, an escape such as `\n` has its own colour**, in Ruby, Python, Go, Rust and JSON strings
+  and in a Ruby regex, where it was the string's or the regex's. And `self`, `this` and `super` take the theme's
+  colour for them, as in Zed, not a plain variable's; so do JavaScript's `console`, `window`, `document`, `module`
+  and `arguments`, which its grammar's query names the same way. In geex's own theme, the terminal's colours, an
+  escape is cyan, not the string's green (BUG-90).
+
 ## 0.12.0 — 2026-12-16
 
 Ruby is in the catalog, and a name defined in the file is coloured as its definition: in Ruby a local is
