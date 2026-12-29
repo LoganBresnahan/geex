@@ -17,6 +17,11 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
 
 ### Fixed
 
+- **A file with unsaved changes can be closed without saving them.** `Alt+W` and the `×` of a tab or a pane now ask,
+  "close a.rb and discard its unsaved changes? (y/n)", where they refused. After changes on disk were taken in, undone
+  and followed by others, no undo or redo might lead back to what the disk has, and such a file could never be closed.
+  The file on disk isn't touched. Opened again it is as the disk has it, and `Alt+Z` brings the discarded changes back,
+  unless another geex has the file open (BUG-95, ADR-0034).
 - **Erlang's functions, modules, records and fields are drawn as what they are**, in the theme's colours for them. They
   were all drawn as atoms, as were attributes such as `-author` and macros named by an atom; and floats, `maybe`, `=>`,
   `:=` and `?=` had no colour. A theme can have one colour for two of these: in the terminal's own colours a module is

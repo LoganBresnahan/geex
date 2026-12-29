@@ -70,7 +70,8 @@ defmodule Geex.Command.Catalog do
     },
     %Entry{
       name: "close",
-      description: "Close this tab; the buffer too, unless it has unsaved changes.",
+      description:
+        "Close this tab, and the file with its last one; asks before discarding unsaved changes.",
       invoke: {:action, :close}
     },
     %Entry{

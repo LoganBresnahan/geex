@@ -3,7 +3,7 @@ defmodule Geex.BuffersTest do
   # `close_active/0`, and the verbs. Drives the application-global Geex.Session.
   use ExUnit.Case, async: false
 
-  alias Geex.{Buffer, Command, Loop, Session}
+  alias Geex.{Buffer, Command, Loop, Reconcile, Session}
   alias Geex.Command.{Catalog, Meta}
   alias Geex.Commands.Insert
   alias Geex.Loop.Verbs
@@ -78,6 +78,71 @@ defmodule Geex.BuffersTest do
     refute Process.alive?(b)
     assert Session.active_buffer() == {:ok, a}
     assert recent([a, b]) == [a]
+  end
+
+  # BUG-95: a change on disk taken in and undone, then another: no undo or redo has the disk's text
+  # any more, and Alt+D has nothing to take in. Closing was refused, and the ledger would bring the
+  # changes back.
+  test "a file no undo gets back to the disk's text can be closed, and opens as the disk has it",
+       ctx do
+    ledger = Path.join(ctx.dir, "ledger")
+    path = file(ctx, "a.txt", "one\ntwo\nthree\nfour\n")
+
+    open = fn ->
+      {:ok, buf} = Buffer.start_link(path: path, ledger_dir: ledger)
+      Process.unlink(buf)
+      Session.set_active_buffer(buf)
+      buf
+    end
+
+    buf = open.()
+    File.write!(path, "ONE\ntwo\nthree\nfour\n")
+    {:fast_forwarded, _, 0} = Reconcile.fast_forward(buf)
+    {:ok, _, _} = Buffer.undo(buf)
+    disk = "ONE\ntwo\nthree\nFOUR\n"
+    File.write!(path, disk)
+    {:fast_forwarded, _, 0} = Reconcile.fast_forward(buf)
+
+    stuck = Buffer.get_text(buf)
+    assert Buffer.undo(buf) |> elem(0) == :ok
+    assert Buffer.undo(buf) == {:error, :nothing_to_undo}
+    assert Buffer.redo(buf) |> elem(0) == :ok
+    assert Buffer.redo(buf) == {:error, :nothing_to_redo}
+    assert Buffer.get_text(buf) == stuck
+    assert stuck != disk
+    assert Reconcile.fast_forward(buf) == :up_to_date
+    assert Session.close_buffer(buf) == {:error, :dirty}
+    assert Session.close_active() == {:error, :dirty}
+
+    assert Session.close_buffer(buf, discard: true) == {:ok, path}
+    refute Process.alive?(buf)
+    assert File.read!(path) == disk
+
+    buf = open.()
+    assert %{text: ^disk, dirty: false, behind: nil} = Buffer.snapshot(buf)
+    # A yes by mistake: an undo has the changes again.
+    {:ok, %{text: ^stuck, dirty: true}, _} = Buffer.undo(buf)
+
+    # And while the file has changed once more: the disk's text again.
+    File.write!(path, disk <> "five\n")
+    assert {:ok, ^path} = Session.close_active(discard: true)
+    {:ok, scratch} = Session.active_buffer()
+    buf = open.()
+    assert Buffer.get_text(buf) == disk <> "five\n"
+    refute Buffer.status(buf).dirty
+    assert Session.close_buffer(buf) == {:ok, path}
+    DynamicSupervisor.terminate_child(Geex.BufferSupervisor, scratch)
+  end
+
+  test "unsaved edits aren't discarded while a save is writing them", ctx do
+    a = open!(file(ctx, "a.txt", "a\n"))
+    {:ok, cmd} = Insert.parse(%{line: 0, col: 0, text: "x"})
+    {:ok, _} = Buffer.dispatch(a, Command.put_meta(cmd, Meta.human()))
+    {:ok, _} = GenServer.call(a, {:begin_write, []})
+
+    assert Buffer.discard_unsaved(a) == {:error, :saving}
+    assert Session.close_buffer(a, discard: true) == {:error, :saving}
+    assert Buffer.get_text(a) == "xa\n"
   end
 
   test "closing the last buffer leaves an empty scratch buffer, not nothing", ctx do

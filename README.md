@@ -77,6 +77,11 @@ geex has open). Every save trims
 trailing spaces and tabs (not in Markdown, diffs or patches); "Trim whitespace" in `Alt+Y`'s
 General tab turns that off.
 
+Closing a file with unsaved edits (`Alt+W`, or a tab's or pane's `×`) asks first, and a yes discards
+them. The file on disk isn't touched, and opening it again shows what the disk has. If you said yes by
+mistake, `Alt+Z` there brings the edits back (twice, if the file had changed on disk meanwhile), unless
+another geex has the file open.
+
 Quitting, or geex crashing, doesn't lose a file's history. Reopen the file and its undo history,
 who wrote each line and your unsaved edits are back. If the file changed while geex was closed,
 that change comes in as one more change, credited to an agent only when captAInHook's saved reports

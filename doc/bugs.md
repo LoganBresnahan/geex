@@ -24,6 +24,12 @@ what was ruled out.
   `edited_by_you_test.exs:74` and `save_undo_perf_test.exs:64` failed within 3 s of each other, each in
   `Buffer.dispatch_group`, past `GenServer.call`'s 5 s. The same seed was green after, and the three files three times.
   One stall of the whole VM would do it; nothing shows there was one.
+- **Seen again** the same day, with two builds and a live geex beside the suite, at a load of 40 on 12 cores:
+  `save_undo_perf_test.exs:64` once more, now in `Buffer.redo`, past the same 5 s. That redo takes 6 to 9 ms alone.
+  And at a load of 52: `marker_test.exs` as above, `ledger_admin_test.exs:151` past the 5 s, in typing one character,
+  and `frame_cost_test.exs:179`, by its work and not its time: a repaint took 325,315 reductions in the least of five,
+  over a bound of 320,000. It takes 290,000, where it took 232,000 before BUG-95's change to loop.ex, whose text is what
+  the test shows; the bound is 400,000 now. What added the other 35,000 isn't known. Each green three times after.
 - **Fix, not made:** for the first, the marker's rest told by the test, as its clock would be. For the second, find what
   stalled first.
 

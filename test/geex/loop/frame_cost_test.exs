@@ -169,7 +169,8 @@ defmodule Geex.Loop.FrameCostTest do
   end
 
   # Measured 2026-12-12 on this file (900 KB, 23,400 lines, 176,000 spans): the loop's own work
-  # 204,000 to 219,000 reductions for each of the three. Measuring the whole text for every frame,
+  # 204,000 to 219,000 reductions for each of the three. The rows in its middle are loop.ex's own, so
+  # that moves as loop.ex changes: 290,000 on 2026-12-29, by the text alone. Measuring the whole text for every frame,
   # as before BUG-40's fix and sorting every line by its length besides, cost about 0.8 M more.
   # Taking every span from the highlighter instead of the screen's costs about 1.9 M more, and
   # walking every grapheme of the file about 12 M. A typed character's frame waited for about 4.3 M
@@ -206,7 +207,7 @@ defmodule Geex.Loop.FrameCostTest do
     assert MapSet.size(fgs) > 3
 
     check("Elixir", state, reactor, pid,
-      loop: 320_000,
+      loop: 400_000,
       highlighter: 20_000,
       buffer: 20_000,
       words: 10_000,

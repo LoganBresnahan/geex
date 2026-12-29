@@ -182,13 +182,14 @@ defmodule Geex.Loop.PreviewTabsTest do
   end
 
   describe "F2/F20: closing" do
-    test "Alt+W on the last source tab is refused while unsaved, the preview open elsewhere",
+    test "Alt+W on the last source tab asks while unsaved, the preview open elsewhere",
          ctx do
       {state, buf} = start(ctx.dir)
       state = Loop.toggle_preview(state)
       state = key(state, {:char, "x"})
       state = key(state, {:alt, ?w})
-      assert state.notice =~ "unsaved"
+      assert state.asking == {:discard, {:tab, state.panes.pane, buf}, [buf]}
+      state = key(state, {:char, "n"})
       assert Panes.current(state.panes).buffer == buf
       assert preview_tab(state) != nil
     end

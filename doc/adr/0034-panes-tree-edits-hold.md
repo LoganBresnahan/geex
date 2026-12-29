@@ -19,6 +19,7 @@
   tells of a file's edits, for the tree to show what changed; and it knows macOS's names for a file
   deleted or renamed (BUG-71), and has the tree read when only git's list changed (BUG-83). **Amended** 2026-12-13:
   a watch keeps itself up, whatever happens to its folder (BUG-75, BUG-76, BUG-77, BUG-81, BUG-82).
+  **Amended** 2026-12-29: closing a file with unsaved edits asks, and a yes discards them (BUG-95).
 - **Date:** 2026-10-15
 - **Relates to:** [ADR-0028](0028-editor-shell-and-minibuffer.md) (the shell; it deferred tabs and
   the file tree "behind the pane system"), [ADR-0014](0014-editor-state-and-dispatch-ownership.md)
@@ -709,3 +710,32 @@ without a word. The second session found it while it checked
   write in it, once for each open folder: while a log was written in the project's root, with files open in 20
   folders, geex kept nearly two cores busy. And having whoever started a watch put it in place again, as before:
   three of them did so, each in its own way, and each gave up at some point.
+
+## Amendment — 2026-12-29: closing asks, and can discard (BUG-95)
+
+`close` refused a buffer with unsaved edits: save them, or undo them, first. Neither may be possible. A change
+taken in from the disk and undone is only a redo away, and the next change clears the redos: then no undo leads to
+the disk's text, and saving would write over it. Quitting is no way out either, since the ledger brings the edits
+back (ADR-0033). The maintainer asked for a way to close such a file and forget its changes.
+
+- **`Alt+W`, `close`, a tab's `×` and a pane's `×` ask,** as `delete` does: "close a.rb and discard its unsaved
+  changes? (y/n)". For a pane it asks about each such file in it, one at a time, so that none is discarded that no
+  question named; nothing closes before the last yes. Only `y` does it. A file still open
+  in another tab or pane isn't asked about, a file being saved is refused as before, and one in the pane that got
+  unsaved edits while the question was up is asked about in its turn. This replaces "refused while it has unsaved
+  edits" here, in [ADR-0038](0038-split-panes-and-tabs.md) §4 and in [ADR-0039](0039-mouse.md).
+- **Discarding is an edit:** one group of `:human` commands that takes the text to the one last in sync with the disk
+  (`Geex.Revert.unsaved/1`, `Geex.Buffer.discard_unsaved/1`), through the shared path into the ledger, and then the
+  buffer closes. So the file opens as the disk has it, with its history, and one undo there has the discarded edits
+  again. A change on disk that wasn't taken in yet comes in at that open, as any does, and is one undo more. A file
+  another geex has open keeps no ledger here, nor does a scratch buffer: there a yes is final.
+- **Credit:** a line of an agent's that you had undone and that discarding puts back is credited to you: you put it
+  back.
+- **Cost:** it grows with the lines times the places that differ: 0.1 s in a file of 100,000 lines, 2.2 s when 1,000
+  places in it differ, and 27 s with 4,000 in 400,000 lines on a busy machine. The key loop waits for it, as it does
+  for a fast-forward's, and however long it takes: a close cut off half-way would leave the buffer open and said to be
+  closed. A ledger on a disk that hangs would hold the editor there; a signal still ends it.
+- **Ruled out:** dropping the file's ledger, or cutting it back to the last sync: the history of what agents wrote
+  goes with it, and a `y` by mistake couldn't be taken back. Keeping the redos when a change is taken in: they were
+  made on another text. And a command that gives an open file the disk's text without closing it: not asked for;
+  closing and opening it does that.

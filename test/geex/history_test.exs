@@ -557,6 +557,26 @@ defmodule Geex.HistoryTest do
     end
   end
 
+  # ADR-0034's 2026-12-29 amendment: whatever happened, undone changes from the disk included, the
+  # unsaved ones can be taken back in one step (BUG-95), and one undo brings them back.
+  property "unsaved changes taken back leave the synced text; an undo brings them back" do
+    check all({base, ops} <- transitions()) do
+      h = Enum.reduce(ops, History.new(base), &run_op/2)
+
+      case Geex.Revert.unsaved(h) do
+        [] ->
+          refute h.dirty
+
+        commands ->
+          assert h.dirty
+          {:ok, clean} = History.group(h, commands, nil)
+          assert {History.text(clean), clean.dirty} == {h.synced, false}
+          {:ok, back, _} = History.undo_step(clean)
+          assert {History.text(back), back.blame} == {History.text(h), h.blame}
+      end
+    end
+  end
+
   # ADR-0031's 2026-11-12 amendment: undo and redo by step move what one group applied together.
   # With only step-wise undo and redo, no step is ever split between the history and the redo
   # stack; a step undone then redone is the history it was (its change clock aside); and a step

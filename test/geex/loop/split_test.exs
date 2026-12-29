@@ -134,15 +134,80 @@ defmodule Geex.Loop.SplitTest do
     assert active() == a
   end
 
-  test "Alt+W refuses a buffer with unsaved edits that no other tab holds", %{dir: dir} do
+  test "Alt+W asks about unsaved edits that no other tab holds; a no keeps the tab", %{dir: dir} do
     {state, _a} = start(dir)
     {state, b} = open(state, dir, "b.txt")
     state = key(state, {:char, "x"})
 
     state = key(state, {:alt, ?w})
-    assert state.notice =~ "not closed: unsaved changes"
-    assert Process.alive?(b)
-    assert length(state.panes.panes[1].tabs) == 2
+    assert state.minibuffer.ask == "close b.txt and discard its unsaved changes? (y/n) "
+
+    for no <- [{:char, "n"}, {:key, :enter}, {:key, :esc}] do
+      state = key(state, no)
+      assert state.notice == "nothing done"
+      assert state.asking == nil
+      assert Buffer.status(b).dirty
+      assert length(state.panes.panes[1].tabs) == 2
+    end
+  end
+
+  test "a yes closes the tab, its unsaved edits gone and the file as it was", %{dir: dir} do
+    {state, a} = start(dir)
+    {state, b} = open(state, dir, "b.txt")
+    state = state |> key({:char, "x"}) |> key({:alt, ?w}) |> key({:char, "y"})
+
+    assert state.notice == "closed b.txt, its unsaved changes discarded"
+    refute Process.alive?(b)
+    assert active() == a
+    assert Enum.map(state.panes.panes[1].tabs, & &1.buffer) == [a]
+    assert File.read!(Path.join(dir, "b.txt")) == "b.txt\nline 2\n"
+  end
+
+  test "a yes closes the last tab, and a scratch buffer's, to what comes next", %{dir: dir} do
+    {state, a} = start(dir)
+    state = state |> key({:char, "x"}) |> key({:alt, ?w}) |> key({:char, "y"})
+    assert state.notice == "closed a.txt, its unsaved changes discarded"
+    refute Process.alive?(a)
+
+    scratch = active()
+    {:noreply, state} = Loop.handle_info({:geex_active_buffer, scratch}, state)
+    state = state |> key({:char, "x"}) |> key({:alt, ?w})
+    assert state.minibuffer.ask == "close [scratch] and discard its unsaved changes? (y/n) "
+    state = key(state, {:char, "y"})
+    assert state.notice == "closed [scratch], its unsaved changes discarded"
+    refute Process.alive?(scratch)
+  end
+
+  test "a yes when the buffer ended while the question was up does nothing", %{dir: dir} do
+    {state, _a} = start(dir)
+    {state, b} = open(state, dir, "b.txt")
+    state = state |> key({:char, "x"}) |> key({:alt, ?w})
+    ref = Process.monitor(b)
+    DynamicSupervisor.terminate_child(Geex.BufferSupervisor, b)
+    assert_receive {:DOWN, ^ref, _, _, _}
+    :sys.get_state(Session)
+    state = put_in(state.panes, Panes.drop_buffer(state.panes, b))
+    state = key(state, {:char, "y"})
+    assert length(state.panes.panes[1].tabs) == 1
+  end
+
+  test "a yes when the pane closed while the question was up does nothing", %{dir: dir} do
+    {state, _a} = start(dir)
+    state = key(state, {:alt, ?=})
+    {state, b} = open(state, dir, "b.txt")
+    state = key(state, {:char, "x"})
+    pane = state.panes.pane
+    state = %{state | panes: Panes.focus(state.panes, 1)}
+    click = %{action: :press, button: :left, x: 98, y: 0, mods: []}
+    state = key(state, {:mouse, click})
+    assert state.asking == {:discard, {:pane, pane}, [b]}
+
+    # Its last tabs ended.
+    state = put_in(state.panes, Panes.close_pane(state.panes, pane))
+    state = key(state, {:char, "y"})
+    assert Panes.ids(state.panes) == [1]
+    assert state.asking == nil
+    assert Buffer.status(b).dirty
   end
 
   test "the only pane's last tab closes to the buffer before it", %{dir: dir} do

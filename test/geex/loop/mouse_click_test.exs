@@ -90,14 +90,17 @@ defmodule Geex.Loop.MouseClickTest do
       assert state.notice =~ "closed b.txt"
     end
 
-    test "a tab's × is refused while its buffer has unsaved edits", %{dir: dir} do
+    test "a tab's × asks while its buffer has unsaved edits, and a yes closes it", %{dir: dir} do
       {state, _a} = start(dir)
       {state, b} = open(state, dir, "b.txt")
       state = send_io(state, {:char, "!"})
       {_, close_x} = tab_x(state, 1, 0, 120, 1)
       state = click(state, close_x, 0)
       assert Process.alive?(b)
-      assert state.notice =~ "unsaved"
+      assert state.minibuffer.ask == "close b.txt and discard its unsaved changes? (y/n) "
+      state = send_io(state, {:char, "y"})
+      refute Process.alive?(b)
+      assert state.notice == "closed b.txt, its unsaved changes discarded"
     end
 
     test "the pane's × closes the pane; a buffer still in another pane stays open", %{dir: dir} do
@@ -117,7 +120,8 @@ defmodule Geex.Loop.MouseClickTest do
       assert state.notice == "closed the pane"
     end
 
-    test "the pane's × is refused while it holds the only copy of unsaved edits", %{dir: dir} do
+    test "the pane's × asks while it holds the only copy of unsaved edits, and a yes closes it",
+         %{dir: dir} do
       {state, _a} = start(dir)
       state = send_io(state, {:alt, ?=})
       {state, b} = open(state, dir, "b.txt")
@@ -125,7 +129,28 @@ defmodule Geex.Loop.MouseClickTest do
       state = click(state, 118, 0)
       assert Panes.ids(state.panes) == [1, 2]
       assert Process.alive?(b)
-      assert state.notice =~ "pane not closed: b.txt has unsaved changes"
+      question = "close the pane and discard the unsaved changes in b.txt? (y/n) "
+      assert state.minibuffer.ask == question
+
+      # A file in it edited since the question is asked about too, not discarded on that yes.
+      {:ok, c} = Session.open_file(Path.join(dir, "c.txt"))
+      {:noreply, state} = Loop.handle_info({:geex_active_buffer, c}, state)
+      {:ok, cmd} = Geex.Commands.Insert.parse(%{line: 0, col: 0, text: "!"})
+      {:ok, _} = Buffer.dispatch(c, Geex.Command.put_meta(cmd, Geex.Command.Meta.human()))
+      state = send_io(state, {:char, "y"})
+      assert Process.alive?(b)
+      assert state.minibuffer.ask =~ "in c.txt? (y/n)"
+
+      # A no to one of them: nothing closes, nothing is discarded.
+      no = send_io(state, {:char, "n"})
+      assert Panes.ids(no.panes) == [1, 2]
+      assert Buffer.status(b).dirty and Buffer.status(c).dirty
+
+      state = send_io(state, {:char, "y"})
+      assert Panes.ids(state.panes) == [1]
+      refute Process.alive?(b)
+      refute Process.alive?(c)
+      assert state.notice == "closed the pane, its unsaved changes discarded"
     end
 
     test "the only pane has no ×", %{dir: dir} do
@@ -536,7 +561,8 @@ defmodule Geex.Loop.MouseClickTest do
       assert Process.alive?(b)
     end
 
-    test "a dirty tab's × is refused without switching to it", %{dir: dir} do
+    test "a dirty tab's × asks without switching to it; a yes closes that one, not the tab shown",
+         %{dir: dir} do
       {state, a} = start(dir)
       {state, b} = open(state, dir, "b.txt")
       state = send_io(state, {:char, "!"})
@@ -546,7 +572,11 @@ defmodule Geex.Loop.MouseClickTest do
       state = click(state, close_x, 0)
       assert active() == a
       assert Process.alive?(b)
-      assert state.notice =~ "not closed: b.txt has unsaved changes"
+      assert state.minibuffer.ask == "close b.txt and discard its unsaved changes? (y/n) "
+      state = send_io(state, {:char, "y"})
+      refute Process.alive?(b)
+      assert active() == a
+      assert Enum.map(state.panes.panes[1].tabs, & &1.buffer) == [a]
     end
 
     test "a pane's × on another pane leaves the current pane current", %{dir: dir} do

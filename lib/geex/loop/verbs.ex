@@ -29,7 +29,7 @@ defmodule Geex.Loop.Verbs do
     * `open PATH` — show a file, opening it if needed; a relative `PATH` is from the project
       root (and may not leave it), and keeps its case. `open` alone or `find` — the file finder (= `Alt+F`,
       ADR-0037). `buffers` — pick an open buffer. `close` — close this buffer (= `Alt+W`;
-      refused while it has unsaved edits). ADR-0034.
+      asking y/n before discarding its unsaved edits). ADR-0034.
     * `new PATH` — create a file and open it (asking y/n before making a missing directory);
       `new DIR/` or `mkdir DIR` — make a directory; `delete` — delete this file, after a y/n;
       `rename PATH` / `mv PATH` — move this file, keeping its buffer, history and cursor

@@ -177,23 +177,31 @@ defmodule Geex.Session do
 
   @doc """
   Close the active buffer and switch to the one before it, or to a new empty scratch buffer
-  when none is left (ADR-0034). Refuses a buffer with unsaved edits (`{:error, :dirty}`):
-  save them, or undo them, first. Returns `{:ok, label}` (the closed buffer's path, or
+  when none is left (ADR-0034). Refuses a buffer with unsaved edits (`{:error, :dirty}`), unless
+  `discard: true`: they are taken back first (`Geex.Buffer.discard_unsaved/1`). Returns `{:ok, label}` (the closed buffer's path, or
   `"[scratch]"`), `{:error, :dirty}`, or `{:error, :no_active_buffer}`. Not
   `close_file/1`: that one (the MCP tool's) discards and leaves no buffer active.
   """
-  @spec close_active() :: {:ok, String.t()} | {:error, :dirty | :no_active_buffer}
-  def close_active, do: GenServer.call(__MODULE__, :close_active)
+  @spec close_active(discard: boolean()) ::
+          {:ok, String.t()} | {:error, :dirty | :saving | :no_active_buffer}
+  def close_active(opts \\ []),
+    do: close({:close_active, opts[:discard] == true}, opts)
 
   @doc """
   Close the buffer `pid` without choosing another to show: a pane closing one of its tabs while
-  another tab is shown (ADR-0038). Refuses a buffer with unsaved edits (`{:error, :dirty}`). The
-  active pointer clears only if it pointed here. Returns `{:ok, label}` (the path, or
+  another tab is shown (ADR-0038). Refuses a buffer with unsaved edits (`{:error, :dirty}`), unless
+  `discard: true`, as `close_active/1`. The active pointer clears only if it pointed here. Returns `{:ok, label}` (the path, or
   `"[scratch]"`), `{:error, :dirty}`, or `{:error, :no_such_buffer}` for a buffer that already
   ended.
   """
-  @spec close_buffer(pid()) :: {:ok, String.t()} | {:error, :dirty | :no_such_buffer}
-  def close_buffer(pid) when is_pid(pid), do: GenServer.call(__MODULE__, {:close_buffer, pid})
+  @spec close_buffer(pid(), discard: boolean()) ::
+          {:ok, String.t()} | {:error, :dirty | :saving | :no_such_buffer}
+  def close_buffer(pid, opts \\ []) when is_pid(pid),
+    do: close({:close_buffer, pid, opts[:discard] == true}, opts)
+
+  # Taking back a big file's changes is waited for (`Geex.Buffer.discard_unsaved/1`).
+  defp close(request, opts),
+    do: GenServer.call(__MODULE__, request, if(opts[:discard], do: :infinity, else: 5_000))
 
   @doc """
   Record where geex was started (ADR-0034 §5): `path` is the directory named, or a file (its
@@ -437,13 +445,13 @@ defmodule Geex.Session do
     {:reply, listed, state}
   end
 
-  def handle_call(:close_active, _from, state) do
+  def handle_call({:close_active, discard?}, _from, state) do
     case state.view.buffer_pid do
       nil ->
         {:reply, {:error, :no_active_buffer}, state}
 
       pid ->
-        case close_ok(pid) do
+        case close_ok(pid, discard?) do
           {:ok, status} ->
             label = (status && status.path) || "[scratch]"
             state = drop_buffer(pid, state)
@@ -462,13 +470,13 @@ defmodule Geex.Session do
     end
   end
 
-  def handle_call({:close_buffer, pid}, _from, state) do
+  def handle_call({:close_buffer, pid, discard?}, _from, state) do
     case safe_status(pid) do
       nil ->
         {:reply, {:error, :no_such_buffer}, state}
 
       _status ->
-        case close_ok(pid) do
+        case close_ok(pid, discard?) do
           {:ok, status} -> {:reply, {:ok, status.path || "[scratch]"}, drop_buffer(pid, state)}
           {:error, _} = error -> {:reply, error, state}
         end
@@ -584,18 +592,31 @@ defmodule Geex.Session do
   defp release(held), do: Enum.each(held, &safe_release/1)
 
   # A buffer to close: refused while it has unsaved edits, or while its save is writing (held
-  # otherwise, so no save begins before it ends). The status it had, or the reason.
-  defp close_ok(pid) do
+  # otherwise, so no save begins before it ends). With `discard?` its unsaved edits are taken back
+  # instead, so its ledger doesn't bring them back (BUG-95). The status it had, or the reason.
+  defp close_ok(pid, discard?) do
     case safe_status(pid) do
-      %{dirty: true} ->
+      %{dirty: true} when not discard? ->
         {:error, :dirty}
 
       status ->
-        case safe_hold(pid) do
-          :ok -> {:ok, status}
-          {:error, :saving} -> {:error, :saving}
+        with :ok <- safe_hold(pid) do
+          if match?(%{dirty: true}, status), do: safe_discard(pid)
+          {:ok, status}
         end
     end
+  end
+
+  # It closes whatever this says: a buffer that can't be put back must not be one that can't be
+  # closed.
+  defp safe_discard(pid) do
+    with {:error, reason} <- Buffer.discard_unsaved(pid) do
+      Logger.warning(
+        "geex: a closing buffer's unsaved edits stay in its ledger: #{inspect(reason)}"
+      )
+    end
+  catch
+    :exit, _ -> :ok
   end
 
   defp safe_hold(pid) do

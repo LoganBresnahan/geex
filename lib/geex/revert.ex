@@ -67,6 +67,22 @@ defmodule Geex.Revert do
   end
 
   @doc """
+  The commands that take every unsaved change back: `history`'s text to the one it was last in sync
+  with on disk, one `:human` `replace` per changed hunk (ADR-0034's 2026-12-29 amendment); `[]` when
+  nothing is unsaved. Undoing that far need not get there: a change on disk taken in and undone is
+  gone from the redos with the next change (BUG-95).
+
+      iex> {:ok, c} = Geex.Commands.Insert.parse(%{line: 0, col: 0, text: "x"})
+      iex> {:ok, h} = Geex.History.dispatch(Geex.History.new("ab"), Geex.Command.put_meta(c, Geex.Command.Meta.human()))
+      iex> {:ok, h} = Geex.History.group(h, Geex.Revert.unsaved(h), nil)
+      iex> {Geex.History.text(h), h.dirty, Geex.Revert.unsaved(h)}
+      {"ab", false, []}
+  """
+  @spec unsaved(History.t()) :: [struct()]
+  def unsaved(%History{dirty: false}), do: []
+  def unsaved(%History{} = h), do: replaces(History.text(h), h.synced, Meta.human())
+
+  @doc """
   The lines a revert's commands change, in the text they apply to: 0-based, inclusive
   `{first, last}` ranges, in order, ranges that touch or overlap merged. A span that ends at the
   start of a line (taking back an inserted line) leaves that line out: nothing on it changes.

@@ -56,7 +56,7 @@ defmodule Geex.Loop.KeyHelp do
      "the next match of the last search, wrapping (in the prompt too); after a project search, its next result"},
     {"Search", {[:search_project, :search_all]},
      "search the project (search project leaves build and dependency folders out); results below"},
-    {"Files", {[:close]}, "close the file (not with unsaved edits)"},
+    {"Files", {[:close]}, "close the file (asks about unsaved edits)"},
     {"Files", {[:fast_forward]}, "take in the file's change on disk, merging your edits"},
     {"Files", "a  d  r",
      "in the tree: add a file (a trailing / makes a directory), delete, rename"},

@@ -10253,3 +10253,35 @@ The maintainer asked for Erlang's highlighting. The catalog had it, drawn nearly
 
 **Not checked:** the 14 other themes on screen (by their keys only); the installed program (nothing deployed);
 an `.escript` and `rebar.config` in the editor (both are right by `geex highlight`).
+
+### 2026-12-29 — Closing a file with unsaved changes asks, and can discard them (BUG-95, ADR-0034)
+
+The maintainer had files, changed by an agent, that no undo or redo brought back to the disk's text, and that wouldn't
+close.
+
+- **The stuck state, made on purpose:** a change on disk taken in and undone, then another taken in: no undo or redo has
+  the disk's text, `Alt+D` finds nothing to take in, `close` refuses. A test does it with a ledger, closes the file with
+  its changes discarded, and opens it again: the disk's text, nothing unsaved, and one undo has the changes. The same
+  with the disk changed once more before the close.
+- **A property:** after any sequence of transitions, the unsaved changes taken back leave the text last in sync with the
+  disk, and an undo has the text and its credits as they were.
+- **Live** (/dogfood handle 1: this checkout's TUI in a private tmux, scratch state): the same steps with `Alt+D` and
+  `Alt+Z`. `Alt+W` asked, `n` left it open, `y` closed it, and `open a.txt` showed what the disk has. A click on a tab's `×`
+  and on a pane's asked too, and a `y` closed the pane. The files on disk were as they were. No error in the log.
+- **Time:** a file of 100,000 lines: 0.1 s for one change, 0.8 for all of them, 2.2 for 1,000 apart.
+- `mix compile --warnings-as-errors` clean; `mix test --warnings-as-errors`, in three partitions side by side: 2358 tests
+  + 116 properties + 283 doctests, green twice, and 2360 tests with the verifier's two. A run before those had one failure, `save_undo_perf_test.exs:64`, a redo
+  past 5 s at a load of 40: BUG-94, logged.
+- **ruby-syntax-verifier,** three rounds. The first, on reading: a pane with four unsaved files or more named three and
+  "1 more", and a yes discarded them all; it asks about one at a time now. The second: NOT VERIFIED, for a promise in
+  the docs, that an undo brings the edits back, which isn't so for a file another geex has open. The code held: files in
+  15 states (CRLF, a conflict block, no final newline, never saved, deleted, replaced by a folder, behind, invalid bytes
+  and others) all closed, and nothing moved while the question was up went wrong. Two tests of its own are taken in: a
+  pane gone before the yes, and a discard during a save. VERIFIED in the third. It also found that this change left
+  `frame_cost_test.exs` little room, not by its cost but by its text: the test shows loop.ex's own lines, 232,000
+  reductions of them before and 290,000 now, over a bound of 320,000. That is 400,000 now; what it guards against costs
+  0.8 M more. Not pinned by a test: that a preview's tab isn't taken for the
+  file's.
+
+**Not checked:** the installed program (nothing deployed); a real second geex holding the file's ledger (the verifier
+used a lock file).

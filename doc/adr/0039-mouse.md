@@ -116,7 +116,8 @@ text in.
   unsaved edits and no other pane has it, without switching to it. A pane that isn't the only
   one shows its own ` × ` in the bar's last three columns. A click there closes the pane and its
   tabs, and a buffer no other pane has closes with it. That is refused while one of those buffers
-  has unsaved edits; the pane's tabs stay as they were. The pane you were in stays current
+  has unsaved edits; the pane's tabs stay as they were. (Since 2026-12-29 both ask instead, and a yes discards the
+  edits: [ADR-0034](0034-panes-tree-edits-hold.md)'s amendment.) The pane you were in stays current
   unless it is the one closing. The only pane has no `×` and never closes. A pane too small to
   draw takes no click.
 - **The tree**: a click on a row highlights it and does what Enter does: a folder opens or

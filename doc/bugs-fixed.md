@@ -8,6 +8,22 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-95 — A file whose unsaved changes can't be undone back to the disk's text can never be closed  ✅ FIXED (2026-12-29)
+
+- **Status:** fixed 2026-12-29 (verification in testing.md). Found the same day by the maintainer, in files an agent was
+  writing; there since buffers hold and closing refuses unsaved edits (ADR-0034, 2026-10-15).
+- **Symptom:** a file has unsaved changes, no number of undos and redos makes it what the disk has, `Alt+D` has nothing
+  to take in, and it won't close: "not closed: unsaved changes (save them, or undo them, first)". Quitting doesn't help:
+  the ledger brings the changes back.
+- **Cause (verified, by a test):** take in a change from the disk and undo it, and the text is the one before it, unsaved
+  now against the disk's. The disk's text is only a redo away, and the next change, typed or taken in from the disk,
+  clears the redos. From then on nothing in the history is the disk's text. Taking in the disk doesn't give it back: the
+  file hasn't changed since, and what differs is your side of the merge.
+- **Fix:** closing asks, and a yes discards (ADR-0034's 2026-12-29 amendment). The history is as it was: an undo of the
+  disk's change is a change of yours, as any undo is.
+
+---
+
 ## BUG-93 — In Erlang nearly every name is drawn as an atom  ✅ FIXED (2026-12-29)
 
 - **Status:** fixed 2026-12-29 (verification in testing.md). Found the same day, when the maintainer asked for Erlang;

@@ -2366,21 +2366,16 @@ defmodule Geex.Loop do
       {:close_tab, i} ->
         %{buffer: buf} = tab = Enum.at(pane.tabs, i)
 
-        # Refused without switching to it: the tab holds the only copy of unsaved edits, or of a
-        # buffer being saved. A preview's × is never refused (ADR-0043 §1).
+        # Asked, or refused, without switching to it: the tab holds the only copy of unsaved edits,
+        # or of a buffer being saved. A preview's × just closes it (ADR-0043 §1).
         only? = not Panes.preview?(tab) and not Panes.in_other_pane?(state.panes, buf, id)
 
         cond do
-          only? and match?(%{dirty: true}, safe_status(buf)) ->
-            name = TabBar.file_name(safe_status(buf)[:path])
-
-            %{
-              state
-              | notice: "not closed: #{name} has unsaved changes (save them, or undo them, first)"
-            }
-
           only? and being_saved?(state, buf) ->
             %{state | notice: @being_saved}
+
+          only? and match?(%{dirty: true}, safe_status(buf)) ->
+            ask_discard(state, {:tab, id, buf}, [buf])
 
           true ->
             state |> enter_pane({:file, id}) |> switch(&Panes.select(&1, i)) |> do_close()
@@ -2391,10 +2386,10 @@ defmodule Geex.Loop do
     end
   end
 
-  # The pane's `×` (ADR-0039): close the pane and its tabs. Refused while one of its tabs holds the
-  # only copy of a buffer with unsaved edits; the only pane never closes. A buffer no other pane
-  # has closes with it, as Alt+W's does.
-  defp close_pane(%State{} = state, id) do
+  # The pane's `×` (ADR-0039): close the pane and its tabs. It asks first about each buffer with
+  # unsaved edits that only its tabs hold, one at a time, but for those in `discard`, answered
+  # already; nothing closes before the last yes. The only pane never closes. A buffer no other pane has closes with it, as Alt+W's does.
+  defp close_pane(%State{} = state, id, discard \\ []) do
     tabs = state.panes.panes[id].tabs
 
     # The buffers this pane has the only source tabs of; its previews just go.
@@ -2405,26 +2400,22 @@ defmodule Geex.Loop do
       |> Enum.uniq()
       |> Enum.reject(&Panes.in_other_pane?(state.panes, &1, id))
 
+    unsaved = Enum.filter(own, &match?(%{dirty: true}, safe_status(&1)))
+
     cond do
       map_size(state.panes.panes) == 1 ->
         %{state | notice: "the only pane doesn't close"}
 
-      dirty = Enum.find(own, &match?(%{dirty: true}, safe_status(&1))) ->
-        name = TabBar.file_name(safe_status(dirty)[:path])
-
-        %{
-          state
-          | notice:
-              "pane not closed: #{name} has unsaved changes (save them, or undo them, first)"
-        }
-
       Enum.any?(own, &being_saved?(state, &1)) ->
         %{state | notice: "pane not closed: a file in it is being saved (cancel-save stops it)"}
 
+      ask = Enum.find(unsaved, &(&1 not in discard)) ->
+        ask_discard(state, {:pane, id}, [ask | discard])
+
       true ->
         state = switch(state, &Panes.close_pane(&1, id))
-        Enum.each(own, &safe_close_buffer/1)
-        %{state | notice: "closed the pane"}
+        Enum.each(own, &safe_close_buffer(&1, &1 in discard))
+        %{state | notice: "closed the pane" <> discarded(unsaved != [])}
     end
   end
 
@@ -5056,12 +5047,6 @@ defmodule Geex.Loop do
     end
   end
 
-  # Alt+W / `close` (ADR-0038): close the current tab. A buffer still in another tab or pane stays
-  # open; otherwise the buffer closes too, refused while it has unsaved edits. The pane then shows
-  # the tab before; a pane left with none closes, unless it is the only one, which shows the
-  # buffer before (Session's `close_active/0`, a new scratch buffer when none is left).
-  @dirty "not closed: unsaved changes (save them, or undo them, first)"
-
   # The buffer is in the loop's save, or another save is writing it (ADR-0035's 2026-11-15
   # amendment): a tab or pane closing it would end it mid-save.
   defp being_saved?(%State{} = state, pid) do
@@ -5069,10 +5054,15 @@ defmodule Geex.Loop do
     status[:saving] == true or (state.saving != nil and status[:path] in state.saving.paths)
   end
 
-  defp do_close(%State{} = state) do
+  # Alt+W / `close` (ADR-0038): close the current tab. A buffer still in another tab or pane stays
+  # open; otherwise the buffer closes too, after a y/n when it has unsaved edits, which a yes
+  # discards (ADR-0034's 2026-12-29 amendment). The pane then shows the tab before; a pane left with
+  # none closes, unless it is the only one, which shows the buffer before (Session's
+  # `close_active/1`, a new scratch buffer when none is left).
+  defp do_close(%State{} = state, discard \\ []) do
     case Panes.current(state.panes) do
       nil ->
-        close_active(state)
+        close_active(state, discard)
 
       # A preview closes alone, never the buffer, never refused (ADR-0043 §1).
       %{view: :preview} ->
@@ -5084,31 +5074,33 @@ defmodule Geex.Loop do
         rest = Panes.close_tab(state.panes)
         # The file's last source tab closes the file, and its previews with it.
         gone = Panes.drop_buffer(rest, pid)
+        unsaved? = match?(%{dirty: true}, safe_status(pid))
 
         cond do
           Panes.elsewhere?(state.panes, pid) ->
             state = state |> put_panes(rest) |> enter()
             %{state | notice: "closed the tab; #{name} is still open in another pane"}
 
-          match?(%{dirty: true}, safe_status(pid)) ->
-            %{state | notice: @dirty}
-
           being_saved?(state, pid) ->
             %{state | notice: @being_saved}
+
+          unsaved? and pid not in discard ->
+            ask_discard(state, {:tab, state.panes.pane, pid}, [pid])
 
           # The only pane's last tab: Session closes it and picks what to show next, which
           # `adopt_active/2` then shows. Only while Session agrees what that tab is.
           Panes.current(gone) == nil ->
             if safe_active_buffer() == {:ok, pid},
-              do: close_active(put_panes(state, gone)),
+              do: close_active(put_panes(state, gone), discard),
               else: state
 
           true ->
             state = state |> put_panes(gone) |> enter()
 
-            case safe_close_buffer(pid) do
-              {:ok, label} -> %{state | notice: "closed " <> Path.basename(label)}
-              {:error, :dirty} -> %{state | notice: @dirty}
+            case safe_close_buffer(pid, pid in discard) do
+              {:ok, label} -> %{state | notice: closed(label, unsaved?)}
+              # Edited since it was looked at, a moment ago.
+              {:error, :dirty} -> %{state | notice: "not closed: it has new unsaved changes"}
               {:error, :saving} -> %{state | notice: @being_saved}
               {:error, _} -> state
             end
@@ -5116,17 +5108,60 @@ defmodule Geex.Loop do
     end
   end
 
-  defp close_active(%State{} = state) do
-    notice =
-      case Session.close_active() do
-        {:ok, label} -> "closed " <> Path.basename(label)
-        {:error, :dirty} -> @dirty
-        {:error, :saving} -> @being_saved
-        {:error, :no_active_buffer} -> nil
+  defp close_active(%State{} = state, discard) do
+    pid = with {:ok, pid} <- safe_active_buffer(), do: pid
+    unsaved? = match?(%{dirty: true}, is_pid(pid) && safe_status(pid))
+
+    case Session.close_active(discard: pid in discard) do
+      {:ok, label} -> %{state | notice: closed(label, unsaved?)}
+      {:error, :dirty} -> ask_discard(state, {:tab, state.panes.pane, pid}, [pid])
+      {:error, :saving} -> %{state | notice: @being_saved}
+      {:error, :no_active_buffer} -> %{state | notice: nil}
+    end
+  end
+
+  defp closed(label, unsaved?), do: "closed " <> Path.basename(label) <> discarded(unsaved?)
+
+  # Closing `what` would lose the unsaved edits of the buffer `pid`: ask, by its name. A yes closes
+  # `what` with those of `pids` discarded (`close_discarding/3`), `pid` and any answered before it; a
+  # pane's next one, or one edited meanwhile, is asked about in its turn.
+  defp ask_discard(%State{} = state, what, [pid | _] = pids) do
+    name = name_of(safe_status(pid)[:path])
+
+    question =
+      case what do
+        {:tab, _id, _pid} -> "close #{name} and discard its unsaved changes? (y/n) "
+        {:pane, _id} -> "close the pane and discard the unsaved changes in #{name}? (y/n) "
       end
 
-    %{state | notice: notice}
+    %{
+      state
+      | minibuffer: Minibuffer.ask(:confirm, question),
+        asking: {:discard, what, pids}
+    }
   end
+
+  # The yes. The tab may have gone, or its pane, while the question was up.
+  defp close_discarding(%State{} = state, {:pane, id}, pids) do
+    if is_map_key(state.panes.panes, id), do: close_pane(state, id, pids), else: state
+  end
+
+  defp close_discarding(%State{} = state, {:tab, id, pid}, pids) do
+    tabs = get_in(state.panes.panes, [id, :tabs]) || []
+
+    case Enum.find_index(tabs, &(&1.buffer == pid and not Panes.preview?(&1))) do
+      nil ->
+        if Panes.current(state.panes) == nil and safe_active_buffer() == {:ok, pid},
+          do: close_active(state, pids),
+          else: state
+
+      i ->
+        state |> enter_pane({:file, id}) |> switch(&Panes.select(&1, i)) |> do_close(pids)
+    end
+  end
+
+  defp discarded(true), do: ", its unsaved changes discarded"
+  defp discarded(false), do: ""
 
   # Take in what the disk holds now (Alt+D / `fast-forward`, ADR-0034 §1). The buffer's change
   # notification repaints; a merge with conflicts sends its own notice.
@@ -6118,6 +6153,7 @@ defmodule Geex.Loop do
         case state.asking do
           {:replace, scope, plans} -> apply_replace(close_minibuffer(state), scope, plans)
           {:revert, pid, plan, info} -> apply_revert(close_minibuffer(state), pid, plan, info)
+          {:discard, what, pids} -> close_discarding(close_minibuffer(state), what, pids)
           op -> start_file_op(close_minibuffer(state), op)
         end
 
@@ -6675,8 +6711,8 @@ defmodule Geex.Loop do
     :exit, _ -> {:error, :down}
   end
 
-  defp safe_close_buffer(pid) do
-    Session.close_buffer(pid)
+  defp safe_close_buffer(pid, discard?) do
+    Session.close_buffer(pid, discard: discard?)
   catch
     :exit, _ -> {:error, :down}
   end

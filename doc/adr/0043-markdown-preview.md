@@ -115,7 +115,8 @@ docs (§8), and a review checked the whole design against the code before any of
   `Panes.buffers/1` and `drop_buffer/2` still include previews, so the loop keeps watching the
   buffer and a buffer that ends takes its previews with it.
   - Closing a buffer's last source tab (`Alt+K`, its ×, or its pane's ×) closes the buffer and its
-    previews in every pane, and is refused while the buffer has unsaved edits (ADR-0038 §4).
+    previews in every pane, and is refused while the buffer has unsaved edits (ADR-0038 §4; since
+    2026-12-29 it asks, ADR-0034's amendment).
   - Closing a preview (`Alt+K`, its ×, `Alt+Shift+P`) closes only that tab, never the buffer, and
     is never refused.
 - **Opening the file lands on text.** The loop's own opens (`Alt+O`, the tree, `open`, the buffers
