@@ -59,7 +59,7 @@ defmodule Geex.Highlight.Grammars do
 
   Its highlight query is the package's `highlights.scm`, then geex's own: its additions for what
   the package colours as something plainer (`Geex.Highlight.Additions`, a regex in JavaScript,
-  TypeScript and TSX), and for `typescript` and `tsx` its TypeScript query
+  TypeScript and TSX, and Ruby's methods that read as keywords), and for `typescript` and `tsx` its TypeScript query
   (`Geex.Highlight.TypeScript`, ADR-0056 §2), whose captures are named `typescript`. If the engine
   rejects them together, the TypeScript query is tried alone, then `highlights.scm` alone, and a
   warning is logged. A grammar that doesn't take geex's query for the languages inside it goes without it,

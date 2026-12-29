@@ -250,6 +250,34 @@ variable. The other 14 themes name both, each in its `string.escape`'s and `vari
   grammar for regexes, injected, which the catalog doesn't have. Python's and Go's regexes are strings to
   their grammars, and stay strings.
 
+## Amendment (2026-12-29): Ruby's methods that read as keywords
+
+The maintainer asked why `new` in `Hash.new` has the class's colour and not that of `do` and `end`, as in other
+editors. The grammar has `new` as any method call, as Zed's, Neovim's and Helix's queries do, and Birds of Paradise
+gives a class and a method one colour. VS Code's Ruby grammar lists 22 methods it names
+`keyword.other.special-method`, and `require` and `require_relative` with them. Offered Zed's keywords, those and
+`new`, or VS Code's whole list, the maintainer chose the last.
+
+- **geex adds VS Code's list to Ruby's highlights** (`Geex.Highlight.Additions`), under VS Code's own name for it. No
+  theme names it, so it falls back to `keyword`; one that wants these apart can name it. It has more dots than
+  `function.method` and as many as `function.method.builtin`, the package's name for `require`, and comes later, so
+  it is drawn (ADR-0059 §5).
+- **It follows VS Code in where, too.** A listed name is a keyword called on anything (`Hash.new`, `config.include`);
+  `require` only without a receiver, so Rails' `params.require` is a method. The name in a `def` (`def initialize`,
+  `def self.new`) stays a method's: a later pattern captures it as `function.method.definition`. So does one still
+  being typed, which the grammar has as an error until its `end` (ruby-syntax-verifier's F1).
+- **It differs from VS Code for a local**, which geex knows (ADR-0061): a local is drawn as it was before. `|attr|` and its
+  uses are variables, where VS Code draws every use as a keyword. Four names the package's own query takes whether
+  they are locals or not: an assigned `private`, `protected` or `public` is a keyword, and a local `require` a method.
+- **`private`, `protected` and `public`** were meant to be keywords by the package's own query, which geex's rule for
+  two captures passed over (BUG-91). The rule isn't changed here, though other packages can lose a colour to it too:
+  Erlang's does, seen the same day.
+- **What changes:** in 2,500 real Ruby files, only the bytes of those words. Of their 24,775 places, VS Code's own
+  tokenizer agrees with geex on 24,654. In 99 of the rest geex has a local; of the 22 others, half are strings and
+  regexes that VS Code's grammar loses its place in.
+- **Not done:** VS Code's other lists, its Kernel functions (`puts`, `load`), and keywords the grammar's query leaves
+  out (`redo`, `undef`, `not`).
+
 ## See
 
 [ADR-0021](0021-capability-connections.md), [ADR-0022](0022-capability-reactor.md),

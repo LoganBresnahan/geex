@@ -4,6 +4,17 @@ What each release of geex changed, for someone using it. Newest first. Each entr
 decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install or upgrade with
 `geex self update`, or see [doc/install.md](doc/install.md).
 
+## Unreleased
+
+### Changed
+
+- **Ruby's methods that read as keywords are coloured as keywords**, the ones VS Code's Ruby colours so: `new`,
+  `raise`, `fail`, `catch`, `throw`, `loop`, `include`, `extend`, `prepend`, `refine`, `using`, the `attr` family,
+  `private`, `protected`, `public`, `module_function`, `private_class_method`, `public_class_method`, and `require` and
+  `require_relative`. In `Hash.new`, `new` is the colour of `do` and `end`, not of a method. A `def` of one
+  (`def initialize`) keeps a method's colour, and a local with such a name the one it had, `|attr|` a variable's. No
+  package to reinstall (BUG-91, ADR-0023).
+
 ## 0.12.1 — 2026-12-17
 
 A regex is coloured as a regex in Ruby, JavaScript and TypeScript, and in Birds of Paradise an escape and `self` have

@@ -10188,3 +10188,39 @@ a release of its own.
 - `catalog-v6` and `tree_sitter_wasm` unchanged: no release of either.
 
 **Not checked:** the macOS packages beyond CI's smokes; the maintainer's install, still 0.12.0 (theirs to update).
+
+### 2026-12-29 — Ruby's methods that read as keywords, VS Code's list (BUG-91, ADR-0023)
+
+The maintainer asked why `new` in `Hash.new` has the class's colour, and chose VS Code's whole list of three offered.
+
+- **Against VS Code's own tokenizer** (vscode-textmate and its Ruby grammar), over 2,500 Ruby files (10.2 MB, the gems
+  and standard library of a local Ruby 4.0.3): of 24,775 places a listed word stands (`load` counted too, which is on
+  neither side), the two agree on 24,654. Of the 121 others, 99 are locals and parameters (`|attr|`), which geex knows
+  and VS Code doesn't; 13 are strings, a heredoc's text and regexes one side reads otherwise; 5 are a local named
+  `public`, a keyword by the package's own pattern; 4 are `require` as a name in `alias` or a local.
+- **Before and after,** every byte of those files: 102,531 bytes `function.method` to `keyword.other.special-method`,
+  10,969 `function.method.builtin` (`require`) to the same, and 17,632 `function.method` to
+  `function.method.definition`, the same colour in all 15 themes. Nothing else changed.
+- **Themes:** in all 15, `keyword.other.special-method` is the `keyword` colour, and that isn't the method's.
+- **catalog-v6's Ruby package** passes `mix geex.catalog`'s check of geex's own query.
+- **Mutants,** each killed: the local check, `require`'s no-receiver, the three patterns for a `def`'s name, and a word
+  off the list. One more survived, a pattern for a call's method by itself: it can't matter, as a local takes its
+  definition's colour whatever else matches (ADR-0061 §3), so it was removed; the 2,500 files came out byte-identical.
+- **Live** (/dogfood handle 1: this checkout's TUI in a private tmux, scratch state, Birds of Paradise): `new` in
+  `Struct.new` and `Hash.new`, `include`, `attr_reader`, `raise`, `require` and `private` in the colour of `do` and
+  `end`; `def initialize` and `params.require` in the method's; `|attr|` a variable. `raise 1; ` typed before line 1's
+  `require` was coloured and the line stayed aligned. No error in the log.
+- `mix compile --warnings-as-errors --force` clean; `mix test --warnings-as-errors` green twice, each time in three
+  partitions side by side: 2353 tests + 115 properties + 282 doctests, 0 failures.
+- **One failure after that,** in a run of the highlight tests alone while other work had the machine at a load of 44:
+  `reactor_busy_test.exs`, which reads Markdown and JSON, not Ruby. Seen once more in 16 runs of the files that aren't
+  async, traced to its helper, and made to fail each time by holding the parser for 1 ms: BUG-92, logged, not fixed.
+
+- **ruby-syntax-verifier,** first round: NOT VERIFIED, F1 and F2, both taken. F1: until its `end` is typed a `def` is an
+  error to the grammar, and its name was a keyword, in 499 of 855 states of 8 `def`s at every typed prefix; with the
+  verifier's fix (two patterns under `ERROR`, and a test) in none, and 7,202 whole files are drawn as they were. F2: the
+  docs had every local a variable, which an assigned `public` or a local `require` isn't, nor was before. Its own
+  pipeline gives the numbers above exactly; 4,702 more files agree with VS Code in 55,911 of 56,353 places, with
+  nothing wrongly a keyword; Ruby in a Markdown code block is right; 8 mutants killed; the suite green once.
+
+**Not checked:** the 14 other themes on screen (by their keys only); the installed program (nothing deployed).

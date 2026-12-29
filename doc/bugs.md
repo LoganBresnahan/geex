@@ -12,6 +12,21 @@ what was ruled out.
 
 ---
 
+## BUG-92 — A test of a busy parser fails on a loaded machine: its helper's second try is never reached
+
+- **Status:** open. Found 2026-12-29, running the highlight tests at a load of 30 to 44: once in a run of
+  the folder, and once in 16 of its files that aren't async. Tests only; there since the test was written.
+- **Symptom:** `reactor_busy_test.exs`, "keeps its colours when the text is read from nothing for a syntax error in it":
+  "what the test waited for never came", at its wait for four more passes.
+- **Cause (verified):** `Geex.BusyParser.during/3` holds JSON's parser for 200 ms, and does the work again with more time
+  if the parser came free before the work was done. It checks that after the work, but this work waits, for passes that
+  come only while the parser is held. Once it is free the reactor reads the text and stops, so the wait runs out and
+  raises, and the second try never comes. With the parser held for 1 ms the test fails the same way, at the same line,
+  each time. With every hold in the file that short, 5 of its 7 tests fail, most at an assertion inside the work: that
+  raises before the check too (ruby-syntax-verifier).
+- **Fix, not made:** `during/3` catches a failed assertion of the work's, and raises it only if the parser was held
+  throughout; and the waits inside the work end when the parser comes free, so that a second try isn't 30 s away.
+
 ## BUG-79 — A named pipe called `.gitignore` keeps the tree waiting
 
 - **Status:** open. Found 2026-12-13 by the second session, which tried odd things in a project. In every release.

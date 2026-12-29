@@ -337,6 +337,9 @@ defmodule Geex.Highlight.TypeScriptTest do
       # A grammar geex keeps no query for has nothing to check.
       json = fixture("json", "parser.wasm")
       assert Mix.Tasks.Geex.Catalog.check_own_query!("json", json, "") == :ok
+
+      ruby = fixture("ruby", "parser.wasm")
+      assert Mix.Tasks.Geex.Catalog.check_own_query!("ruby", ruby, "") == :ok
     end
 
     test "stops the build when the query names a node the grammar doesn't have" do

@@ -8,6 +8,20 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-91 — Ruby's `private`, `protected` and `public` aren't coloured as keywords, though its grammar's query says so  ✅ FIXED (2026-12-29)
+
+- **Status:** fixed 2026-12-29 (verification in testing.md). Found 2026-12-18, looking into the maintainer's question
+  why `new` in `Hash.new` has the class's colour; there since Ruby came into the catalog in 0.12.0.
+- **Symptom:** a bare `private` in a Ruby class is drawn as a method call, not in the colour of `def` and `end`.
+- **Cause (verified):** tree-sitter-ruby's query captures those three as `keyword`, and every identifier that isn't a
+  local as `function.method`. Upstream takes the last pattern, `keyword`; geex takes the name with more dots
+  (ADR-0059 §5), `function.method`.
+- **Fix:** geex adds them to Ruby's highlights as `keyword.other.special-method`, with the rest of VS Code's list,
+  which the maintainer chose (`Geex.Highlight.Additions`, ADR-0023's 2026-12-29 amendment). `new` itself was no bug:
+  the grammar has it as a method, as Zed does, and Birds of Paradise gives a class and a method one colour.
+
+---
+
 ## BUG-90 — A regex isn't coloured as one in Ruby, JavaScript or TypeScript; in Birds of Paradise an escape has no colour of its own  ✅ FIXED (2026-12-17)
 
 - **Status:** fixed 2026-12-17 (verification in testing.md). Reported by the maintainer the same day, for Ruby's
