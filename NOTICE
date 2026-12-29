@@ -325,6 +325,30 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 -------------------------------------------------------------------------------
+test/fixtures/grammars/erlang/parser.wasm, test/fixtures/grammars/erlang/highlights.scm
+(test fixtures, as above: the catalog's erlang package)
+
+Built with the tree-sitter CLI 0.26.9 (`tree-sitter build --wasm`) from
+tree-sitter-erlang, https://github.com/WhatsApp/tree-sitter-erlang, tag 0.21.0,
+commit 0386a11c835950f5e1ebfbcbf49863d8495de4e0. highlights.scm is its
+queries/highlights.scm, unchanged, under a one-line header naming where it came
+from. Erlang's patterns in lib/geex/highlight/additions.ex are after those.
+
+Copyright (c) Facebook, Inc. and its affiliates.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+   https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+-------------------------------------------------------------------------------
 Dependencies (Hex packages, and tree_sitter_wasm's Rust crates) are not part of
 this tree; each keeps its own licence. See mix.lock and ../tree_sitter_wasm. A
 release carries them, and the Erlang/OTP and Elixir it runs on: in it,

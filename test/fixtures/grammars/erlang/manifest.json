@@ -1,0 +1,1 @@
+{"abi":15,"display":"Erlang","extensions":[".erl",".hrl",".app.src",".escript"],"filenames":["rebar.config"],"kind":"grammar","license":"Apache-2.0","name":"erlang","tree_sitter_cli":"0.26.9","upstream":{"commit":"0386a11c835950f5e1ebfbcbf49863d8495de4e0","repo":"https://github.com/WhatsApp/tree-sitter-erlang","tag":"0.21.0"}}

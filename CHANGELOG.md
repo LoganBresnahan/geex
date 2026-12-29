@@ -15,6 +15,14 @@ decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install
   (`def initialize`) keeps a method's colour, and a local with such a name the one it had, `|attr|` a variable's. No
   package to reinstall (BUG-91, ADR-0023).
 
+### Fixed
+
+- **Erlang's functions, modules, records and fields are drawn as what they are**, in the theme's colours for them. They
+  were all drawn as atoms, as were attributes such as `-author` and macros named by an atom; and floats, `maybe`, `=>`,
+  `:=` and `?=` had no colour. A theme can have one colour for two of these: in the terminal's own colours a module is
+  still cyan, as an atom is. If you have Erlang installed there is nothing to reinstall; if not, it is in the catalog:
+  `Alt+Y`, or `geex install erlang` (BUG-93, ADR-0023).
+
 ## 0.12.1 — 2026-12-17
 
 A regex is coloured as a regex in Ruby, JavaScript and TypeScript, and in Birds of Paradise an escape and `self` have

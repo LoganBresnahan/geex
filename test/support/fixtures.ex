@@ -28,7 +28,9 @@ defmodule Geex.Fixtures do
   @doc "The fixture grammars' names."
   @spec grammars() :: [String.t()]
   def grammars,
-    do: ["elixir", "heex", "html", "json", "markdown", "markdown_inline", "ruby", "typescript"]
+    do:
+      ["elixir", "erlang", "heex", "html", "json", "markdown", "markdown_inline"] ++
+        ["ruby", "typescript"]
 
   @doc "A fixture grammar's directory: `parser.wasm`, `highlights.scm`, `manifest.json`."
   @spec grammar_dir(String.t()) :: Path.t()

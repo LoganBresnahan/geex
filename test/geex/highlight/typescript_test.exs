@@ -338,8 +338,10 @@ defmodule Geex.Highlight.TypeScriptTest do
       json = fixture("json", "parser.wasm")
       assert Mix.Tasks.Geex.Catalog.check_own_query!("json", json, "") == :ok
 
-      ruby = fixture("ruby", "parser.wasm")
-      assert Mix.Tasks.Geex.Catalog.check_own_query!("ruby", ruby, "") == :ok
+      for name <- ["ruby", "erlang"] do
+        assert Mix.Tasks.Geex.Catalog.check_own_query!(name, fixture(name, "parser.wasm"), "") ==
+                 :ok
+      end
     end
 
     test "stops the build when the query names a node the grammar doesn't have" do

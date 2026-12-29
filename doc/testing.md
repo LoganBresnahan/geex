@@ -10224,3 +10224,32 @@ The maintainer asked why `new` in `Hash.new` has the class's colour, and chose V
   nothing wrongly a keyword; Ruby in a Markdown code block is right; 8 mutants killed; the suite green once.
 
 **Not checked:** the 14 other themes on screen (by their keys only); the installed program (nothing deployed).
+
+### 2026-12-29 — Erlang's names in their own colours (BUG-93, ADR-0023)
+
+The maintainer asked for Erlang's highlighting. The catalog had it, drawn nearly all as atoms.
+
+- **Against Zed's query** for the same grammar, read as it means to be (the narrowest, then the last pattern), over the
+  1,472 files under 80 KB of OTP 28.1 and geex's dependencies (25.6 MB): 5,065,083 bytes drawn otherwise before, 84,570
+  after: 62,728 of macros named by an atom, 20,386 of operators Zed's query leaves out, 1,435 of a module in
+  `fun m:f/1`, 21 of `-feature`. All meant.
+- **Each pattern matters:** taken out one at a time, every one changes the test's samples.
+- **While typing:** three functions cut at every byte, in three places, 888 states: the function's name has its colour
+  in 861 with the pattern for an unfinished one, 791 without. In the other 27 its `(` isn't closed yet.
+- **Live** (/dogfood handle 1: this checkout's TUI in a private tmux, scratch state, catalog-v6's package, Birds of
+  Paradise): functions, modules and the record amber, fields plain, `1.5` blue. `half(X) -> X / 2, foo` typed above
+  `-module`: coloured as typed, the lines below still right. No warning or error in the log.
+- `mix geex.catalog`'s check of geex's own query passes on the package's parser (a test).
+- `mix compile --warnings-as-errors --force` clean; `mix test --warnings-as-errors`, in three partitions side by side:
+  2354 tests + 115 properties + 282 doctests. Green twice; a run before those had one failure, `marker_test.exs`, which
+  asks git nothing of Erlang: BUG-94, logged with three the verifier saw, not fixed.
+- **ruby-syntax-verifier,** first round: NOT VERIFIED, F1 and F2, both taken. F1: the changelog had every kind of name in
+  a colour of its own, which six themes don't have: the terminal's (a module and a record are an atom's cyan), both
+  Rosé Pines (a module), both Gruvboxes and Kanagawa (a field). F2: in `ok -> fun(X)`, half typed, `ok` was drawn as a
+  function, as the pattern for an unfinished one passes over the `fun`; with the verifier's two patterns it isn't, no
+  function is lost, and 2,278 whole files are drawn as they were. Its own pipeline gives the numbers above exactly; on
+  806 more files 4,653,442 bytes were drawn otherwise and 145,640 are, of the same kinds. The query passes on the
+  grammar's 0.23.0 too. The operators and newer attributes, which no test named, have one now.
+
+**Not checked:** the 14 other themes on screen (by their keys only); the installed program (nothing deployed);
+an `.escript` and `rebar.config` in the editor (both are right by `geex highlight`).

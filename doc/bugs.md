@@ -12,6 +12,21 @@ what was ruled out.
 
 ---
 
+## BUG-94 — Tests fail when the machine stalls for some seconds
+
+- **Status:** open. Seen twice on 2026-12-29, each time once, with other sessions' work on the machine. Tests only, as
+  far as is known.
+- **Symptom and cause, the tree's marks (verified):** `marker_test.exs`, "a process that dies asking is a failure, and
+  the next question is asked": no `{:reading, …}` in 30 s. `Geex.Tree.Marker` rests nine times as long as its last
+  question took, `rest_ms: 0` or not, so a question held up for 3.4 s has the next one wait more than 30 s, longer than
+  the test does. An answer made 3.4 s late does that each time. That the machine stalled so long then isn't shown.
+- **Symptom, a buffer's (cause not known):** ruby-syntax-verifier, at a load of 57 to 76: `synced_test.exs:63`,
+  `edited_by_you_test.exs:74` and `save_undo_perf_test.exs:64` failed within 3 s of each other, each in
+  `Buffer.dispatch_group`, past `GenServer.call`'s 5 s. The same seed was green after, and the three files three times.
+  One stall of the whole VM would do it; nothing shows there was one.
+- **Fix, not made:** for the first, the marker's rest told by the test, as its clock would be. For the second, find what
+  stalled first.
+
 ## BUG-92 — A test of a busy parser fails on a loaded machine: its helper's second try is never reached
 
 - **Status:** open. Found 2026-12-29, running the highlight tests at a load of 30 to 44: once in a run of

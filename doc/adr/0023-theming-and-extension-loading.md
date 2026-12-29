@@ -278,6 +278,27 @@ gives a class and a method one colour. VS Code's Ruby grammar lists 22 methods i
 - **Not done:** VS Code's other lists, its Kernel functions (`puts`, `load`), and keywords the grammar's query leaves
   out (`redo`, `undef`, `not`).
 
+## Amendment (2026-12-29): what an atom names in Erlang
+
+The maintainer asked for Erlang. It was in the catalog, but nearly every name in a file was drawn as an atom (BUG-93).
+Its query captures every atom as `string.special.symbol` and then what some of them name, as `function` or `module`,
+for the last to be drawn; geex draws the one with more dots.
+
+- **geex captures them again** (`Geex.Highlight.Additions`), as `function.special.symbol`, `module.special.symbol` and
+  so on: as many dots as the atom's, and later. A theme finds its `function` and `module` in them, as before.
+- **It adds what the query leaves out:** floats, `maybe` and the newer attributes, `=>`, `:=`, `?=` and the other newer
+  operators, an escript's first line. A macro named `_X`, as a header's guard is, isn't a variable that goes unused. A
+  function's name keeps its colour while its body is being typed, and the atom before a `fun` being typed stays one.
+- **Zed's query for the same grammar is the reference,** read as it means to be, the last pattern drawn. In 1,472 files
+  of OTP and geex's dependencies (25.6 MB), 5,065,083 bytes were drawn as something else, and 84,570 are now, each by
+  choice: a macro named by an atom has one colour where it is defined and used, the operators above have one, and the
+  module in `fun lists:map/2` is a module.
+- **Not the rule itself.** That geex goes by dots and upstream by order has now cost two packages a colour (BUG-91,
+  BUG-93). Going by order would change every language, some for the worse: a TypeScript parameter would be a plain
+  variable (ADR-0061 §6). A new package's query is best read for it.
+- **Not done:** Markdown in `-doc` and `-moduledoc`; the package's newer versions (0.23.0; the catalog has 0.21.0), whose
+  query is the same; `.xrl` and `.yrl` files.
+
 ## See
 
 [ADR-0021](0021-capability-connections.md), [ADR-0022](0022-capability-reactor.md),

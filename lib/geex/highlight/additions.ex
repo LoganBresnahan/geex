@@ -22,6 +22,11 @@ defmodule Geex.Highlight.Additions do
     as `keyword`. As in VS Code, a `def` of one keeps a method's colour, and `require` is one only
     without a receiver. A local with such a name is drawn as before, `|attr|` a variable
     (ADR-0061).
+  - **What an atom names in Erlang**, a function, a module, a record, a field or an attribute, its
+    package captures as such after it captures every atom as `string.special.symbol`, and counts on
+    the last one being drawn. That one has more dots, so geex drew nearly every name in a file as
+    an atom. geex captures them again as `function.special.symbol` and so on. It adds what the
+    package leaves out too: floats, `maybe`, `=>`, `:=` and `?=`.
   """
 
   @regex ~S"""
@@ -63,11 +68,64 @@ defmodule Geex.Highlight.Additions do
    (#any-of? @function.method.definition #{@special}))
   """
 
+  # The package's own patterns for what an atom names, under names with as many dots as the
+  # `string.special.symbol` it gives every atom. A theme finds `function` in the first, and so on.
+  @erlang ~S"""
+  ;; geex: an atom that names something is drawn as what it names (ADR-0023's 2026-12-29 amendment)
+  (fa fun: (atom) @function.special.symbol)
+  (type_name name: (atom) @function.special.symbol)
+  (call expr: (atom) @function.special.symbol)
+  (function_clause name: (atom) @function.special.symbol)
+  (internal_fun fun: (atom) @function.special.symbol)
+  (remote fun: (atom) @function.special.symbol)
+  (spec fun: (atom) @function.special.symbol)
+  (callback fun: (atom) @function.special.symbol)
+  (binary_op_expr lhs: (atom) @function.special.symbol "/" rhs: (integer))
+  ; and a function's name while its body is being typed, an error to the grammar until it ends
+  (ERROR (atom) @function.special.symbol . (expr_args))
+  ; but not the atom before a `fun (`, which the `.` above passes over, unless it is called with it
+  (ERROR (atom) @string.special.symbol . "fun" . (expr_args))
+  (ERROR (atom) @function.special.symbol . "(" . "fun" . (expr_args))
+
+  (remote_module module: (atom) @module.special.symbol)
+  (module name: (atom) @module.special.symbol)
+  (module_attribute name: (atom) @module.special.symbol)
+  (behaviour_attribute name: (atom) @module.special.symbol)
+  (import_attribute module: (atom) @module.special.symbol)
+  (import_record_attribute module: (atom) @module.special.symbol)
+
+  (record_decl name: (atom) @type.special.symbol)
+  (record_name name: (atom) @type.special.symbol)
+  (qualified_record_name name: (atom) @type.special.symbol)
+  (import_record_names names: (atom) @type.special.symbol)
+  (export_record_attribute records: (atom) @type.special.symbol)
+
+  (record_field name: (atom) @property.special.symbol)
+  (record_field_name name: (atom) @property.special.symbol)
+
+  (macro_call_expr name: (atom) @keyword.directive.symbol)
+  (pp_define lhs: (macro_lhs name: (atom) @keyword.directive.symbol))
+  (pp_ifdef name: (atom) @keyword.directive.symbol)
+  (pp_ifndef name: (atom) @keyword.directive.symbol)
+  (wild_attribute name: (attr_name name: (atom) @keyword.special.symbol))
+
+  ;; geex: a macro named `_X` isn't a variable that goes unused
+  (macro_lhs name: (var) @constant.macro !args)
+  (macro_call_expr name: (var) @constant.macro !args)
+
+  ;; geex: what the package's query leaves out
+  (float) @number
+  (shebang) @comment
+  ["maybe" "deprecated" "feature" "nominal" "export_record" "import_record"] @keyword
+  ["=>" ":=" "?=" "<=" "<:-" "<:=" "&&" ".."] @operator
+  """
+
   @queries %{
     "javascript" => @regex,
     "typescript" => @regex,
     "tsx" => @regex,
-    "ruby" => @ruby
+    "ruby" => @ruby,
+    "erlang" => @erlang
   }
 
   @doc """

@@ -8,6 +8,21 @@ gone since. The bugs still open are in [bugs.md](bugs.md), how each fix was chec
 
 ---
 
+## BUG-93 — In Erlang nearly every name is drawn as an atom  ✅ FIXED (2026-12-29)
+
+- **Status:** fixed 2026-12-29 (verification in testing.md). Found the same day, when the maintainer asked for Erlang;
+  there at the latest since geex's rule for two captures (ADR-0059, 0.10.0).
+- **Symptom:** a function's name, a module's, a record's and a field's are all in the colour of an atom (Birds of
+  Paradise's blue), as `ok` is. Floats, `maybe`, `=>`, `:=` and `?=` have none.
+- **Cause (verified):** the package's query captures every atom as `string.special.symbol`, then those that name
+  something as `function`, `module`, `type`, `property`, `keyword` or `keyword.directive`, and says "Last match wins in
+  this file". geex draws the capture with more dots (ADR-0059 §5), the atom's: BUG-91's cause, over a whole language.
+  The rest the query doesn't name.
+- **Fix:** geex adds the package's patterns again under names with as many dots, `function.special.symbol` and so on,
+  and what it leaves out (`Geex.Highlight.Additions`, ADR-0023's second amendment of 2026-12-29). No package changes.
+
+---
+
 ## BUG-91 — Ruby's `private`, `protected` and `public` aren't coloured as keywords, though its grammar's query says so  ✅ FIXED (2026-12-29)
 
 - **Status:** fixed 2026-12-29 (verification in testing.md). Found 2026-12-18, looking into the maintainer's question

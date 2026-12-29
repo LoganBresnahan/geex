@@ -111,4 +111,132 @@ defmodule Geex.Highlight.AdditionsTest do
     # Rails' `params.require` isn't Ruby's `require`.
     refute drawn("params.require(:user)\n", "ruby", "require") == @special
   end
+
+  test "what an atom names in Erlang is drawn as that, not as an atom" do
+    text = ~S"""
+    -module(cart).
+    -behaviour(gen_server).
+    -author("x").
+    -import(lists, [foldl/3]).
+    -record(line, {price = 1.5}).
+    -define(_GUARD, true).
+    -define(debug, true).
+    -spec total([line()]) -> number().
+    total(Items) when is_list(Items) ->
+        maybe {ok, X} ?= stock:check(Items, fun sum/2), #line{price = X} end,
+        ?_GUARD, #{key => _Unused}, half / 2.
+    """
+
+    for {word, capture} <- [
+          {"cart", "module.special.symbol"},
+          {"gen_server", "module.special.symbol"},
+          {"lists", "module.special.symbol"},
+          {"stock", "module.special.symbol"},
+          {"foldl", "function.special.symbol"},
+          {"total(", "function.special.symbol"},
+          {"total(Items)", "function.special.symbol"},
+          {"is_list", "function.special.symbol"},
+          {"check", "function.special.symbol"},
+          {"sum", "function.special.symbol"},
+          {"half", "function.special.symbol"},
+          {"line,", "type.special.symbol"},
+          {"line{", "type.special.symbol"},
+          {"price =", "property.special.symbol"},
+          {"author", "keyword.special.symbol"},
+          {"debug", "keyword.directive.symbol"},
+          {"_GUARD,", "constant.macro"},
+          {"1.5", "number"},
+          {"maybe", "keyword"},
+          {"?=", "operator"},
+          {"=>", "operator"},
+          # What names nothing is an atom still, and a variable that goes unused is one.
+          {"ok", "string.special.symbol"},
+          {"key", "string.special.symbol"},
+          {"_Unused", "comment.discard"}
+        ],
+        do: assert({word, drawn(text, "erlang", word)} == {word, capture})
+
+    # Each place a macro's name stands.
+    assert all_drawn(text, "erlang", "_GUARD") == ["constant.macro", "constant.macro"]
+
+    # `1` over a name is no function's arity unless it is a `/`.
+    assert drawn("f() -> ok == 1.\n", "erlang", "ok") == "string.special.symbol"
+
+    # A function's name, while its body is being typed.
+    assert drawn("total([H | _]) ->\n    case H of\n", "erlang", "total") ==
+             "function.special.symbol"
+
+    # Not the atom before a `fun` being typed.
+    for text <- ["f() ->\n    {ok, fun(X)", "f() ->\n    case g() of\n        ok -> fun(X) ->"],
+        do: assert({text, drawn(text, "erlang", "ok")} == {text, "string.special.symbol"})
+
+    # A macro with arguments is no constant.
+    assert all_drawn("-define(ADD(A), A + 1).\nf() -> ?ADD(2).\n", "erlang", "ADD") ==
+             ["keyword.directive", "keyword.directive"]
+
+    # The rarer places a name stands.
+    text = ~S"""
+    #!/usr/bin/env escript
+    -import_record(shop, [aisle]).
+    -export_record([basket]).
+    -ifdef(testing).
+    -ifndef(shipping).
+    -endif.
+    -endif.
+    -type price() :: number().
+    -callback handle(term()) -> ok.
+    -spec outside:known(term()) -> ok.
+    f(X) ->
+        {X#line.cost, #depot:crate{}, ?lower, lists:map}.
+    """
+
+    for {word, capture} <- [
+          {"#!", "comment"},
+          {"shop", "module.special.symbol"},
+          {"aisle", "type.special.symbol"},
+          {"basket", "type.special.symbol"},
+          {"testing", "keyword.directive.symbol"},
+          {"shipping", "keyword.directive.symbol"},
+          {"price", "function.special.symbol"},
+          {"handle", "function.special.symbol"},
+          {"outside", "module.special.symbol"},
+          {"known", "function.special.symbol"},
+          {"cost", "property.special.symbol"},
+          {"crate", "type.special.symbol"},
+          {"depot", "module.special.symbol"},
+          {"lower", "keyword.directive.symbol"},
+          {"map", "function.special.symbol"}
+        ],
+        do: assert({word, drawn(text, "erlang", word)} == {word, capture})
+
+    # What the package's query leaves out.
+    text = ~S"""
+    -feature(maybe_expr, enable).
+    -deprecated([old/1]).
+    -nominal small() :: 1..9.
+    -export_record([basket]).
+    -import_record(shop, [aisle]).
+    f(M, B) ->
+        M#{a := 1, b => 2},
+        maybe {ok, C} ?= g(), C end,
+        [X || <<X>> <= B],
+        [X || X <:- M && Y <- B],
+        [X || <<X>> <:= B].
+    """
+
+    for word <- ~w(feature deprecated nominal export_record import_record) ++ ["maybe {"],
+        do: assert({word, drawn(text, "erlang", word)} == {word, "keyword"})
+
+    for word <- ~w(.. := => ?= <= <:- && <:=),
+        do: assert({word, drawn(text, "erlang", word)} == {word, "operator"})
+
+    # In a theme with a colour for each, what they name.
+    birds = Geex.Fixtures.birds()
+
+    for name <- ["function", "module", "type", "property", "keyword"] do
+      style = Theme.style_for(birds, "#{name}.special.symbol")
+      assert style == Theme.style_for(birds, name)
+      refute style == Theme.style_for(birds, "string.special.symbol")
+    end
+  end
 end
