@@ -10300,3 +10300,20 @@ the library's `453d7f6` (0.1.3), so neither gets a release of its own.
   116 properties + 283 doctests, 0 failures.
 
 **Not yet:** the release workflow's dry run, geex's `v0.12.2` tag and its runs (next, in that order).
+
+### 2026-12-29 — 0.12.2 published, smoke green (ADR-0041)
+
+- The release workflow's dry run on `e2b3d44` (52616929020): the four builds green, darwin-arm64 at its fifth attempt.
+  The four before were cancelled after some 15 minutes each: "The job was not acquired by Runner of type hosted even
+  after multiple attempts", GitHub's macOS arm64 capacity, as for 0.12.1. ci.yml green on `e2b3d44` (52616935106).
+- `v0.12.2` tagged on `e2b3d44`: release run 52629724670, three attempts, for the same reason: the first without a
+  machine for the darwin-arm64 build, the second for its smoke. Published in the second with six assets, the latest
+  release; the six smokes from the public URL green (ubuntu-22.04 and 24.04, x64 and arm, macos-15 and macos-15-intel).
+- The maintainer installed it from the public URL on an M1 Mac: `geex --version` is 0.12.2.
+- **The maintainer's install here,** at their word: `geex self update` from 0.12.1, which is kept, and
+  `geex install erlang`. Checked in a private tmux with scratch state: an Erlang file has its colours, `Alt+W` on it with
+  unsaved changes asked and `y` closed it, the file on disk as it was; `Ctrl-X` gave the terminal back, the discovery
+  file was gone, no error in the log.
+- `catalog-v6` and `tree_sitter_wasm` unchanged: no release of either.
+
+**Not checked:** the macOS packages beyond CI's smokes and `--version` on the M1.
