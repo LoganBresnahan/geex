@@ -281,7 +281,7 @@ if needed. geex goes to the network only for an install you ask for, and what yo
 works offline ([ADR-0040](doc/adr/0040-bare-geex-and-the-catalog.md)).
 
 - **Grammars:** Bash, CSS, Elixir, Erlang, Go, HEEx, HTML, JavaScript, JSON, Markdown, Python,
-  Rust, TOML, TSX, TypeScript, YAML.
+  Ruby, Rust, TOML, TSX, TypeScript, YAML.
 - **Themes:** Birds of Paradise, Catppuccin Latte and Mocha, Dracula, Gruvbox Dark and Light,
   Kanagawa, Nord, One Dark and One Light, Rosé Pine and Rosé Pine Dawn, Solarized Dark and Light,
   Tokyo Night.

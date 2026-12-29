@@ -10285,3 +10285,18 @@ close.
 
 **Not checked:** the installed program (nothing deployed); a real second geex holding the file's ledger (the verifier
 used a lock file).
+
+### 2026-12-29 — Release 0.12.2 prepared (ADR-0041)
+
+The maintainer's word: "yes to all", to committing BUG-95's fix once verified, to plug 1.21.0, and to a 0.12.2 release and
+their own install of it with Erlang. `@version` 0.12.2; the CHANGELOG's Unreleased named `0.12.2 — 2026-12-29`; the
+roadmap's latest release; Ruby, in the catalog since 0.12.0, in the README's list of grammars. Since 0.12.1: BUG-91
+(188d9f4), BUG-93 (86dd658), plug 1.21.0 (54dd3ed) and BUG-95. `catalog_release` stays `catalog-v6` and geex still pins
+the library's `453d7f6` (0.1.3), so neither gets a release of its own.
+
+- **plug 1.21.0** is for CVE-2026-155471 (low), in uploads, which geex takes none of; `mix hex.audit` stops CI for it. On
+  it `mix geex.serve` answered `initialize` and `open_file`, and refused a foreign Origin (403) and a GET (405).
+- `mix compile --warnings-as-errors` clean; `mix test --warnings-as-errors`, in four partitions side by side: 2360 tests +
+  116 properties + 283 doctests, 0 failures.
+
+**Not yet:** the release workflow's dry run, geex's `v0.12.2` tag and its runs (next, in that order).

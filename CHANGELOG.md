@@ -4,7 +4,11 @@ What each release of geex changed, for someone using it. Newest first. Each entr
 decision record (`doc/adr/`) or the bug (`doc/bugs-fixed.md`) behind it. Install or upgrade with
 `geex self update`, or see [doc/install.md](doc/install.md).
 
-## Unreleased
+## 0.12.2 — 2026-12-29
+
+A file with unsaved changes can be closed and its changes dropped, Erlang's names have the colours of what they are, and
+Ruby's `new`, `private` and the like are coloured as keywords. Update with `geex self update`: no grammar or theme to
+install again (still `catalog-v6`).
 
 ### Changed
 
